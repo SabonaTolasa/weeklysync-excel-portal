@@ -2,10 +2,10 @@ const CACHE_NAME = "weeklysync-shell-v1";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./css/styles.css",
-  "./js/app.js",
-  "./js/excel-engine.js",
-  "./js/firebase-config.js",
+  "./styles.css",
+  "./app.js",
+  "./excel-engine.js",
+  "./firebase-config.js",
   "./manifest.json"
 ];
 
