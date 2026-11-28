@@ -765,17 +765,36 @@ async function parseUploadedPptxSlides(file) {
     }
 
     const headingGuard = /^(issue log|weekly activities|planned activities|next week plan|reason for deviation|escalations|key blockers|cumulative|weekly plan|weekly actual|deviation)/i;
+    const splitBulletItems = (rawList) => {
+      const out = [];
+      rawList.forEach((line) => {
+        const parts = String(line || "")
+          .split(/[\n•§▪▸]+/)
+          .map((s) => s.replace(/^[-*•§▪▸\s]+/, "").trim())
+          .filter((s) => s && !headingGuard.test(s));
+        out.push(...parts);
+      });
+      return out;
+    };
+
     const extractSectionBullets = (headingRegex, fallback) => {
       const matchingShape = shapeTexts.find((paras) => headingRegex.test(paras[0] || ""));
       if (matchingShape && matchingShape.length > 1) {
-        const items = matchingShape.slice(1).filter((line) => !headingGuard.test(line));
+        const items = splitBulletItems(matchingShape.slice(1));
         if (items.length > 0) return items;
       }
       return fallback;
     };
 
-    const weeklyActivities = extractSectionBullets(/weekly activities/i, ["Review weekly activities"]);
     const nextWeekPlan = extractSectionBullets(/next week plan/i, ["Continue planned milestones"]);
+    const rawWeeklyActs = extractSectionBullets(/weekly activities/i, []);
+    // In CBE slide format, the bottom-right NEXT WEEK PLAN box holds the weekly execution activities when no separate list precedes PLANNED ACTIVITIES
+    const weeklyActivities =
+      rawWeeklyActs.length > 0
+        ? rawWeeklyActs
+        : nextWeekPlan.length > 0
+        ? [...nextWeekPlan]
+        : ["Review weekly activities"];
     const reasonForDeviation = extractSectionBullets(/reason for deviation/i, ["See deviation notes"]);
     const escalations = extractSectionBullets(/escalations/i, ["None"]);
     const keyBlockers = extractSectionBullets(/key blockers|challenges/i, ["None"]);
@@ -886,33 +905,43 @@ function renderProjectSlideDeck() {
   if (!p) return;
 
   const isDelayed = /delayed|overdue|blocked|risk/i.test(p.statusBanner);
-  const statusBg = isDelayed ? "#dc3545" : "#a3d977";
-  const statusFg = isDelayed ? "#ffffff" : "#143601";
+  const statusBg = isDelayed ? "#dc3545" : "#9fd674";
+  const statusFg = isDelayed ? "#ffffff" : "#162908";
   const approvedStamp = state.slidesApprovalMeta?.approvedAt
     ? `Approved by ${state.slidesApprovalMeta.approvedBy} • ${new Date(state.slidesApprovalMeta.approvedAt).toLocaleDateString()}`
     : "Approved Executive Report";
 
-  // 1-to-1 Visual Layout matching official CBE Weekly Project Status Slide with cbe-logo.png
+  // Pad planned/issue rows to at least 4 rows so the table frame matches the reference slide cleanly
+  const paddedPlanned = [...p.plannedActivities];
+  while (paddedPlanned.length < 4) {
+    paddedPlanned.push({ activity: "", weight: "", actual: "", remark: "", _empty: true });
+  }
+  const paddedIssues = [...p.issueLog];
+  while (paddedIssues.length < 4) {
+    paddedIssues.push({ issue: "", date: "", owner: "", status: "", _empty: true });
+  }
+
   canvasEl.innerHTML = `
     <div class="card shadow border-0 overflow-hidden bg-white">
-      <div class="p-3 text-white d-flex flex-wrap align-items-center justify-content-between gap-3"
-           style="background-color: #6f1d6c; border-bottom: 4px solid #c99a1e;">
+      <!-- Top Purple Header (#6f1d6c) with Gold Accent Rule (#a88938) -->
+      <div class="px-3 py-2 text-white d-flex flex-wrap align-items-center justify-content-between gap-3"
+           style="background-color: #6f1d6c; border-bottom: 4px solid #a88938;">
         <div class="d-flex align-items-center gap-3 flex-grow-1">
           <div class="cbe-logo-badge bg-white">
-            ${getCbeLogoHtml(34)}
+            ${getCbeLogoHtml(38)}
           </div>
           <div class="flex-grow-1">
-            <h4 class="fw-bold mb-1 text-white" data-slide-field="projectName">${p.projectName}</h4>
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small">
-              <span class="opacity-90" data-slide-field="vendorLine">${p.vendorLine}</span>
-              <span class="fw-semibold" style="color: #f2c94c;" data-slide-field="weekPeriod">${p.weekPeriod}</span>
+            <h4 class="fw-bold mb-0 text-white" data-slide-field="projectName">${p.projectName}</h4>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small mt-1">
+              <span class="text-white-50 fw-medium" data-slide-field="vendorLine">${p.vendorLine}</span>
+              <span class="text-white fw-medium" data-slide-field="weekPeriod">${p.weekPeriod}</span>
             </div>
           </div>
         </div>
 
         <div class="d-flex flex-column align-items-end gap-1">
-          <div class="px-4 py-2 rounded fw-bold text-center"
-               style="background-color: ${statusBg}; color: ${statusFg}; min-width: 140px;"
+          <div class="px-4 py-2 fw-bold text-center"
+               style="background-color: ${statusBg}; color: ${statusFg}; min-width: 170px; border-radius: 2px;"
                data-slide-field="statusBanner">${p.statusBanner}</div>
           <span class="small opacity-75">
             ${editable ? '<i class="bi bi-pencil-square"></i> Click any field to edit draft' : `<i class="bi bi-patch-check-fill"></i> ${approvedStamp}`}
@@ -920,184 +949,232 @@ function renderProjectSlideDeck() {
         </div>
       </div>
 
-      <div class="px-3 py-1 bg-light border-bottom d-flex flex-wrap justify-content-between align-items-center small text-muted">
-        <span class="fw-semibold" data-slide-field="contractDetails">${p.contractDetails}</span>
-      </div>
-
+      <!-- 5 Lavender & Gold Top Metric Cards -->
       <div class="p-3 bg-white">
         <div class="row g-2 mb-3">
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 rounded" style="background-color: #f3e8f5; border-left: 5px solid #a88938;">
-              <div class="small fw-bold text-muted mb-1">CONTRACT SIGNED</div>
-              <div class="fs-5 fw-bold cbe-purple-text" data-slide-field="contractSigned">${p.contractSigned}</div>
+            <div class="h-100 p-2 px-3" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+              <div class="small text-secondary fw-semibold mb-2">CONTRACT SIGNED</div>
+              <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="contractSigned">${p.contractSigned}</div>
             </div>
           </div>
 
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 rounded" style="background-color: #f3e8f5; border-left: 5px solid #a88938;">
-              <div class="small fw-bold text-muted mb-1">KICK-OFF</div>
-              <div class="fs-5 fw-bold cbe-purple-text" data-slide-field="kickOff">${p.kickOff}</div>
-              <div class="fw-bold text-muted mt-1" style="font-size: 0.7rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
+            <div class="h-100 p-2 px-3" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+              <div class="small text-secondary fw-semibold mb-1">KICK-OFF</div>
+              <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="kickOff">${p.kickOff}</div>
+              <div class="fw-bold text-secondary mt-1" style="font-size: 0.72rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
             </div>
           </div>
 
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 rounded vstack justify-content-between" style="background-color: #f3e8f5; border-left: 5px solid #a88938;">
+            <div class="h-100 p-2 px-3 vstack justify-content-between" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
               <div class="d-flex justify-content-between align-items-center">
-                <span class="small fw-bold text-muted">CUMULATIVE PLAN</span>
-                <span class="fs-5 fw-bold cbe-purple-text" data-kpi-key="cumPlan">${p.kpis.cumPlan}</span>
+                <span class="small text-secondary fw-semibold">CUMULATIVE PLAN</span>
+                <span class="fs-5 fw-bold" style="color: #6f1d6c;" data-kpi-key="cumPlan">${p.kpis.cumPlan}</span>
               </div>
               <div class="d-flex justify-content-between align-items-center mt-1">
-                <span class="small fw-bold text-muted">WEEKLY PLAN</span>
-                <span class="fs-5 fw-bold cbe-purple-text" data-kpi-key="weeklyPlan">${p.kpis.weeklyPlan}</span>
+                <span class="small text-secondary fw-semibold">WEEKLY PLAN</span>
+                <span class="fs-5 fw-bold" style="color: #6f1d6c;" data-kpi-key="weeklyPlan">${p.kpis.weeklyPlan}</span>
               </div>
             </div>
           </div>
 
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 rounded vstack justify-content-between" style="background-color: #f3e8f5; border-left: 5px solid #a88938;">
+            <div class="h-100 p-2 px-3 vstack justify-content-between" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
               <div class="d-flex justify-content-between align-items-center">
-                <span class="small fw-bold text-muted">CUMULATIVE ACTUAL</span>
-                <span class="fs-5 fw-bold cbe-purple-text" data-kpi-key="cumActual">${p.kpis.cumActual}</span>
+                <span class="small text-secondary fw-semibold">CUMULATIVE ACTUAL</span>
+                <span class="fs-5 fw-bold" style="color: #6f1d6c;" data-kpi-key="cumActual">${p.kpis.cumActual}</span>
               </div>
               <div class="d-flex justify-content-between align-items-center mt-1">
-                <span class="small fw-bold text-muted">WEEKLY ACTUAL</span>
-                <span class="fs-5 fw-bold cbe-purple-text" data-kpi-key="weeklyActual">${p.kpis.weeklyActual}</span>
+                <span class="small text-secondary fw-semibold">WEEKLY ACTUAL</span>
+                <span class="fs-5 fw-bold" style="color: #6f1d6c;" data-kpi-key="weeklyActual">${p.kpis.weeklyActual}</span>
               </div>
             </div>
           </div>
 
           <div class="col-12 col-lg">
-            <div class="h-100 p-2 px-3 rounded" style="background-color: #f3e8f5; border-left: 5px solid #a88938;">
-              <div class="small fw-bold text-muted mb-1">DEVIATION</div>
+            <div class="h-100 p-2 px-3" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+              <div class="small text-secondary fw-semibold mb-1">DEVIATION</div>
               <div class="small fw-bold text-danger" data-kpi-key="cumDeviation">${p.kpis.cumDeviation}</div>
             </div>
           </div>
         </div>
 
-        <div class="row g-3">
-          <div class="col-lg-6 vstack gap-3">
-            <div>
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <h6 class="fw-bold mb-0" style="color: #b85d19;">WEEKLY ACTIVITIES</h6>
-                ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addWeeklyActBtn">+ Add Activity</button>` : ""}
-              </div>
-              <div class="p-2 px-3 rounded border bg-light mb-2">
-                <ul class="small mb-0 ps-3 vstack gap-1">
-                  ${p.weeklyActivities
+        <!-- Two-Column Tables: WEEKLY ACTIVITIES / PLANNED ACTIVITIES (Left) & ISSUE LOG (Right) -->
+        <div class="row g-3 mb-3">
+          <div class="col-lg-6">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <h6 class="fw-bold mb-0" style="color: #d96b00;">WEEKLY ACTIVITIES</h6>
+              ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addPlannedActBtn">+ Add Row</button>` : ""}
+            </div>
+            <div class="table-responsive">
+              <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
+                <thead style="background-color: #6f1d6c; color: #ffffff;">
+                  <tr>
+                    <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;">PLANNED ACTIVITIES</th>
+                    <th class="py-2" style="width: 85px; background-color: #6f1d6c; color: #ffffff;">WEIGHT</th>
+                    <th class="py-2" style="width: 85px; background-color: #6f1d6c; color: #ffffff;">ACTUAL</th>
+                    <th class="py-2" style="width: 115px; background-color: #6f1d6c; color: #ffffff;">REMARK</th>
+                    ${editable ? `<th class="py-2" style="width: 34px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${paddedPlanned
                     .map(
-                      (act, i) => `
-                    <li class="d-flex justify-content-between align-items-start gap-2">
-                      <span class="flex-grow-1" data-arr="weeklyActivities" data-idx="${i}">${act}</span>
-                      ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="weeklyActivities" data-idx="${i}" title="Remove"><i class="bi bi-x"></i></button>` : ""}
-                    </li>`
+                      (row, i) => `
+                    <tr style="height: 36px;">
+                      <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
+                      <td data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
+                      <td data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
+                      <td data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
+                      ${
+                        editable
+                          ? `<td class="text-center">${
+                              i < p.plannedActivities.length
+                                ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-plan="${i}"><i class="bi bi-trash"></i></button>`
+                                : ""
+                            }</td>`
+                          : ""
+                      }
+                    </tr>`
                     )
                     .join("")}
-                </ul>
-              </div>
-
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <span class="small fw-bold text-muted">PLANNED ACTIVITIES BREAKDOWN</span>
-                ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addPlannedActBtn">+ Add Row</button>` : ""}
-              </div>
-              <div class="table-responsive">
-                <table class="table table-sm table-bordered align-middle mb-0 small bg-white">
-                  <thead style="background-color: #6f1d6c; color: #fff;">
-                    <tr>
-                      <th>PLANNED ACTIVITIES</th>
-                      <th style="width: 75px;">WEIGHT</th>
-                      <th style="width: 75px;">ACTUAL</th>
-                      <th style="width: 115px;">REMARK</th>
-                      ${editable ? `<th style="width: 34px;"></th>` : ""}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${p.plannedActivities
-                      .map(
-                        (row, i) => `
-                      <tr>
-                        <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
-                        <td data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
-                        <td data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
-                        <td class="fw-semibold" data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
-                        ${editable ? `<td class="text-center"><button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-plan="${i}"><i class="bi bi-trash"></i></button></td>` : ""}
-                      </tr>`
-                      )
-                      .join("")}
-                  </tbody>
-                </table>
-              </div>
+                </tbody>
+              </table>
             </div>
           </div>
 
-          <div class="col-lg-6 vstack gap-3">
-            <div>
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <h6 class="fw-bold mb-0" style="color: #b85d19;">ISSUE LOG</h6>
-                ${editable ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" id="addIssueRowBtn">+ Add Issue</button>` : ""}
-              </div>
-              <div class="table-responsive">
-                <table class="table table-sm table-bordered align-middle mb-0 small bg-white">
-                  <thead style="background-color: #6f1d6c; color: #fff;">
-                    <tr>
-                      <th>LIST OF ISSUE</th>
-                      <th style="width: 95px;">DATE REPORTED</th>
-                      <th style="width: 120px;">RESPONSIBLE PERSON</th>
-                      <th style="width: 95px;">STATUS</th>
-                      ${editable ? `<th style="width: 34px;"></th>` : ""}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${p.issueLog
-                      .map(
-                        (iss, i) => `
-                      <tr>
-                        <td data-iss-idx="${i}" data-iss-key="issue">${iss.issue}</td>
-                        <td data-iss-idx="${i}" data-iss-key="date">${iss.date}</td>
-                        <td data-iss-idx="${i}" data-iss-key="owner">${iss.owner}</td>
-                        <td class="fw-semibold" data-iss-idx="${i}" data-iss-key="status">${iss.status}</td>
-                        ${editable ? `<td class="text-center"><button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-iss="${i}"><i class="bi bi-trash"></i></button></td>` : ""}
-                      </tr>`
-                      )
-                      .join("")}
-                  </tbody>
-                </table>
-              </div>
+          <div class="col-lg-6">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <h6 class="fw-bold mb-0" style="color: #d96b00;">ISSUE LOG</h6>
+              ${editable ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" id="addIssueRowBtn">+ Add Issue</button>` : ""}
             </div>
-
-            <div class="row g-2">
-              ${[
-                { arr: "nextWeekPlan", title: "NEXT WEEK PLAN (INCLUDING BACK-LOG)", border: "border-primary", titleCls: "cbe-purple-text" },
-                { arr: "reasonForDeviation", title: "REASON FOR DEVIATION", border: "border-warning", titleCls: "cbe-purple-text" },
-                { arr: "escalations", title: "ESCALATIONS", border: "border-info", titleCls: "cbe-purple-text" },
-                { arr: "keyBlockers", title: "KEY BLOCKERS / CHALLENGES", border: "border-danger", titleCls: "text-danger" }
-              ]
-                .map(
-                  (q) => `
-                <div class="col-md-6">
-                  <div class="card p-2 px-3 h-100 border-start border-4 ${q.border}">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                      <div class="fw-bold small ${q.titleCls}">${q.title}</div>
-                      ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="${q.arr}">+ Add</button>` : ""}
-                    </div>
-                    <ul class="small mb-0 ps-3">
-                      ${p[q.arr]
-                        .map(
-                          (x, i) => `
-                        <li class="d-flex justify-content-between align-items-start gap-1">
-                          <span class="flex-grow-1" data-arr="${q.arr}" data-idx="${i}">${x}</span>
-                          ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="${q.arr}" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
-                        </li>`
-                        )
-                        .join("")}
-                    </ul>
-                  </div>
-                </div>`
-                )
-                .join("")}
+            <div class="table-responsive">
+              <table class="table table-bordered align-middle mb-0 small bg-white text-center" style="border-color: #c8b6d0;">
+                <thead style="background-color: #6f1d6c; color: #ffffff;">
+                  <tr>
+                    <th class="py-2 text-start" style="background-color: #6f1d6c; color: #ffffff;">LIST OF ISSUE</th>
+                    <th class="py-2" style="width: 115px; background-color: #6f1d6c; color: #ffffff;">DATE REPORTED</th>
+                    <th class="py-2" style="width: 120px; background-color: #6f1d6c; color: #ffffff;">RESPONSIBLE PERSON</th>
+                    <th class="py-2" style="width: 95px; background-color: #6f1d6c; color: #ffffff;">STATUS</th>
+                    ${editable ? `<th class="py-2" style="width: 34px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${paddedIssues
+                    .map(
+                      (iss, i) => `
+                    <tr style="height: 36px;">
+                      <td class="text-start" data-iss-idx="${i}" data-iss-key="issue">${iss.issue}</td>
+                      <td data-iss-idx="${i}" data-iss-key="date">${iss.date}</td>
+                      <td data-iss-idx="${i}" data-iss-key="owner">${iss.owner}</td>
+                      <td data-iss-idx="${i}" data-iss-key="status">${iss.status}</td>
+                      ${
+                        editable
+                          ? `<td class="text-center">${
+                              i < p.issueLog.length
+                                ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-iss="${i}"><i class="bi bi-trash"></i></button>`
+                                : ""
+                            }</td>`
+                          : ""
+                      }
+                    </tr>`
+                    )
+                    .join("")}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
+
+        <!-- Bottom 4 Pastel Cards Matching Reference Slide -->
+        <div class="row g-2">
+          <div class="col-md-6 col-lg-3">
+            <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="fw-bold small" style="color: #8c2d7a;">REASON FOR DEVIATION</div>
+                ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="reasonForDeviation">+ Add</button>` : ""}
+              </div>
+              <ul class="small mb-0 ps-3 vstack gap-1">
+                ${p.reasonForDeviation
+                  .map(
+                    (x, i) => `
+                  <li class="d-flex justify-content-between align-items-start gap-1">
+                    <span class="flex-grow-1" data-arr="reasonForDeviation" data-idx="${i}">${x}</span>
+                    ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="reasonForDeviation" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
+                  </li>`
+                  )
+                  .join("")}
+              </ul>
+            </div>
+          </div>
+
+          <div class="col-md-6 col-lg-3">
+            <div class="p-2 px-3 h-100" style="background-color: #f2f8f1; border: 1px solid #b7d7b4; min-height: 150px;">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="fw-bold small" style="color: #8c2d7a;">KEY BLOCKERS /CHALLENGES</div>
+                ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="keyBlockers">+ Add</button>` : ""}
+              </div>
+              <ul class="small mb-0 ps-3 vstack gap-1">
+                ${p.keyBlockers
+                  .map(
+                    (x, i) => `
+                  <li class="d-flex justify-content-between align-items-start gap-1">
+                    <span class="flex-grow-1" data-arr="keyBlockers" data-idx="${i}">${x}</span>
+                    ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="keyBlockers" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
+                  </li>`
+                  )
+                  .join("")}
+              </ul>
+            </div>
+          </div>
+
+          <div class="col-md-6 col-lg-3">
+            <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="fw-bold small" style="color: #8c2d7a;">ESCALATIONS</div>
+                ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="escalations">+ Add</button>` : ""}
+              </div>
+              <ul class="small mb-0 ps-3 vstack gap-1">
+                ${p.escalations
+                  .map(
+                    (x, i) => `
+                  <li class="d-flex justify-content-between align-items-start gap-1">
+                    <span class="flex-grow-1" data-arr="escalations" data-idx="${i}">${x}</span>
+                    ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="escalations" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
+                  </li>`
+                  )
+                  .join("")}
+              </ul>
+            </div>
+          </div>
+
+          <div class="col-md-6 col-lg-3">
+            <div class="p-2 px-3 h-100" style="background-color: #f2f8f1; border: 1px solid #b7d7b4; min-height: 150px;">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="fw-bold small" style="color: #8c2d7a;">NEXT WEEK PLAN(INCLUDING BACK-LOG)</div>
+                ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="nextWeekPlan">+ Add</button>` : ""}
+              </div>
+              <ul class="small mb-0 ps-3 vstack gap-1">
+                ${p.nextWeekPlan
+                  .map(
+                    (x, i) => `
+                  <li class="d-flex justify-content-between align-items-start gap-1">
+                    <span class="flex-grow-1" data-arr="nextWeekPlan" data-idx="${i}">${x}</span>
+                    ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="nextWeekPlan" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
+                  </li>`
+                  )
+                  .join("")}
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Purple Contract Bar Matching Reference Slide -->
+      <div class="px-3 py-2 text-white small fw-medium" style="background-color: #6f1d6c;" data-slide-field="contractDetails">
+        ${p.contractDetails}
       </div>
     </div>
   `;
@@ -1138,6 +1215,9 @@ function renderProjectSlideDeck() {
       el.contentEditable = "true";
       el.addEventListener("blur", () => {
         const idx = Number(el.dataset.planIdx);
+        while (p.plannedActivities.length <= idx) {
+          p.plannedActivities.push({ activity: "", weight: "", actual: "", remark: "" });
+        }
         if (p.plannedActivities[idx][el.dataset.planKey] !== el.textContent.trim()) {
           p.plannedActivities[idx][el.dataset.planKey] = el.textContent.trim();
           markDraftModified();
@@ -1149,6 +1229,9 @@ function renderProjectSlideDeck() {
       el.contentEditable = "true";
       el.addEventListener("blur", () => {
         const idx = Number(el.dataset.issIdx);
+        while (p.issueLog.length <= idx) {
+          p.issueLog.push({ issue: "", date: "", owner: "", status: "" });
+        }
         if (p.issueLog[idx][el.dataset.issKey] !== el.textContent.trim()) {
           p.issueLog[idx][el.dataset.issKey] = el.textContent.trim();
           markDraftModified();
@@ -1201,20 +1284,11 @@ function renderProjectSlideDeck() {
       });
     });
 
-    document.getElementById("addWeeklyActBtn")?.addEventListener("click", () => {
-      const txt = prompt("Enter new Weekly Activity:");
-      if (txt && txt.trim()) {
-        p.weeklyActivities.push(txt.trim());
-        saveSlideDraftLocally(true);
-        renderProjectSlideDeck();
-      }
-    });
-
     document.getElementById("addPlannedActBtn")?.addEventListener("click", () => {
       const activity = prompt("Planned Activity Name:");
       if (!activity || !activity.trim()) return;
-      const weight = prompt("Weight (e.g. 0.25 or 10%):", "0.10") || "-";
-      const actual = prompt("Actual (e.g. 0.10 or 5%):", "0.00") || "-";
+      const weight = prompt("Weight (e.g. 0.28):", "0.10") || "";
+      const actual = prompt("Actual (e.g. 0.08):", "0.00") || "";
       const remark = prompt("Remark (e.g. In progress / COMPLETED):", "In progress") || "In progress";
       p.plannedActivities.push({ activity: activity.trim(), weight, actual, remark });
       saveSlideDraftLocally(true);
@@ -1224,8 +1298,8 @@ function renderProjectSlideDeck() {
     document.getElementById("addIssueRowBtn")?.addEventListener("click", () => {
       const issue = prompt("Issue Description:");
       if (!issue || !issue.trim()) return;
-      const date = prompt("Date Reported:", new Date().toLocaleDateString([], { month: "short", day: "2-digit", year: "numeric" })) || "-";
-      const owner = prompt("Responsible Person / Team:", "CBE Team") || "-";
+      const date = prompt("Date Reported:", new Date().toLocaleDateString([], { month: "short", day: "2-digit", year: "numeric" })) || "";
+      const owner = prompt("Responsible Person:", "CBE Team") || "";
       const status = prompt("Status (Open / In progress / Resolved):", "Open") || "Open";
       p.issueLog.push({ issue: issue.trim(), date, owner, status });
       saveSlideDraftLocally(true);
