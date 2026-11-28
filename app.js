@@ -88,14 +88,21 @@ async function init() {
   renderWorkspace();
 }
 
-/* ==================== 1. MANUAL EXCEL & COLUMN MANAGEMENT ==================== */
+/* ==================== 1. MANUAL EXCEL, SHEET PROTECTION & FLEXIBLE COLUMNS ==================== */
 
 function injectAdminStructureButtons() {
+  const addRowBtn = document.getElementById("addRowBtn");
   const addSheetBtn = document.getElementById("addSheetBtn");
   const leftControls = addSheetBtn?.parentElement;
   if (!leftControls || document.getElementById("manualExcelBtn")) return;
 
-  // 1. Create Manual Excel Sheet Button
+  // Rename "+ Add Row" to "+ Add Main Task" with automatic next top-level WBS numbering (e.g., 2 TAFJ)
+  if (addRowBtn) {
+    addRowBtn.innerHTML = '<i class="bi bi-plus-circle"></i> + Add Main Task';
+    addRowBtn.title = "Add a new top-level WBS task (e.g. 2 TAFJ)";
+  }
+
+  // 1. Create Manual Excel Sheet (Always preserves existing sheets)
   const manualExcelBtn = document.createElement("button");
   manualExcelBtn.type = "button";
   manualExcelBtn.id = "manualExcelBtn";
@@ -103,34 +110,40 @@ function injectAdminStructureButtons() {
   manualExcelBtn.innerHTML = '<i class="bi bi-file-earmark-spreadsheet"></i> Create Manual Excel';
   manualExcelBtn.addEventListener("click", openManualExcelBuilderModal);
 
-  // 2. Add Column Button
+  // 2. Delete Active Sheet (Protected: Manager & Developer only)
+  const delSheetBtn = document.createElement("button");
+  delSheetBtn.type = "button";
+  delSheetBtn.id = "deleteSheetBtn";
+  delSheetBtn.className = "btn btn-sm btn-outline-danger";
+  delSheetBtn.innerHTML = '<i class="bi bi-folder-x"></i> Delete Sheet';
+  delSheetBtn.addEventListener("click", () => {
+    if (!canCurrentUserEdit()) {
+      alert("Only Manager or Developer can delete an existing Excel sheet.");
+      return;
+    }
+    const sheetNames = Object.keys(state.sheets);
+    if (sheetNames.length <= 1) {
+      alert("Cannot delete the last remaining sheet in the workbook.");
+      return;
+    }
+    if (!confirm(`Are you sure you want to permanently delete the sheet "${state.activeSheet}"?`)) return;
+
+    delete state.sheets[state.activeSheet];
+    state.activeSheet = Object.keys(state.sheets)[0];
+    state.collapsedNodes.clear();
+    markUnsaved(true);
+    renderWorkspace();
+  });
+
+  // 3. Add Column Anywhere (Beginning, After Any Column, or End)
   const addColBtn = document.createElement("button");
   addColBtn.type = "button";
   addColBtn.id = "addColumnBtn";
   addColBtn.className = "btn btn-sm btn-outline-secondary";
   addColBtn.innerHTML = '<i class="bi bi-layout-three-columns"></i> + Add Column';
-  addColBtn.addEventListener("click", () => {
-    const colName = prompt("Enter new column name (e.g. Owner, Remarks, Blocker):");
-    if (!colName || !colName.trim()) return;
-    const cleanCol = colName.trim();
-    const rows = state.sheets[state.activeSheet] || [];
+  addColBtn.addEventListener("click", openAddColumnModal);
 
-    if (rows.length === 0) {
-      state.sheets[state.activeSheet] = [{ [cleanCol]: "" }];
-    } else {
-      if (Object.prototype.hasOwnProperty.call(rows[0], cleanCol)) {
-        alert(`Column "${cleanCol}" already exists on this sheet.`);
-        return;
-      }
-      rows.forEach((r) => {
-        r[cleanCol] = "";
-      });
-    }
-    markUnsaved(true);
-    renderWorkspace();
-  });
-
-  // 3. Delete Column Button
+  // 4. Delete Column Button
   const delColBtn = document.createElement("button");
   delColBtn.type = "button";
   delColBtn.id = "delColumnBtn";
@@ -159,7 +172,7 @@ function injectAdminStructureButtons() {
     renderWorkspace();
   });
 
-  // 4. Manage Users Button (Developer only)
+  // 5. Manage Users Button (Developer only)
   const manageUsersBtn = document.createElement("button");
   manageUsersBtn.type = "button";
   manageUsersBtn.id = "manageUsersBtn";
@@ -168,9 +181,110 @@ function injectAdminStructureButtons() {
   manageUsersBtn.addEventListener("click", openUserManagementModal);
 
   leftControls.appendChild(manualExcelBtn);
+  leftControls.appendChild(delSheetBtn);
   leftControls.appendChild(addColBtn);
   leftControls.appendChild(delColBtn);
   leftControls.appendChild(manageUsersBtn);
+}
+
+function openAddColumnModal() {
+  const rows = state.sheets[state.activeSheet] || [];
+  const existingCols = rows.length > 0 ? Object.keys(rows[0]) : [];
+
+  let modal = document.getElementById("addColumnModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "addColumnModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header" style="background-color: #842580; color: #ffffff;">
+            <h5 class="modal-title fw-bold"><i class="bi bi-layout-three-columns me-2" style="color: #f2c94c;"></i>Insert New Column</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <form id="insertColumnForm" class="vstack gap-3">
+              <div>
+                <label class="form-label small text-muted fw-semibold">Column Name</label>
+                <input type="text" id="newColNameInput" class="form-control" placeholder="e.g. Owner, Remarks, Status, Blocker" required />
+              </div>
+              <div>
+                <label class="form-label small text-muted fw-semibold">Where should this column be placed?</label>
+                <select id="newColPositionSelect" class="form-select"></select>
+              </div>
+              <div>
+                <label class="form-label small text-muted fw-semibold">Default Cell Value (Optional)</label>
+                <input type="text" id="newColDefaultInput" class="form-control" placeholder="Leave blank or enter default text" />
+              </div>
+              <button type="submit" class="btn btn-cbe-primary w-100 fw-semibold">Insert Column</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    document.getElementById("insertColumnForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const cleanCol = document.getElementById("newColNameInput").value.trim();
+      const positionVal = document.getElementById("newColPositionSelect").value;
+      const defaultVal = document.getElementById("newColDefaultInput").value;
+      if (!cleanCol) return;
+
+      const currentRows = state.sheets[state.activeSheet] || [];
+      if (currentRows.length === 0) {
+        state.sheets[state.activeSheet] = [{ [cleanCol]: defaultVal }];
+      } else {
+        const cols = Object.keys(currentRows[0]);
+        if (cols.some((c) => c.toLowerCase() === cleanCol.toLowerCase())) {
+          alert(`Column "${cleanCol}" already exists on this sheet.`);
+          return;
+        }
+
+        let insertIndex = cols.length;
+        if (positionVal === "__START__") {
+          insertIndex = 0;
+        } else if (positionVal !== "__END__") {
+          const afterIdx = cols.indexOf(positionVal);
+          insertIndex = afterIdx !== -1 ? afterIdx + 1 : cols.length;
+        }
+
+        const updatedCols = [...cols];
+        updatedCols.splice(insertIndex, 0, cleanCol);
+
+        // Rebuild each row object in exact column order
+        state.sheets[state.activeSheet] = currentRows.map((oldRow) => {
+          const rebuilt = {};
+          updatedCols.forEach((c) => {
+            rebuilt[c] = c === cleanCol ? defaultVal : (oldRow[c] ?? "");
+          });
+          return rebuilt;
+        });
+      }
+
+      markUnsaved(true);
+      bootstrap.Modal.getInstance(modal)?.hide();
+      renderWorkspace();
+    });
+  }
+
+  const posSelect = document.getElementById("newColPositionSelect");
+  posSelect.innerHTML = `
+    <option value="__END__">At the End (After last column)</option>
+    <option value="__START__">At the Beginning (First column)</option>
+  `;
+  existingCols.forEach((col) => {
+    const opt = document.createElement("option");
+    opt.value = col;
+    opt.textContent = `After "${col}"`;
+    posSelect.appendChild(opt);
+  });
+
+  document.getElementById("newColNameInput").value = "";
+  document.getElementById("newColDefaultInput").value = "";
+  bootstrap.Modal.getOrCreateInstance(modal).show();
 }
 
 function openManualExcelBuilderModal() {
@@ -184,27 +298,24 @@ function openManualExcelBuilderModal() {
       <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
           <div class="modal-header" style="background-color: #842580; color: #ffffff;">
-            <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-plus me-2" style="color: #f2c94c;"></i>Create Manual Excel Sheet</h5>
+            <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-plus me-2" style="color: #f2c94c;"></i>Add New Manual Excel Tab</h5>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
           <div class="modal-body">
             <form id="manualExcelForm" class="vstack gap-3">
+              <div class="alert alert-light border small mb-0">
+                Existing Excel tabs are preserved safely. Only a <strong>Manager</strong> or <strong>Developer</strong> can delete an existing tab.
+              </div>
               <div>
-                <label class="form-label small text-muted fw-semibold">Sheet / Report Name</label>
-                <input type="text" id="manualSheetNameInput" class="form-control" placeholder="e.g. Week 48 Status or UAT Tracker" required />
+                <label class="form-label small text-muted fw-semibold">New Excel Tab Name</label>
+                <input type="text" id="manualSheetNameInput" class="form-control" placeholder="e.g. TAFJ Upgrade or Week 48 Status" required />
               </div>
               <div>
                 <label class="form-label small text-muted fw-semibold">Columns (Comma-Separated)</label>
                 <input type="text" id="manualColsInput" class="form-control" value="Task Name, Duration, Start, Finish, % Compl, %Plan complete, Owner" required />
-                <div class="form-text">Include <strong>Task Name</strong>, <strong>% Compl</strong>, and <strong>%Plan complete</strong> to enable automatic WBS tree &amp; variance tracking.</div>
+                <div class="form-text">Include <strong>Task Name</strong>, <strong>% Compl</strong>, and <strong>%Plan complete</strong> to enable WBS tree &amp; variance tracking.</div>
               </div>
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="replaceAllSheetsCheck" />
-                <label class="form-check-label small text-muted" for="replaceAllSheetsCheck">
-                  Start fresh workbook (replace existing tabs instead of adding a tab)
-                </label>
-              </div>
-              <button type="submit" class="btn btn-cbe-primary w-100 fw-semibold">Create Sheet &amp; Start Editing</button>
+              <button type="submit" class="btn btn-cbe-primary w-100 fw-semibold">Add Tab &amp; Start Editing</button>
             </form>
           </div>
         </div>
@@ -214,9 +325,8 @@ function openManualExcelBuilderModal() {
 
     document.getElementById("manualExcelForm").addEventListener("submit", (e) => {
       e.preventDefault();
-      const sheetName = document.getElementById("manualSheetNameInput").value.trim();
+      let sheetName = document.getElementById("manualSheetNameInput").value.trim();
       const rawCols = document.getElementById("manualColsInput").value;
-      const replaceAll = document.getElementById("replaceAllSheetsCheck").checked;
 
       const cols = rawCols
         .split(",")
@@ -225,19 +335,20 @@ function openManualExcelBuilderModal() {
 
       if (!sheetName || cols.length === 0) return;
 
+      if (state.sheets[sheetName]) {
+        alert(`A sheet named "${sheetName}" already exists. Choose a different tab name.`);
+        return;
+      }
+
       const starterRow = {};
       cols.forEach((c, i) => {
-        if (i === 0) starterRow[c] = "1 Main Program / Milestone";
+        if (i === 0) starterRow[c] = "1 Main Program / Workstream";
         else if (/%\s*compl|%\s*plan/i.test(c)) starterRow[c] = "0%";
         else starterRow[c] = "";
       });
 
-      if (replaceAll) {
-        state.sheets = { [sheetName]: [starterRow] };
-      } else {
-        state.sheets[sheetName] = [starterRow];
-      }
-
+      // Always append as a new sheet without removing existing sheets
+      state.sheets[sheetName] = [starterRow];
       state.activeSheet = sheetName;
       state.collapsedNodes.clear();
       markUnsaved(true);
@@ -250,7 +361,48 @@ function openManualExcelBuilderModal() {
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
 
-/* ==================== 2. HIERARCHICAL SUB-ACTIVITY INSERTION ==================== */
+/* ==================== 2. TOP-LEVEL TASK & HIERARCHICAL SUB-ACTIVITY INSERTION ==================== */
+
+function addTopLevelTaskRow() {
+  const rows = state.sheets[state.activeSheet];
+  const template =
+    rows.length > 0
+      ? Object.keys(rows[0])
+      : ["Task Name", "Duration", "Start", "Finish", "% Compl", "%Plan complete"];
+
+  const taskCol = template.find((k) => /task|activity|milestone|wbs|item|name/i.test(k)) || template[0];
+
+  // Detect highest top-level integer WBS prefix (e.g., 1 -> suggest 2)
+  let maxRootNum = 0;
+  rows.forEach((r) => {
+    const val = String(r[taskCol] || "").trim();
+    const m = val.match(/^(\d+)\b/);
+    if (m) {
+      maxRootNum = Math.max(maxRootNum, parseInt(m[1], 10));
+    }
+  });
+
+  const suggestedTitle = `${maxRootNum + 1} TAFJ`;
+  const titleInput = prompt(
+    `Enter new top-level Task / Workstream Name (e.g. "2 TAFJ"):`,
+    suggestedTitle
+  );
+  if (!titleInput || !titleInput.trim()) return;
+
+  const durationInput = prompt("Duration (e.g. 30 days) — optional:", "30 days") || "";
+
+  const newRow = {};
+  template.forEach((k) => {
+    if (k === taskCol) newRow[k] = titleInput.trim();
+    else if (/duration/i.test(k)) newRow[k] = durationInput.trim();
+    else if (/%\s*compl|%\s*plan/i.test(k)) newRow[k] = "0%";
+    else newRow[k] = "";
+  });
+
+  rows.push(newRow);
+  markUnsaved(true);
+  renderWorkspace();
+}
 
 function addSubActivityUnderNode(parentNode, allNodes) {
   const rows = state.sheets[state.activeSheet];
@@ -262,7 +414,6 @@ function addSubActivityUnderNode(parentNode, allNodes) {
 
   if (wbsMatch) {
     const baseCode = wbsMatch[1];
-    // Find existing direct children matching baseCode.X to compute next sequence number
     let maxChildNum = 0;
     const childRegex = new RegExp(`^${baseCode.replace(/\./g, "\\.")}\\.(\\d+)\\b`);
     allNodes.forEach((n) => {
@@ -283,7 +434,6 @@ function addSubActivityUnderNode(parentNode, allNodes) {
 
   const duration = prompt("Duration (e.g. 5 days) — leave blank if not needed:", "5 days") || "";
 
-  // Find insertion index right after the last descendant of parentNode
   let insertAt = parentNode.index + 1;
   while (insertAt < allNodes.length && allNodes[insertAt].level > parentNode.level) {
     insertAt++;
@@ -972,8 +1122,8 @@ function injectWbsFilterBar() {
   loadSampleBtn.className = "btn btn-sm btn-outline-secondary";
   loadSampleBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Load Sample Plan';
   loadSampleBtn.addEventListener("click", () => {
-    state.sheets = getDefaultStarterWorkbook();
-    state.activeSheet = Object.keys(state.sheets)[0];
+    state.sheets["Program Plan"] = getDefaultStarterWorkbook()["Program Plan"];
+    state.activeSheet = "Program Plan";
     state.collapsedNodes.clear();
     markUnsaved(true);
     renderWorkspace();
@@ -1194,7 +1344,7 @@ function applySessionUI() {
   const roleHint = document.getElementById("roleHintText");
   if (roleHint) {
     roleHint.textContent = editable
-      ? `${state.user.role} mode — click "+ Sub" on any milestone to nest sub-activities, or edit cells and Publish to Cloud.`
+      ? `${state.user.role} mode — click any cell (including % Compl) to edit, or "+ Sub" to nest sub-activities.`
       : `${state.user.role} read-only view — click "Click to See Details" on any summary row to inspect milestones and activities.`;
   }
 
@@ -1392,14 +1542,46 @@ function renderActiveTable() {
             : node.variance !== null && node.variance < 0
             ? "bg-danger"
             : "bg-primary";
-        td.innerHTML = `
-          <div class="d-flex align-items-center gap-2" style="min-width: 95px;">
-            <span class="fw-semibold ${node.actualNum === 100 ? "text-success" : ""}">${cellText}</span>
-            <div class="progress flex-grow-1" style="height: 6px;">
-              <div class="progress-bar ${barColor}" style="width: ${Math.min(100, Math.max(0, node.actualNum))}%"></div>
-            </div>
-          </div>
-        `;
+
+        const wrap = document.createElement("div");
+        wrap.className = "d-flex align-items-center gap-2";
+        wrap.style.minWidth = "105px";
+
+        const pctSpan = document.createElement("span");
+        pctSpan.className = `fw-semibold ${node.actualNum === 100 ? "text-success" : ""}`;
+        pctSpan.textContent = cellText;
+
+        if (editable) {
+          pctSpan.contentEditable = "true";
+          pctSpan.style.minWidth = "38px";
+          pctSpan.style.cursor = "text";
+          pctSpan.title = "Click to edit completion %";
+          pctSpan.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              pctSpan.blur();
+            }
+          });
+          pctSpan.addEventListener("blur", () => {
+            const raw = pctSpan.textContent.trim().replace("%", "");
+            const num = parseFloat(raw);
+            const formatted = !isNaN(num) ? `${Math.min(100, Math.max(0, num))}%` : pctSpan.textContent.trim();
+            if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
+              state.sheets[state.activeSheet][node.index][col] = formatted;
+              markUnsaved(true);
+              renderWorkspace();
+            }
+          });
+        }
+
+        const progWrap = document.createElement("div");
+        progWrap.className = "progress flex-grow-1";
+        progWrap.style.height = "6px";
+        progWrap.innerHTML = `<div class="progress-bar ${barColor}" style="width: ${Math.min(100, Math.max(0, node.actualNum))}%"></div>`;
+
+        wrap.appendChild(pctSpan);
+        wrap.appendChild(progWrap);
+        td.appendChild(wrap);
       } else {
         td.textContent = cellText;
         if (col === node.planCol) {
@@ -1409,10 +1591,19 @@ function renderActiveTable() {
 
         if (editable) {
           td.contentEditable = "true";
+          td.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              td.blur();
+            }
+          });
           td.addEventListener("blur", () => {
             const rawVal = td.textContent.trim();
-            const parsedVal =
+            let parsedVal =
               rawVal !== "" && !rawVal.endsWith("%") && !isNaN(Number(rawVal)) ? Number(rawVal) : rawVal;
+            if (col === node.planCol && rawVal !== "" && !rawVal.endsWith("%") && !isNaN(Number(rawVal))) {
+              parsedVal = `${Number(rawVal)}%`;
+            }
             if (state.sheets[state.activeSheet][node.index][col] !== parsedVal) {
               state.sheets[state.activeSheet][node.index][col] = parsedVal;
               markUnsaved(true);
@@ -1564,8 +1755,10 @@ function bindEvents() {
   document.getElementById("excelFileInput")?.addEventListener("change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    state.sheets = await parseExcelFile(file);
-    state.activeSheet = Object.keys(state.sheets)[0];
+    const uploadedSheets = await parseExcelFile(file);
+    // Merge uploaded sheets with existing sheets so existing sheets aren't wiped unless explicitly deleted
+    state.sheets = { ...state.sheets, ...uploadedSheets };
+    state.activeSheet = Object.keys(uploadedSheets)[0];
     state.collapsedNodes.clear();
     markUnsaved(true);
     renderWorkspace();
@@ -1581,35 +1774,26 @@ function bindEvents() {
     e.target.value = "";
   });
 
-  document.getElementById("addRowBtn")?.addEventListener("click", () => {
-    const rows = state.sheets[state.activeSheet];
-    const template =
-      rows.length > 0
-        ? Object.keys(rows[0])
-        : ["Task Name", "Duration", "Start", "Finish", "% Compl", "%Plan complete"];
-    const newRow = {};
-    template.forEach((k) => (newRow[k] = ""));
-    rows.push(newRow);
-    markUnsaved(true);
-    renderWorkspace();
-  });
+  document.getElementById("addRowBtn")?.addEventListener("click", addTopLevelTaskRow);
 
   document.getElementById("addSheetBtn")?.addEventListener("click", () => {
-    const name = prompt("Enter new sheet name:");
+    const name = prompt("Enter new sheet tab name:");
     if (!name || !name.trim()) return;
     const cleanName = name.trim();
-    if (!state.sheets[cleanName]) {
-      state.sheets[cleanName] = [
-        {
-          "Task Name": "1 New Workstream",
-          "Duration": "10 days",
-          "Start": "Mon 12/1/26",
-          "Finish": "Fri 12/12/26",
-          "% Compl": "0%",
-          "%Plan complete": "0%"
-        }
-      ];
+    if (state.sheets[cleanName]) {
+      alert(`Sheet "${cleanName}" already exists.`);
+      return;
     }
+    state.sheets[cleanName] = [
+      {
+        "Task Name": "1 New Workstream",
+        "Duration": "10 days",
+        "Start": "Mon 12/1/26",
+        "Finish": "Fri 12/12/26",
+        "% Compl": "0%",
+        "%Plan complete": "0%"
+      }
+    ];
     state.activeSheet = cleanName;
     markUnsaved(true);
     renderWorkspace();
