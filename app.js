@@ -333,7 +333,6 @@ const state = {
     approvedBy: "Habtamu Tassew / Sabona Tolasa",
     approvedAt: new Date().toISOString()
   },
-  cbeLogoDataUrl: localStorage.getItem("weeklysync_cbe_logo") || "./cbe-logo.png",
   hasUnpublishedSlideDraft: localStorage.getItem("weeklysync_slides_dirty") === "1",
   activeProjectIndex: 0,
   sheets: getDefaultStarterWorkbook(),
@@ -359,7 +358,6 @@ async function init() {
   injectWbsFilterBar();
   injectPreparePowerPointButton();
   injectCommentsSection();
-  applyCbeLogoAcrossPortal();
   renderExecBrief();
   renderMeetingCard();
   renderCommentsList();
@@ -400,16 +398,6 @@ async function init() {
 }
 
 /* ==================== 1. DRAFT -> APPROVE & PUBLISH SLIDE WORKFLOW ==================== */
-
-function getCbeLogoHtml(sizePx = 30) {
-  return `<img src="${state.cbeLogoDataUrl}" alt="CBE Logo" style="width: ${sizePx}px; height: ${sizePx}px; object-fit: contain; border-radius: 50%;" onerror="this.outerHTML='<svg width=\'24\' height=\'24\' viewBox=\'0 0 36 36\' fill=\'none\'><circle cx=\'18\' cy=\'18\' r=\'15\' stroke=\'#c99a1e\' stroke-width=\'2.2\'/><circle cx=\'18\' cy=\'18\' r=\'6\' fill=\'#c99a1e\'/></svg>'" />`;
-}
-
-function applyCbeLogoAcrossPortal() {
-  document.querySelectorAll(".cbe-logo-badge, .cbe-logo-wrap").forEach((badge) => {
-    badge.innerHTML = getCbeLogoHtml(32);
-  });
-}
 
 function getVisibleSlidesForCurrentUser() {
   // Managers & Developers work in their private draft until approved; VPs/Directors/Team ONLY see approved slides
@@ -633,23 +621,6 @@ async function parseUploadedPptxSlides(file) {
   const arrayBuf = await file.arrayBuffer();
   const zip = await window.JSZip.loadAsync(arrayBuf);
 
-  // Extract official CBE logo image from ppt/media/
-  const mediaFiles = Object.keys(zip.files)
-    .filter((name) => /^ppt\/media\/image\d+\.(png|jpg|jpeg)$/i.test(name))
-    .sort((a, b) => {
-      const nA = parseInt(a.match(/image(\d+)/i)[1], 10);
-      const nB = parseInt(b.match(/image(\d+)/i)[1], 10);
-      return nA - nB;
-    });
-  if (mediaFiles.length > 0) {
-    const ext = mediaFiles[0].split(".").pop().toLowerCase();
-    const mime = ext === "png" ? "image/png" : "image/jpeg";
-    const base64Logo = await zip.files[mediaFiles[0]].async("base64");
-    state.cbeLogoDataUrl = `data:${mime};base64,${base64Logo}`;
-    localStorage.setItem("weeklysync_cbe_logo", state.cbeLogoDataUrl);
-    applyCbeLogoAcrossPortal();
-  }
-
   const slideFiles = Object.keys(zip.files)
     .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
     .sort((a, b) => {
@@ -693,39 +664,39 @@ async function parseUploadedPptxSlides(file) {
       if (rows.length > 0) tables.push(rows);
     });
 
-    const allFlatLines = shapeTexts.flat().map((s) => s.replace(/\s+/g, " ").trim());
+    const allFlatLines = shapeTexts.flat();
 
-    // Separate Vendor/PM from Weekly Period even if they share a single shape line
-    const rawVendorWeekLine = allFlatLines.find((l) => /vendor:|implementer:|pm:/i.test(l)) || "";
-    const weekMatch = rawVendorWeekLine.match(/((?:weekly|week)\s+[a-z0-9\s,-]+202\d)/i)
-      || allFlatLines.map((l) => l.match(/^((?:weekly|week)\s+[a-z0-9\s,-]+202\d)$/i)).find(Boolean);
-
-    const weekPeriod = weekMatch ? weekMatch[1].trim() : "Weekly Status Update";
-    const vendorLine = rawVendorWeekLine
-      ? rawVendorWeekLine.replace(weekPeriod, "").replace(/\s+/g, " ").trim()
-      : "Vendor: TBD | PM: TBD";
-
+    const vendorLine =
+      allFlatLines.find((l) => /vendor:|implementer:|pm:/i.test(l)) || "Vendor: TBD | PM: TBD";
+    const weekPeriod =
+      allFlatLines.find((l) => /weekly|week\s*\d+/i.test(l)) || "Weekly Status Update";
     const contractDetails =
-      allFlatLines.find((l) => /contract period|value\s*:/i.test(l)) || "Contract Period: TBD | Value: TBD";
+      allFlatLines.find((l) => /contract period|value:/i.test(l)) || "Contract Period: TBD | Value: TBD";
 
-    // Filter out structural labels so Slide 6 picks "DataLake House - Hardware" instead of "PROJECT ASSIGNED"
-    const ignoreTitleRegex = /^(vendor:|implementer:|pm:|weekly|week\s*\d|contract|project assigned|kick-off|formal|issue log|weekly activities|planned activities|cumulative|weekly plan|weekly actual|ytd|deviation|escalations|key blockers|next week|reason for|on track|delayed|overall:)/i;
     const knownProjectCandidates = allFlatLines.filter(
-      (l) => l.length > 2 && l.length < 75 && !ignoreTitleRegex.test(l) && !/^\d+(\.\d+)?\s*%$/.test(l)
+      (l) =>
+        l.length > 2 &&
+        l.length < 75 &&
+        !/vendor:|pm:|weekly|contract|kick-off|formal|issue log|planned activities|cumulative|deviation|escalations|blockers|next week|reason for/i.test(
+          l
+        )
     );
-    const projectName = knownProjectCandidates[0] || `Project Slide ${i + 1}`;
+    const projectName = knownProjectCandidates[0] || `Imported Project Slide ${i + 1}`;
 
-    const signedShape = shapeTexts.find((paras) => /contract signed|project assigned/i.test(paras[0] || ""));
-    const contractSigned = signedShape && signedShape[1] ? signedShape[1] : "TBD";
+    const signedIdx = allFlatLines.findIndex((l) => /contract signed/i.test(l));
+    const contractSigned =
+      signedIdx !== -1 && allFlatLines[signedIdx + 1] ? allFlatLines[signedIdx + 1] : "TBD";
 
-    const kickShape = shapeTexts.find((paras) => /^kick-off/i.test(paras[0] || ""));
-    const kickOff = kickShape && kickShape[1] ? kickShape[1] : "TBD";
-    const kickSubNote = kickShape && kickShape[2] ? kickShape[2] : "FORMAL PROJECT KICK-OFF HELD";
+    const kickIdx = allFlatLines.findIndex((l) => /kick-off/i.test(l));
+    const kickOff =
+      kickIdx !== -1 && allFlatLines[kickIdx + 1] && !/formal/i.test(allFlatLines[kickIdx + 1])
+        ? allFlatLines[kickIdx + 1]
+        : "TBD";
 
     const statusBanner =
-      allFlatLines.find((l) => /^(on track|delayed|overall:\s*green|at risk)/i.test(l)) || "On track";
+      allFlatLines.find((l) => /delayed|overall:\s*green|on track|formal project kick-off/i.test(l)) ||
+      "IN PROGRESS";
 
-    // Separate Planned Activities table vs Issue Log table
     let plannedActivities = [];
     let issueLog = [];
 
@@ -749,48 +720,37 @@ async function parseUploadedPptxSlides(file) {
     });
 
     if (plannedActivities.length === 0) {
-      plannedActivities = [{ activity: "No planned activities listed", weight: "-", actual: "-", remark: "-" }];
+      plannedActivities = [{ activity: "Imported Milestone", weight: "-", actual: "-", remark: "In progress" }];
     }
     if (issueLog.length === 0) {
-      issueLog = [{ issue: "No issues reported", date: "-", owner: "-", status: "-" }];
+      issueLog = [{ issue: "No issues logged", date: "-", owner: "-", status: "Open" }];
     }
 
-    const headingGuard = /^(issue log|weekly activities|planned activities|next week plan|reason for deviation|escalations|key blockers|cumulative|weekly plan|weekly actual|deviation)/i;
     const extractSectionBullets = (headingRegex, fallback) => {
       const matchingShape = shapeTexts.find((paras) => headingRegex.test(paras[0] || ""));
       if (matchingShape && matchingShape.length > 1) {
-        const items = matchingShape.slice(1).filter((line) => !headingGuard.test(line));
-        if (items.length > 0) return items;
+        return matchingShape.slice(1);
+      }
+      const idx = allFlatLines.findIndex((l) => headingRegex.test(l));
+      if (idx !== -1 && allFlatLines[idx + 1]) {
+        return [allFlatLines[idx + 1]];
       }
       return fallback;
     };
 
-    const weeklyActivities = extractSectionBullets(/weekly activities/i, ["Review weekly activities"]);
+    const weeklyActivities = extractSectionBullets(/weekly activities/i, ["Review imported slide details"]);
     const nextWeekPlan = extractSectionBullets(/next week plan/i, ["Continue planned milestones"]);
-    const reasonForDeviation = extractSectionBullets(/reason for deviation/i, ["See deviation notes"]);
+    const reasonForDeviation = extractSectionBullets(/reason for deviation/i, ["See slide notes"]);
     const escalations = extractSectionBullets(/escalations/i, ["None"]);
     const keyBlockers = extractSectionBullets(/key blockers|challenges/i, ["None"]);
 
-    // Extract KPI numbers from the 3 summary boxes (Plan box, Actual box, Deviation box)
-    const extractValueByLabel = (labelRegex, fallback = "0%") => {
-      for (const paras of shapeTexts) {
-        for (let idx = 0; idx < paras.length; idx++) {
-          if (labelRegex.test(paras[idx])) {
-            // Check same line after label or next line
-            const inlineVal = paras[idx].replace(labelRegex, "").trim();
-            if (inlineVal) return inlineVal;
-            if (paras[idx + 1] && !/^(cumulative|weekly|ytd|deviation)/i.test(paras[idx + 1])) {
-              return paras[idx + 1];
-            }
-          }
-        }
-      }
+    const findKpiAfter = (labelRegex, fallback = "0%") => {
+      const matchingShape = shapeTexts.find((paras) => labelRegex.test(paras[0] || ""));
+      if (matchingShape && matchingShape[1]) return matchingShape[1];
+      const idx = allFlatLines.findIndex((l) => labelRegex.test(l));
+      if (idx !== -1 && allFlatLines[idx + 1]) return allFlatLines[idx + 1];
       return fallback;
     };
-
-    const devShape = shapeTexts.find((paras) => /^deviation/i.test(paras[0] || ""));
-    const deviationDetail =
-      devShape && devShape.length > 1 ? devShape.slice(1).join(" ") : extractValueByLabel(/^deviation/i, "0%");
 
     parsedSlides.push({
       id: `imported-${Date.now()}-${i}`,
@@ -799,7 +759,6 @@ async function parseUploadedPptxSlides(file) {
       weekPeriod,
       contractSigned,
       kickOff,
-      kickSubNote,
       statusBanner,
       contractDetails,
       weeklyActivities,
@@ -810,432 +769,17 @@ async function parseUploadedPptxSlides(file) {
       escalations,
       keyBlockers,
       kpis: {
-        cumPlan: extractValueByLabel(/cumulative plan/i, "0%"),
-        cumActual: extractValueByLabel(/cumulative actual/i, "0%"),
-        cumDeviation: deviationDetail,
-        weeklyPlan: extractValueByLabel(/weekly plan/i, "0%"),
-        weeklyActual: extractValueByLabel(/weekly actual/i, "0%"),
-        weeklyDeviation: extractValueByLabel(/weekly deviation/i, "0%")
+        cumPlan: findKpiAfter(/cumulative plan/i, "0%"),
+        cumActual: findKpiAfter(/cumulative actual/i, "0%"),
+        cumDeviation: findKpiAfter(/^deviation$/i, "0%"),
+        weeklyPlan: findKpiAfter(/weekly plan/i, "0%"),
+        weeklyActual: findKpiAfter(/weekly actual/i, "0%"),
+        weeklyDeviation: findKpiAfter(/weekly deviation/i, "0%")
       }
     });
   }
 
   return parsedSlides;
-}
-
-function renderProjectSlideDeck() {
-  const tabsEl = document.getElementById("projectSlideTabs");
-  const canvasEl = document.getElementById("activeProjectSlideCanvas");
-  if (!tabsEl || !canvasEl) return;
-
-  const editable = canCurrentUserEdit();
-  const slidesList = getVisibleSlidesForCurrentUser();
-
-  const approvalBar = document.getElementById("slideApprovalBar");
-  const statusBadge = document.getElementById("slideDraftStatusBadge");
-  const infoText = document.getElementById("slideApprovalInfoText");
-  const discardBtn = document.getElementById("discardSlideDraftBtn");
-
-  if (approvalBar) approvalBar.classList.toggle("d-none", !editable);
-  document.getElementById("importPptxLabel")?.classList.toggle("d-none", !editable);
-  document.getElementById("addProjectSlideBtn")?.classList.toggle("d-none", !editable);
-  document.getElementById("deleteProjectSlideBtn")?.classList.toggle("d-none", !editable);
-
-  if (editable && statusBadge && infoText) {
-    if (state.hasUnpublishedSlideDraft) {
-      statusBadge.className = "badge text-bg-warning text-dark";
-      statusBadge.innerHTML = '<i class="bi bi-eye-slash-fill me-1"></i> Private Draft (Not Yet Visible to Stakeholders)';
-      infoText.textContent = "Edit any field below, then click Approve & Publish to release to VPs, Directors, and Team.";
-      discardBtn?.classList.remove("d-none");
-    } else {
-      statusBadge.className = "badge text-bg-success";
-      statusBadge.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Approved &amp; Live';
-      const approvedDate = state.slidesApprovalMeta?.approvedAt
-        ? new Date(state.slidesApprovalMeta.approvedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
-        : "";
-      infoText.textContent = `Last approved by ${state.slidesApprovalMeta?.approvedBy || "Manager"} (${approvedDate})`;
-      discardBtn?.classList.add("d-none");
-    }
-  }
-
-  if (state.activeProjectIndex >= slidesList.length) {
-    state.activeProjectIndex = 0;
-  }
-
-  tabsEl.innerHTML = "";
-  slidesList.forEach((proj, idx) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `btn btn-sm ${idx === state.activeProjectIndex ? "btn-cbe-primary fw-semibold" : "btn-outline-cbe"}`;
-    btn.textContent = proj.projectName;
-    btn.onclick = () => {
-      state.activeProjectIndex = idx;
-      renderProjectSlideDeck();
-    };
-    tabsEl.appendChild(btn);
-  });
-
-  const p = slidesList[state.activeProjectIndex] || slidesList[0];
-  if (!p) return;
-
-  const isDelayed = /delayed|overdue|blocked|risk/i.test(p.statusBanner);
-  const statusBg = isDelayed ? "#dc3545" : "#a3d977";
-  const statusFg = isDelayed ? "#ffffff" : "#143601";
-  const approvedStamp = state.slidesApprovalMeta?.approvedAt
-    ? `Approved by ${state.slidesApprovalMeta.approvedBy} • ${new Date(state.slidesApprovalMeta.approvedAt).toLocaleDateString()}`
-    : "Approved Executive Report";
-
-  // 1-to-1 Visual Layout matching official CBE Weekly Project Status Slide
-  canvasEl.innerHTML = `
-    <div class="card shadow border-0 overflow-hidden bg-white">
-      <!-- Official Solid Purple Header Banner with Gold Bottom Line -->
-      <div class="p-3 text-white d-flex flex-wrap align-items-center justify-content-between gap-3"
-           style="background-color: #6f1d6c; border-bottom: 4px solid #c99a1e;">
-        <div class="d-flex align-items-center gap-3 flex-grow-1">
-          <div class="cbe-logo-badge bg-white">
-            ${getCbeLogoHtml(34)}
-          </div>
-          <div class="flex-grow-1">
-            <h4 class="fw-bold mb-1 text-white" data-slide-field="projectName">${p.projectName}</h4>
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small">
-              <span class="opacity-90" data-slide-field="vendorLine">${p.vendorLine}</span>
-              <span class="fw-semibold" style="color: #f2c94c;" data-slide-field="weekPeriod">${p.weekPeriod}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="d-flex flex-column align-items-end gap-1">
-          <div class="px-4 py-2 rounded fw-bold text-center"
-               style="background-color: ${statusBg}; color: ${statusFg}; min-width: 140px;"
-               data-slide-field="statusBanner">${p.statusBanner}</div>
-          <span class="small opacity-75">
-            ${editable ? '<i class="bi bi-pencil-square"></i> Click any field to edit draft' : `<i class="bi bi-patch-check-fill"></i> ${approvedStamp}`}
-          </span>
-        </div>
-      </div>
-
-      <!-- Contract Period & Value Sub-bar -->
-      <div class="px-3 py-1 bg-light border-bottom d-flex flex-wrap justify-content-between align-items-center small text-muted">
-        <span class="fw-semibold" data-slide-field="contractDetails">${p.contractDetails}</span>
-      </div>
-
-      <!-- 5 Lavender & Gold Top Metric Cards (Matches Official Slide Row 2) -->
-      <div class="p-3 bg-white">
-        <div class="row g-2 mb-3">
-          <!-- Card 1: Contract Signed -->
-          <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 rounded" style="background-color: #f3e8f5; border-left: 5px solid #a88938;">
-              <div class="small fw-bold text-muted mb-1">CONTRACT SIGNED</div>
-              <div class="fs-5 fw-bold cbe-purple-text" data-slide-field="contractSigned">${p.contractSigned}</div>
-            </div>
-          </div>
-
-          <!-- Card 2: Kick-Off -->
-          <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 rounded" style="background-color: #f3e8f5; border-left: 5px solid #a88938;">
-              <div class="small fw-bold text-muted mb-1">KICK-OFF</div>
-              <div class="fs-5 fw-bold cbe-purple-text" data-slide-field="kickOff">${p.kickOff}</div>
-              <div class="fw-bold text-muted mt-1" style="font-size: 0.7rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
-            </div>
-          </div>
-
-          <!-- Card 3: Cumulative Plan & Weekly Plan -->
-          <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 rounded vstack justify-content-between" style="background-color: #f3e8f5; border-left: 5px solid #a88938;">
-              <div class="d-flex justify-content-between align-items-center">
-                <span class="small fw-bold text-muted">CUMULATIVE PLAN</span>
-                <span class="fs-5 fw-bold cbe-purple-text" data-kpi-key="cumPlan">${p.kpis.cumPlan}</span>
-              </div>
-              <div class="d-flex justify-content-between align-items-center mt-1">
-                <span class="small fw-bold text-muted">WEEKLY PLAN</span>
-                <span class="fs-5 fw-bold cbe-purple-text" data-kpi-key="weeklyPlan">${p.kpis.weeklyPlan}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Card 4: Cumulative Actual & Weekly Actual -->
-          <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 rounded vstack justify-content-between" style="background-color: #f3e8f5; border-left: 5px solid #a88938;">
-              <div class="d-flex justify-content-between align-items-center">
-                <span class="small fw-bold text-muted">CUMULATIVE ACTUAL</span>
-                <span class="fs-5 fw-bold cbe-purple-text" data-kpi-key="cumActual">${p.kpis.cumActual}</span>
-              </div>
-              <div class="d-flex justify-content-between align-items-center mt-1">
-                <span class="small fw-bold text-muted">WEEKLY ACTUAL</span>
-                <span class="fs-5 fw-bold cbe-purple-text" data-kpi-key="weeklyActual">${p.kpis.weeklyActual}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Card 5: Deviation Callout -->
-          <div class="col-12 col-lg">
-            <div class="h-100 p-2 px-3 rounded" style="background-color: #f3e8f5; border-left: 5px solid #a88938;">
-              <div class="small fw-bold text-muted mb-1">DEVIATION</div>
-              <div class="small fw-bold text-danger" data-kpi-key="cumDeviation">${p.kpis.cumDeviation}</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Two-Column Main Tables & Notes -->
-        <div class="row g-3">
-          <!-- LEFT COLUMN: WEEKLY ACTIVITIES + PLANNED ACTIVITIES TABLE -->
-          <div class="col-lg-6 vstack gap-3">
-            <div>
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <h6 class="fw-bold mb-0" style="color: #b85d19;">WEEKLY ACTIVITIES</h6>
-                ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addWeeklyActBtn">+ Add Activity</button>` : ""}
-              </div>
-              <div class="p-2 px-3 rounded border bg-light mb-2">
-                <ul class="small mb-0 ps-3 vstack gap-1">
-                  ${p.weeklyActivities
-                    .map(
-                      (act, i) => `
-                    <li class="d-flex justify-content-between align-items-start gap-2">
-                      <span class="flex-grow-1" data-arr="weeklyActivities" data-idx="${i}">${act}</span>
-                      ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="weeklyActivities" data-idx="${i}" title="Remove"><i class="bi bi-x"></i></button>` : ""}
-                    </li>`
-                    )
-                    .join("")}
-                </ul>
-              </div>
-
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <span class="small fw-bold text-muted">PLANNED ACTIVITIES BREAKDOWN</span>
-                ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addPlannedActBtn">+ Add Row</button>` : ""}
-              </div>
-              <div class="table-responsive">
-                <table class="table table-sm table-bordered align-middle mb-0 small bg-white">
-                  <thead style="background-color: #6f1d6c; color: #fff;">
-                    <tr>
-                      <th>PLANNED ACTIVITIES</th>
-                      <th style="width: 75px;">WEIGHT</th>
-                      <th style="width: 75px;">ACTUAL</th>
-                      <th style="width: 115px;">REMARK</th>
-                      ${editable ? `<th style="width: 34px;"></th>` : ""}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${p.plannedActivities
-                      .map(
-                        (row, i) => `
-                      <tr>
-                        <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
-                        <td data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
-                        <td data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
-                        <td class="fw-semibold" data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
-                        ${editable ? `<td class="text-center"><button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-plan="${i}"><i class="bi bi-trash"></i></button></td>` : ""}
-                      </tr>`
-                      )
-                      .join("")}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <!-- RIGHT COLUMN: ISSUE LOG + QUADRANT BOXES -->
-          <div class="col-lg-6 vstack gap-3">
-            <div>
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <h6 class="fw-bold mb-0" style="color: #b85d19;">ISSUE LOG</h6>
-                ${editable ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" id="addIssueRowBtn">+ Add Issue</button>` : ""}
-              </div>
-              <div class="table-responsive">
-                <table class="table table-sm table-bordered align-middle mb-0 small bg-white">
-                  <thead style="background-color: #6f1d6c; color: #fff;">
-                    <tr>
-                      <th>LIST OF ISSUE</th>
-                      <th style="width: 95px;">DATE REPORTED</th>
-                      <th style="width: 120px;">RESPONSIBLE PERSON</th>
-                      <th style="width: 95px;">STATUS</th>
-                      ${editable ? `<th style="width: 34px;"></th>` : ""}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${p.issueLog
-                      .map(
-                        (iss, i) => `
-                      <tr>
-                        <td data-iss-idx="${i}" data-iss-key="issue">${iss.issue}</td>
-                        <td data-iss-idx="${i}" data-iss-key="date">${iss.date}</td>
-                        <td data-iss-idx="${i}" data-iss-key="owner">${iss.owner}</td>
-                        <td class="fw-semibold" data-iss-idx="${i}" data-iss-key="status">${iss.status}</td>
-                        ${editable ? `<td class="text-center"><button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-iss="${i}"><i class="bi bi-trash"></i></button></td>` : ""}
-                      </tr>`
-                      )
-                      .join("")}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="row g-2">
-              ${[
-                { arr: "nextWeekPlan", title: "NEXT WEEK PLAN (INCLUDING BACK-LOG)", border: "border-primary", titleCls: "cbe-purple-text" },
-                { arr: "reasonForDeviation", title: "REASON FOR DEVIATION", border: "border-warning", titleCls: "cbe-purple-text" },
-                { arr: "escalations", title: "ESCALATIONS", border: "border-info", titleCls: "cbe-purple-text" },
-                { arr: "keyBlockers", title: "KEY BLOCKERS / CHALLENGES", border: "border-danger", titleCls: "text-danger" }
-              ]
-                .map(
-                  (q) => `
-                <div class="col-md-6">
-                  <div class="card p-2 px-3 h-100 border-start border-4 ${q.border}">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                      <div class="fw-bold small ${q.titleCls}">${q.title}</div>
-                      ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="${q.arr}">+ Add</button>` : ""}
-                    </div>
-                    <ul class="small mb-0 ps-3">
-                      ${p[q.arr]
-                        .map(
-                          (x, i) => `
-                        <li class="d-flex justify-content-between align-items-start gap-1">
-                          <span class="flex-grow-1" data-arr="${q.arr}" data-idx="${i}">${x}</span>
-                          ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="${q.arr}" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
-                        </li>`
-                        )
-                        .join("")}
-                    </ul>
-                  </div>
-                </div>`
-                )
-                .join("")}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
-
-  if (editable) {
-    const markDraftModified = () => {
-      saveSlideDraftLocally(true);
-      if (statusBadge && infoText) {
-        statusBadge.className = "badge text-bg-warning text-dark";
-        statusBadge.innerHTML = '<i class="bi bi-eye-slash-fill me-1"></i> Private Draft (Not Yet Visible to Stakeholders)';
-        infoText.textContent = "Edit any field below, then click Approve & Publish to release to VPs, Directors, and Team.";
-        discardBtn?.classList.remove("d-none");
-      }
-    };
-
-    canvasEl.querySelectorAll("[data-slide-field]").forEach((el) => {
-      el.contentEditable = "true";
-      el.addEventListener("blur", () => {
-        if (p[el.dataset.slideField] !== el.textContent.trim()) {
-          p[el.dataset.slideField] = el.textContent.trim();
-          markDraftModified();
-        }
-      });
-    });
-
-    canvasEl.querySelectorAll("[data-arr]").forEach((el) => {
-      el.contentEditable = "true";
-      el.addEventListener("blur", () => {
-        const idx = Number(el.dataset.idx);
-        if (p[el.dataset.arr][idx] !== el.textContent.trim()) {
-          p[el.dataset.arr][idx] = el.textContent.trim();
-          markDraftModified();
-        }
-      });
-    });
-
-    canvasEl.querySelectorAll("[data-plan-idx]").forEach((el) => {
-      el.contentEditable = "true";
-      el.addEventListener("blur", () => {
-        const idx = Number(el.dataset.planIdx);
-        if (p.plannedActivities[idx][el.dataset.planKey] !== el.textContent.trim()) {
-          p.plannedActivities[idx][el.dataset.planKey] = el.textContent.trim();
-          markDraftModified();
-        }
-      });
-    });
-
-    canvasEl.querySelectorAll("[data-iss-idx]").forEach((el) => {
-      el.contentEditable = "true";
-      el.addEventListener("blur", () => {
-        const idx = Number(el.dataset.issIdx);
-        if (p.issueLog[idx][el.dataset.issKey] !== el.textContent.trim()) {
-          p.issueLog[idx][el.dataset.issKey] = el.textContent.trim();
-          markDraftModified();
-        }
-      });
-    });
-
-    canvasEl.querySelectorAll("[data-kpi-key]").forEach((el) => {
-      el.contentEditable = "true";
-      el.addEventListener("blur", () => {
-        if (p.kpis[el.dataset.kpiKey] !== el.textContent.trim()) {
-          p.kpis[el.dataset.kpiKey] = el.textContent.trim();
-          markDraftModified();
-        }
-      });
-    });
-
-    canvasEl.querySelectorAll("[data-add-arr]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const txt = prompt("Add new item:");
-        if (txt && txt.trim()) {
-          p[btn.dataset.addArr].push(txt.trim());
-          saveSlideDraftLocally(true);
-          renderProjectSlideDeck();
-        }
-      });
-    });
-
-    canvasEl.querySelectorAll("[data-del-arr]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        p[btn.dataset.delArr].splice(Number(btn.dataset.idx), 1);
-        saveSlideDraftLocally(true);
-        renderProjectSlideDeck();
-      });
-    });
-
-    canvasEl.querySelectorAll("[data-del-plan]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        p.plannedActivities.splice(Number(btn.dataset.delPlan), 1);
-        saveSlideDraftLocally(true);
-        renderProjectSlideDeck();
-      });
-    });
-
-    canvasEl.querySelectorAll("[data-del-iss]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        p.issueLog.splice(Number(btn.dataset.delIss), 1);
-        saveSlideDraftLocally(true);
-        renderProjectSlideDeck();
-      });
-    });
-
-    document.getElementById("addWeeklyActBtn")?.addEventListener("click", () => {
-      const txt = prompt("Enter new Weekly Activity:");
-      if (txt && txt.trim()) {
-        p.weeklyActivities.push(txt.trim());
-        saveSlideDraftLocally(true);
-        renderProjectSlideDeck();
-      }
-    });
-
-    document.getElementById("addPlannedActBtn")?.addEventListener("click", () => {
-      const activity = prompt("Planned Activity Name:");
-      if (!activity || !activity.trim()) return;
-      const weight = prompt("Weight (e.g. 0.25 or 10%):", "0.10") || "-";
-      const actual = prompt("Actual (e.g. 0.10 or 5%):", "0.00") || "-";
-      const remark = prompt("Remark (e.g. In progress / COMPLETED):", "In progress") || "In progress";
-      p.plannedActivities.push({ activity: activity.trim(), weight, actual, remark });
-      saveSlideDraftLocally(true);
-      renderProjectSlideDeck();
-    });
-
-    document.getElementById("addIssueRowBtn")?.addEventListener("click", () => {
-      const issue = prompt("Issue Description:");
-      if (!issue || !issue.trim()) return;
-      const date = prompt("Date Reported:", new Date().toLocaleDateString([], { month: "short", day: "2-digit", year: "numeric" })) || "-";
-      const owner = prompt("Responsible Person / Team:", "CBE Team") || "-";
-      const status = prompt("Status (Open / In progress / Resolved):", "Open") || "Open";
-      p.issueLog.push({ issue: issue.trim(), date, owner, status });
-      saveSlideDraftLocally(true);
-      renderProjectSlideDeck();
-    });
-  }
 }
 
 function renderProjectSlideDeck() {
@@ -1632,12 +1176,9 @@ async function exportOfficialCbeSlidesPptx() {
     const slide = pptx.addSlide();
     slide.background = { color: "FFFFFF" };
 
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.85, fill: { color: CBE_PURPLE }, line: { color: CBE_GOLD, width: 1.5 } });
-    if (state.cbeLogoDataUrl && state.cbeLogoDataUrl.startsWith("data:image")) {
-      slide.addImage({ data: state.cbeLogoDataUrl, x: 0.25, y: 0.1, w: 0.65, h: 0.65 });
-    }
-    slide.addText(p.projectName, { x: 1.05, y: 0.08, w: 8.0, h: 0.4, fontSize: 18, bold: true, color: "FFFFFF" });
-    slide.addText(p.vendorLine, { x: 1.05, y: 0.46, w: 8.0, h: 0.3, fontSize: 10, color: "F3E5F5" });
+    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.85, fill: { color: "FFFFFF" }, line: { color: CBE_GOLD, width: 1.5 } });
+    slide.addText(p.projectName, { x: 0.4, y: 0.08, w: 8.5, h: 0.4, fontSize: 18, bold: true, color: CBE_PURPLE });
+    slide.addText(p.vendorLine, { x: 0.4, y: 0.46, w: 8.5, h: 0.3, fontSize: 10, color: "444444" });
     slide.addShape(pptx.ShapeType.rect, { x: 9.2, y: 0.15, w: 3.8, h: 0.52, fill: { color: CBE_PURPLE } });
     slide.addText(p.weekPeriod, { x: 9.25, y: 0.2, w: 3.7, h: 0.4, fontSize: 11, bold: true, color: "F2C94C", align: "center" });
 
@@ -2936,11 +2477,6 @@ function normalizeSheetsMap(rawSheets) {
           state.slidesApprovalMeta = rows[0].slidesApprovalMeta;
           localStorage.setItem("weeklysync_slides_approval", JSON.stringify(state.slidesApprovalMeta));
         }
-        if (rows[0].cbeLogoDataUrl) {
-          state.cbeLogoDataUrl = rows[0].cbeLogoDataUrl;
-          localStorage.setItem("weeklysync_cbe_logo", state.cbeLogoDataUrl);
-          applyCbeLogoAcrossPortal();
-        }
       }
       continue;
     }
@@ -3037,8 +2573,7 @@ async function syncWorkbookToJavaBackend(file = null) {
       {
         execBrief: state.execBrief,
         meeting: state.meeting,
-        slidesApprovalMeta: state.slidesApprovalMeta,
-        cbeLogoDataUrl: state.cbeLogoDataUrl.startsWith("data:image") ? state.cbeLogoDataUrl : ""
+        slidesApprovalMeta: state.slidesApprovalMeta
       }
     ]
   };
