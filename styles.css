@@ -1,152 +1,241 @@
 :root {
-  --cbe-bg: #0a0a0c;
-  --cbe-surface: #121116;
-  --cbe-surface-elevated: #191620;
-  --cbe-purple: #7b2496;
-  --cbe-purple-bright: #9c36bd;
-  --cbe-purple-glow: rgba(123, 36, 150, 0.28);
-  --cbe-gold: #d4af37;
-  --cbe-gold-soft: rgba(212, 175, 55, 0.16);
-  --cbe-border: rgba(212, 175, 55, 0.22);
+  --cbe-purple: #842580;
+  --cbe-purple-dark: #661b63;
+  --cbe-purple-light: #f6eef6;
+  --cbe-purple-border: rgba(132, 37, 128, 0.22);
+  --cbe-gold: #c99a1e;
+  --cbe-gold-bright: #f2c94c;
+  --cbe-bg: #f5f3f7;
+  --cbe-surface: #ffffff;
+  --cbe-text: #221c24;
+  --cbe-muted: #655b68;
 }
 
 body {
   background-color: var(--cbe-bg);
-  color: #f3f2f7;
+  color: var(--cbe-text);
   font-family: "Inter", system-ui, -apple-system, sans-serif;
-  padding-bottom: 52px;
+  padding-bottom: 54px;
 }
 
-.bg-dark-glass {
-  background: linear-gradient(90deg, rgba(18, 13, 24, 0.96) 0%, rgba(36, 14, 48, 0.94) 100%);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--cbe-border) !important;
+/* Top CBE Utility Strip (matches combanketh.et top purple bar) */
+.cbe-top-strip {
+  background-color: var(--cbe-purple);
+  color: #ffffff;
+  font-size: 0.78rem;
+  border-bottom: 2px solid var(--cbe-gold);
 }
 
-.cbe-logo-wrap {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--cbe-purple) 0%, #430f54 100%);
-  border: 1.5px solid var(--cbe-gold);
+.cbe-top-strip .gold-highlight {
+  color: var(--cbe-gold-bright);
+  font-weight: 600;
+}
+
+/* Crisp White Main Header */
+.cbe-main-navbar {
+  background-color: var(--cbe-surface);
+  border-bottom: 1px solid #e4dce6;
+  box-shadow: 0 2px 10px rgba(132, 37, 128, 0.06);
+}
+
+.cbe-logo-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff9e6 0%, #f5e6b8 100%);
+  border: 2px solid var(--cbe-gold);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 14px var(--cbe-purple-glow);
+  flex-shrink: 0;
+}
+
+.cbe-brand-amharic {
+  color: var(--cbe-gold);
+  font-weight: 700;
+  font-size: 0.85rem;
+  letter-spacing: 0.01em;
+}
+
+.cbe-brand-english {
+  color: var(--cbe-purple);
+  font-weight: 700;
+  font-size: 0.98rem;
+}
+
+.cbe-nav-link {
+  color: var(--cbe-purple) !important;
+  font-weight: 600;
+  font-size: 0.88rem;
+  border-radius: 8px;
+  padding: 0.4rem 0.85rem !important;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.cbe-nav-link:hover {
+  background-color: var(--cbe-purple-light);
+}
+
+.cbe-nav-link.active {
+  background-color: var(--cbe-purple) !important;
+  color: #ffffff !important;
+}
+
+.cbe-user-pill {
+  background-color: var(--cbe-purple-light);
+  color: var(--cbe-purple);
+  border: 1px solid var(--cbe-purple-border);
+  font-weight: 600;
+}
+
+/* Cards & KPIs */
+.card,
+.kpi-card {
+  background-color: var(--cbe-surface);
+  border: 1px solid #e5dde7;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(34, 28, 36, 0.04);
+}
+
+.kpi-card {
+  border-top: 3px solid var(--cbe-purple);
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  border-top-color: var(--cbe-gold);
+}
+
+.cbe-purple-text {
+  color: var(--cbe-purple) !important;
 }
 
 .cbe-gold-text {
   color: var(--cbe-gold) !important;
 }
 
-.cbe-purple-badge {
-  background-color: var(--cbe-purple-glow) !important;
-  color: #f4d6ff !important;
-  border: 1px solid rgba(156, 54, 189, 0.55) !important;
-}
-
-.cbe-nav-link {
-  color: #cfc8d8;
-  border-radius: 8px;
-  padding: 0.35rem 0.85rem;
-  font-size: 0.88rem;
-  font-weight: 500;
-  transition: all 0.2s ease;
-  cursor: pointer;
-}
-
-.cbe-nav-link:hover {
-  color: var(--cbe-gold);
-  background-color: rgba(212, 175, 55, 0.08);
-}
-
-.cbe-nav-link.active {
-  color: #fff;
-  background: linear-gradient(135deg, var(--cbe-purple) 0%, #58176d 100%);
-  border: 1px solid var(--cbe-gold);
-}
-
-.card,
-.kpi-card {
-  background-color: var(--cbe-surface);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-}
-
-.kpi-card {
-  border-top: 2px solid var(--cbe-purple-bright);
-  transition: transform 0.18s ease, border-color 0.18s ease;
-}
-
-.kpi-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--cbe-gold);
-}
-
+/* Primary Buttons & Sheet Tabs */
+.btn-cbe-primary,
 .btn-primary,
 .nav-pills .nav-link.active {
-  background: linear-gradient(135deg, var(--cbe-purple) 0%, var(--cbe-purple-bright) 100%) !important;
-  border-color: var(--cbe-gold) !important;
+  background-color: var(--cbe-purple) !important;
+  border-color: var(--cbe-purple) !important;
   color: #ffffff !important;
 }
 
+.btn-cbe-primary:hover,
 .btn-primary:hover {
-  filter: brightness(1.1);
+  background-color: var(--cbe-purple-dark) !important;
+  border-color: var(--cbe-purple-dark) !important;
 }
 
-.btn-outline-info {
-  color: var(--cbe-gold) !important;
-  border-color: rgba(212, 175, 55, 0.55) !important;
+.btn-outline-cbe {
+  color: var(--cbe-purple);
+  border-color: var(--cbe-purple);
+  background-color: #ffffff;
 }
 
-.btn-outline-info:hover {
-  background-color: var(--cbe-gold-soft) !important;
-  color: #fff !important;
+.btn-outline-cbe:hover {
+  background-color: var(--cbe-purple);
+  color: #ffffff;
 }
 
+.nav-pills .nav-link {
+  color: var(--cbe-muted);
+  font-weight: 600;
+}
+
+/* Spreadsheet / WBS Tree-Grid */
 .spreadsheet-wrapper {
   max-height: 62vh;
   overflow: auto;
 }
 
+#dataGridTable {
+  background-color: #ffffff;
+  color: var(--cbe-text);
+}
+
 #dataGridTable thead th {
-  background-color: var(--cbe-surface-elevated);
-  color: var(--cbe-gold);
-  font-size: 0.82rem;
+  background-color: var(--cbe-purple);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  border-bottom: 1px solid var(--cbe-border);
+  border-color: var(--cbe-purple-dark);
   white-space: nowrap;
+}
+
+#dataGridTable tbody tr {
+  border-color: #ebe4ed;
+}
+
+#dataGridTable tbody tr:hover {
+  background-color: #faf5fb;
+}
+
+#dataGridTable tbody tr.wbs-parent-row {
+  background-color: var(--cbe-purple-light);
+  font-weight: 600;
+}
+
+#dataGridTable tbody tr.wbs-delayed-row {
+  background-color: #fff4f4;
 }
 
 #dataGridTable td {
   font-size: 0.88rem;
-  border-color: rgba(255, 255, 255, 0.07);
+  vertical-align: middle;
 }
 
 #dataGridTable td[contenteditable="true"]:focus {
   outline: 2px solid var(--cbe-gold);
-  background-color: rgba(123, 36, 150, 0.18);
+  background-color: #fffdf5;
 }
 
+/* Executive Briefing Banner */
+.exec-brief-card {
+  background: linear-gradient(90deg, #ffffff 0%, var(--cbe-purple-light) 100%);
+  border-left: 4px solid var(--cbe-gold);
+}
+
+/* About Hero Banner */
 .hero-banner-cbe {
-  background: radial-gradient(circle at top right, rgba(123, 36, 150, 0.35), transparent 55%),
-    linear-gradient(135deg, #15101d 0%, #0d0c10 100%);
-  border: 1px solid var(--cbe-border);
+  background: linear-gradient(135deg, var(--cbe-purple) 0%, #5a1557 100%);
+  color: #ffffff;
   border-radius: 14px;
+  border-bottom: 4px solid var(--cbe-gold);
 }
 
 .feature-icon-box {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 10px;
-  background-color: var(--cbe-gold-soft);
-  border: 1px solid var(--cbe-border);
-  color: var(--cbe-gold);
+  background-color: var(--cbe-purple-light);
+  color: var(--cbe-purple);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.2rem;
+  font-size: 1.25rem;
+}
+
+/* CBE Corporate Purple Footer (matches combanketh.et bottom section) */
+.cbe-footer {
+  background-color: var(--cbe-purple);
+  color: #ffffff;
+  border-top: 3px solid var(--cbe-gold);
+}
+
+.cbe-footer a {
+  color: rgba(255, 255, 255, 0.88);
+  text-decoration: none;
+}
+
+.cbe-footer a:hover {
+  color: var(--cbe-gold-bright);
 }
 
 .apk-download-bar {
@@ -155,7 +244,8 @@ body {
   left: 0;
   right: 0;
   z-index: 1030;
-  background: rgba(18, 13, 24, 0.97);
-  backdrop-filter: blur(10px);
-  border-top: 1px solid var(--cbe-border) !important;
+  background-color: #ffffff;
+  color: var(--cbe-text);
+  border-top: 2px solid var(--cbe-purple) !important;
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.08);
 }
