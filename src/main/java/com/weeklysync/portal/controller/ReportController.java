@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 @RestController
-@RequestMapping("/api/reports")
 @CrossOrigin(origins = "*")
 public class ReportController {
 
@@ -26,7 +25,31 @@ public class ReportController {
         this.parserService = parserService;
     }
 
-    @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @GetMapping("/")
+    public Map<String, String> health() {
+        return Map.of(
+            "service", "WeeklySync Portal API",
+            "status", "UP",
+            "portal", "https://cbs-portal.onrender.com"
+        );
+    }
+
+    @PostMapping("/api/reports")
+    public ResponseEntity<SheetPayload> publishReport(
+            @RequestBody SheetPayload incoming,
+            @RequestHeader(value = "X-User-Role", defaultValue = "Team Member") String role,
+            @RequestHeader(value = "X-User-Name", defaultValue = "Unknown") String userName) {
+
+        if (!"Admin".equalsIgnoreCase(role)) {
+            return ResponseEntity.status(403).build();
+        }
+
+        SheetPayload payload = new SheetPayload(userName, Instant.now(), incoming.sheets());
+        latestReport.set(payload);
+        return ResponseEntity.ok(payload);
+    }
+
+    @PostMapping(value = "/api/reports/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<SheetPayload> uploadExcel(
             @RequestParam("file") MultipartFile file,
             @RequestHeader(value = "X-User-Role", defaultValue = "Team Member") String role,
@@ -42,13 +65,13 @@ public class ReportController {
         return ResponseEntity.ok(payload);
     }
 
-    @GetMapping("/latest")
+    @GetMapping("/api/reports/latest")
     public ResponseEntity<SheetPayload> getLatestReport() {
         SheetPayload current = latestReport.get();
         return current != null ? ResponseEntity.ok(current) : ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/export")
+    @PostMapping("/api/reports/export")
     public ResponseEntity<byte[]> exportExcel(
             @RequestBody Map<String, SheetRows> sheets) throws IOException {
 
