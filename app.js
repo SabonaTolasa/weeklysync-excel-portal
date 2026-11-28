@@ -1364,6 +1364,7 @@ function markUnsaved(flag) {
 function renderWorkspace() {
   renderSheetTabs();
   renderActiveTable();
+  recalculateMainTaskRollups();
   updateKpiCards();
   populateCommentWbsDropdown();
 }
@@ -1411,7 +1412,7 @@ function renderActiveTable() {
   if (!gridHead || !gridBody) return;
 
   const rawRows = state.sheets[state.activeSheet] || [];
-  const wbsNodes = analyzeWbsRows(rawRows);
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
   const editable = canCurrentUserEdit();
   const columns = rawRows.length > 0 ? Object.keys(rawRows[0]) : [];
   const hasVarianceData = wbsNodes.some((n) => n.variance !== null);
@@ -1666,11 +1667,63 @@ function renderActiveTable() {
     metaEl.textContent = `Showing ${visibleCount} of ${rawRows.length} WBS items`;
   }
 }
+function parseDurationDays(durText) {
+  const num = parseFloat(String(durText || "").replace(/[^0-9.]/g, ""));
+  return !isNaN(num) && num > 0 ? num : 1;
+}
+
+function recalculateMainTaskRollups(rawRows) {
+  const wbsNodes = analyzeWbsRows(rawRows);
+  if (wbsNodes.length === 0) return wbsNodes;
+
+  const durCol = Object.keys(rawRows[0] || {}).find((k) => /duration/i.test(k));
+
+  // Roll up from deepest level to Level 0 so parent main tasks reflect live child edits
+  for (let i = wbsNodes.length - 1; i >= 0; i--) {
+    const node = wbsNodes[i];
+    if (!node.hasChildren || !node.actualCol) continue;
+
+    const directChildren = wbsNodes.filter((c) => c.parentIndex === i);
+    if (directChildren.length === 0) continue;
+
+    let totalWeight = 0;
+    let weightedActual = 0;
+    let weightedPlan = 0;
+    let hasPlan = false;
+
+    directChildren.forEach((child) => {
+      const w = durCol ? parseDurationDays(child.row[durCol]) : 1;
+      const act = !isNaN(child.actualNum) ? child.actualNum : 0;
+      weightedActual += act * w;
+      totalWeight += w;
+
+      if (!isNaN(child.planNum)) {
+        weightedPlan += child.planNum * w;
+        hasPlan = true;
+      }
+    });
+
+    if (totalWeight > 0) {
+      const computedActual = +(weightedActual / totalWeight).toFixed(1);
+      node.actualNum = computedActual;
+      node.row[node.actualCol] = `${computedActual}%`;
+
+      if (hasPlan && node.planCol) {
+        const computedPlan = +(weightedPlan / totalWeight).toFixed(1);
+        node.planNum = computedPlan;
+        node.row[node.planCol] = `${computedPlan}%`;
+        node.variance = +(computedActual - computedPlan).toFixed(1);
+      }
+    }
+  }
+
+  return wbsNodes;
+}
 
 function updateKpiCards() {
   const sheetNames = Object.keys(state.sheets);
   const rawRows = state.sheets[state.activeSheet] || [];
-  const wbsNodes = analyzeWbsRows(rawRows);
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
 
   const kpiSheets = document.getElementById("kpiSheets");
   const kpiRows = document.getElementById("kpiRows");
@@ -1680,18 +1733,39 @@ function updateKpiCards() {
   const kpiNumericSum = document.getElementById("kpiNumericSum");
   const kpiLabel = kpiNumericSum?.previousElementSibling;
 
-  const rootNode = wbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum));
-  if (rootNode && kpiNumericSum) {
+  // Aggregate across ALL top-level main tasks (level === 0, e.g., "1 ...", "2 TAFJ", etc.)
+  const mainTasks = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
+  if (mainTasks.length > 0 && kpiNumericSum) {
+    const durCol = Object.keys(rawRows[0] || {}).find((k) => /duration/i.test(k));
+    let totalWeight = 0;
+    let weightedActual = 0;
+    let weightedPlan = 0;
+    let hasPlan = false;
+
+    mainTasks.forEach((task) => {
+      const w = durCol ? parseDurationDays(task.row[durCol]) : 1;
+      weightedActual += task.actualNum * w;
+      totalWeight += w;
+
+      if (!isNaN(task.planNum)) {
+        weightedPlan += task.planNum * w;
+        hasPlan = true;
+      }
+    });
+
+    const overallActual = +(weightedActual / totalWeight).toFixed(1);
+    const overallPlan = hasPlan ? +(weightedPlan / totalWeight).toFixed(1) : NaN;
     const delayedCount = wbsNodes.filter((n) => !n.hasChildren && n.variance !== null && n.variance < 0).length;
+
     if (kpiLabel) {
-      kpiLabel.textContent = !isNaN(rootNode.planNum)
-        ? "Program Progress (Actual / Plan)"
-        : "Program Progress (Actual)";
+      kpiLabel.textContent = !isNaN(overallPlan)
+        ? `Program Progress (${mainTasks.length} Main Tasks)`
+        : `Program Progress (${mainTasks.length} Main Tasks)`;
     }
-    const planPart = !isNaN(rootNode.planNum) ? `<span class="fs-6 text-muted">/ ${rootNode.planNum}%</span>` : "";
+    const planPart = !isNaN(overallPlan) ? `<span class="fs-6 text-muted">/ ${overallPlan}%</span>` : "";
     const behindBadge =
       delayedCount > 0 ? `<span class="badge text-bg-danger fs-6 ms-1">${delayedCount} Behind</span>` : "";
-    kpiNumericSum.innerHTML = `${rootNode.actualNum}% ${planPart} ${behindBadge}`;
+    kpiNumericSum.innerHTML = `${overallActual}% ${planPart} ${behindBadge}`;
     return;
   }
 
