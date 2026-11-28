@@ -49,6 +49,7 @@ async function init() {
   injectAdminStructureButtons();
   injectMeetingCountdownCard();
   injectWbsFilterBar();
+  injectPreparePowerPointButton();
   injectCommentsSection();
   renderExecBrief();
   renderMeetingCard();
@@ -88,7 +89,342 @@ async function init() {
   renderWorkspace();
 }
 
-/* ==================== 1. MANUAL EXCEL, SHEET PROTECTION & FLEXIBLE COLUMNS ==================== */
+/* ==================== 1. POWERPOINT EXECUTIVE REPORT GENERATOR ==================== */
+
+function injectPreparePowerPointButton() {
+  const exportExcelBtn = document.getElementById("exportExcelBtn");
+  const container = exportExcelBtn?.parentElement;
+  if (!container || document.getElementById("exportPptBtn")) return;
+
+  const pptBtn = document.createElement("button");
+  pptBtn.type = "button";
+  pptBtn.id = "exportPptBtn";
+  pptBtn.className = "btn btn-sm btn-warning fw-semibold text-dark";
+  pptBtn.title = "Generate executive PowerPoint presentation from current report";
+  pptBtn.innerHTML = '<i class="bi bi-file-earmark-slides-fill"></i> Prepare PowerPoint';
+  pptBtn.addEventListener("click", generateExecutivePowerPoint);
+
+  exportExcelBtn.insertAdjacentElement("afterend", pptBtn);
+}
+
+async function generateExecutivePowerPoint() {
+  if (!window.PptxGenJS) {
+    alert("PowerPoint generator library is still loading. Please try again in 2 seconds.");
+    return;
+  }
+
+  const pptx = new window.PptxGenJS();
+  pptx.layout = "LAYOUT_WIDE";
+  pptx.author = state.user?.name || "Commercial Bank of Ethiopia";
+  pptx.company = "Commercial Bank of Ethiopia";
+  pptx.subject = "Core Banking System (CBS) R26 Upgrade Weekly Report";
+
+  const CBE_PURPLE = "842580";
+  const CBE_DARK = "221C24";
+  const CBE_GOLD = "C99A1E";
+  const CBE_LIGHT = "F6EEF6";
+
+  const rawRows = state.sheets[state.activeSheet] || [];
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
+  const mainTasks = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
+  const delayedNodes = wbsNodes.filter((n) => !n.hasChildren && n.variance !== null && n.variance < 0);
+  const completedNodes = wbsNodes.filter((n) => !n.hasChildren && n.actualNum === 100);
+  const reportDate = new Date().toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" });
+
+  // ---------- SLIDE 1: TITLE SLIDE ----------
+  const slide1 = pptx.addSlide();
+  slide1.background = { color: CBE_PURPLE };
+  slide1.addShape(pptx.ShapeType.rect, { x: 0, y: 6.95, w: 13.33, h: 0.55, fill: { color: CBE_GOLD } });
+  slide1.addText("COMMERCIAL BANK OF ETHIOPIA", {
+    x: 0.8,
+    y: 1.5,
+    w: 11.5,
+    h: 0.5,
+    fontSize: 16,
+    bold: true,
+    color: "F2C94C"
+  });
+  slide1.addText("Core Banking System (CBS) R26 Upgrade\nWeekly Executive Status Report", {
+    x: 0.8,
+    y: 2.2,
+    w: 11.5,
+    h: 1.8,
+    fontSize: 34,
+    bold: true,
+    color: "FFFFFF"
+  });
+  slide1.addText(
+    `Workbook: ${state.activeSheet}   |   Report Date: ${reportDate}   |   Prepared by: ${state.user?.name || "CBE Upgrade Team"}`,
+    {
+      x: 0.8,
+      y: 4.3,
+      w: 11.5,
+      h: 0.5,
+      fontSize: 14,
+      color: "F3E5F5"
+    }
+  );
+
+  // ---------- SLIDE 2: EXECUTIVE KPI & WEEKLY HIGHLIGHT ----------
+  const slide2 = pptx.addSlide();
+  slide2.background = { color: "FFFFFF" };
+  slide2.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.9, fill: { color: CBE_PURPLE } });
+  slide2.addText("Executive Program Summary & Weekly Highlight", {
+    x: 0.6,
+    y: 0.2,
+    w: 12,
+    h: 0.5,
+    fontSize: 20,
+    bold: true,
+    color: "FFFFFF"
+  });
+
+  const kpiText = document.getElementById("kpiNumericSum")?.textContent?.trim() || "N/A";
+  const kpis = [
+    { label: "Overall Program Progress", value: kpiText, accent: CBE_PURPLE },
+    { label: "Completed Activities", value: `${completedNodes.length} Milestones`, accent: "198754" },
+    { label: "Behind Schedule Items", value: `${delayedNodes.length} Flagged`, accent: "DC3545" },
+    { label: "Total Tracked WBS Items", value: `${rawRows.length} Rows`, accent: CBE_GOLD }
+  ];
+
+  kpis.forEach((k, idx) => {
+    const xPos = 0.6 + idx * 3.1;
+    slide2.addShape(pptx.ShapeType.rect, {
+      x: xPos,
+      y: 1.25,
+      w: 2.85,
+      h: 1.45,
+      fill: { color: CBE_LIGHT },
+      line: { color: k.accent, width: 1.5 }
+    });
+    slide2.addText(k.label, { x: xPos + 0.15, y: 1.4, w: 2.55, h: 0.4, fontSize: 11, color: "555555" });
+    slide2.addText(k.value, {
+      x: xPos + 0.15,
+      y: 1.85,
+      w: 2.55,
+      h: 0.6,
+      fontSize: 18,
+      bold: true,
+      color: k.accent
+    });
+  });
+
+  slide2.addShape(pptx.ShapeType.rect, {
+    x: 0.6,
+    y: 3.1,
+    w: 12.1,
+    h: 1.65,
+    fill: { color: "FFFDF5" },
+    line: { color: CBE_GOLD, width: 1.5 }
+  });
+  slide2.addText("Weekly Executive Highlight & Management Focus", {
+    x: 0.85,
+    y: 3.25,
+    w: 11.5,
+    h: 0.4,
+    fontSize: 14,
+    bold: true,
+    color: CBE_PURPLE
+  });
+  slide2.addText(state.execBrief, {
+    x: 0.85,
+    y: 3.7,
+    w: 11.5,
+    h: 0.9,
+    fontSize: 13,
+    color: CBE_DARK
+  });
+
+  if (mainTasks.length > 0) {
+    const mainSummaryLines = mainTasks.map(
+      (m) => `• ${String(m.row[m.taskCol]).trim()} — Actual: ${m.actualNum}%${!isNaN(m.planNum) ? ` (Plan: ${m.planNum}%)` : ""}`
+    );
+    slide2.addText("Main Workstream Rollup:\n" + mainSummaryLines.join("\n"), {
+      x: 0.6,
+      y: 5.05,
+      w: 12.1,
+      h: 1.8,
+      fontSize: 12,
+      color: CBE_DARK
+    });
+  }
+
+  // ---------- SLIDE 3: WORKSTREAM SUMMARY TABLE (L1-L3) ----------
+  const slide3 = pptx.addSlide();
+  slide3.background = { color: "FFFFFF" };
+  slide3.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.9, fill: { color: CBE_PURPLE } });
+  slide3.addText(`Workstream Summary — ${state.activeSheet} (Levels 1–3)`, {
+    x: 0.6,
+    y: 0.2,
+    w: 12,
+    h: 0.5,
+    fontSize: 20,
+    bold: true,
+    color: "FFFFFF"
+  });
+
+  const summaryNodes = wbsNodes.filter((n) => n.level <= 2).slice(0, 14);
+  const tableRows = [
+    [
+      { text: "WBS / Task Name", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } },
+      { text: "Days", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } },
+      { text: "Start", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } },
+      { text: "Finish", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } },
+      { text: "Actual %", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } },
+      { text: "Plan %", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } },
+      { text: "Status", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } }
+    ]
+  ];
+
+  const durCol = Object.keys(rawRows[0] || {}).find((k) => /duration/i.test(k));
+  const startCol = Object.keys(rawRows[0] || {}).find((k) => /start/i.test(k));
+  const finishCol = Object.keys(rawRows[0] || {}).find((k) => /finish|end/i.test(k));
+
+  summaryNodes.forEach((n) => {
+    const statusLabel =
+      n.actualNum === 100 && n.planNum === 100
+        ? "Completed"
+        : n.variance !== null && n.variance < 0
+        ? `Behind (${n.variance}%)`
+        : "On Track";
+    tableRows.push([
+      { text: `${"  ".repeat(n.level)}${String(n.row[n.taskCol] || "").trim()}`, options: { bold: n.hasChildren } },
+      { text: durCol ? formatDurationNumber(n.row[durCol]) : "-" },
+      { text: startCol ? String(n.row[startCol] || "-") : "-" },
+      { text: finishCol ? String(n.row[finishCol] || "-") : "-" },
+      { text: n.actualCol ? String(n.row[n.actualCol] || "-") : "-" },
+      { text: n.planCol ? String(n.row[n.planCol] || "-") : "-" },
+      {
+        text: statusLabel,
+        options: {
+          bold: true,
+          color: statusLabel.startsWith("Behind") ? "DC3545" : statusLabel === "Completed" ? "198754" : "333333"
+        }
+      }
+    ]);
+  });
+
+  slide3.addTable(tableRows, {
+    x: 0.5,
+    y: 1.15,
+    w: 12.3,
+    fontSize: 10,
+    border: { pt: 0.5, color: "CCCCCC" },
+    colW: [4.8, 0.8, 1.4, 1.4, 1.1, 1.1, 1.7]
+  });
+
+  // ---------- SLIDE 4: BEHIND-PLAN / ACTION ITEMS ----------
+  const slide4 = pptx.addSlide();
+  slide4.background = { color: "FFFFFF" };
+  slide4.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.9, fill: { color: CBE_PURPLE } });
+  slide4.addText("Schedule Variance & Action Items Requiring Attention", {
+    x: 0.6,
+    y: 0.2,
+    w: 12,
+    h: 0.5,
+    fontSize: 20,
+    bold: true,
+    color: "FFFFFF"
+  });
+
+  if (delayedNodes.length === 0) {
+    slide4.addText("All active milestones are currently on or ahead of planned schedule.", {
+      x: 0.8,
+      y: 2.2,
+      w: 11.5,
+      h: 0.8,
+      fontSize: 18,
+      bold: true,
+      color: "198754"
+    });
+  } else {
+    const delayedTable = [
+      [
+        { text: "Delayed Activity / Milestone", options: { bold: true, color: "FFFFFF", fill: "DC3545" } },
+        { text: "Finish Date", options: { bold: true, color: "FFFFFF", fill: "DC3545" } },
+        { text: "Actual %", options: { bold: true, color: "FFFFFF", fill: "DC3545" } },
+        { text: "Plan %", options: { bold: true, color: "FFFFFF", fill: "DC3545" } },
+        { text: "Variance", options: { bold: true, color: "FFFFFF", fill: "DC3545" } }
+      ]
+    ];
+    delayedNodes.forEach((d) => {
+      delayedTable.push([
+        { text: String(d.row[d.taskCol] || "").trim(), options: { bold: true } },
+        { text: finishCol ? String(d.row[finishCol] || "-") : "-" },
+        { text: String(d.row[d.actualCol] || "-") },
+        { text: String(d.row[d.planCol] || "-") },
+        { text: `${d.variance}%`, options: { bold: true, color: "DC3545" } }
+      ]);
+    });
+    slide4.addTable(delayedTable, {
+      x: 0.6,
+      y: 1.3,
+      w: 12.1,
+      fontSize: 12,
+      border: { pt: 0.5, color: "DDDDDD" },
+      colW: [5.7, 1.8, 1.5, 1.5, 1.6]
+    });
+  }
+
+  const filename = `CBE_CBS_Executive_Report_${new Date().toISOString().slice(0, 10)}.pptx`;
+  await pptx.writeFile({ fileName: filename });
+}
+
+/* ==================== 2. DATE PICKER, DURATION & AUTO-CLEAR HELPERS ==================== */
+
+function formatDurationNumber(val) {
+  const str = String(val ?? "").trim();
+  const num = parseFloat(str.replace(/[^0-9.]/g, ""));
+  return !isNaN(num) ? String(num) : str;
+}
+
+function parseMsProjectDateToIso(dateStr) {
+  const s = String(dateStr || "").trim();
+  if (!s) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+
+  // Match "Fri 10/16/26" or "10/16/2026"
+  const m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (m) {
+    const mm = m[1].padStart(2, "0");
+    const dd = m[2].padStart(2, "0");
+    const yyyy = m[3].length === 2 ? `20${m[3]}` : m[3];
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  const parsed = new Date(s);
+  if (!isNaN(parsed)) {
+    return parsed.toISOString().slice(0, 10);
+  }
+  return "";
+}
+
+function formatIsoToMsProjectDate(isoStr) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr;
+  const [y, m, d] = isoStr.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const yy = String(y).slice(-2);
+  return `${days[dt.getDay()]} ${m}/${d}/${yy}`;
+}
+
+function attachZeroAutoClear(el) {
+  el.addEventListener("focus", () => {
+    const raw = el.textContent.trim();
+    if (raw === "0" || raw === "0%" || raw === "0.0%") {
+      el.textContent = "";
+    } else {
+      // Select existing text so typing immediately replaces it
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  });
+}
+
+/* ==================== 3. MANUAL EXCEL, SHEET PROTECTION & FLEXIBLE COLUMNS ==================== */
 
 function injectAdminStructureButtons() {
   const addRowBtn = document.getElementById("addRowBtn");
@@ -96,13 +432,11 @@ function injectAdminStructureButtons() {
   const leftControls = addSheetBtn?.parentElement;
   if (!leftControls || document.getElementById("manualExcelBtn")) return;
 
-  // Rename "+ Add Row" to "+ Add Main Task" with automatic next top-level WBS numbering (e.g., 2 TAFJ)
   if (addRowBtn) {
     addRowBtn.innerHTML = '<i class="bi bi-plus-circle"></i> + Add Main Task';
     addRowBtn.title = "Add a new top-level WBS task (e.g. 2 TAFJ)";
   }
 
-  // 1. Create Manual Excel Sheet (Always preserves existing sheets)
   const manualExcelBtn = document.createElement("button");
   manualExcelBtn.type = "button";
   manualExcelBtn.id = "manualExcelBtn";
@@ -110,7 +444,6 @@ function injectAdminStructureButtons() {
   manualExcelBtn.innerHTML = '<i class="bi bi-file-earmark-spreadsheet"></i> Create Manual Excel';
   manualExcelBtn.addEventListener("click", openManualExcelBuilderModal);
 
-  // 2. Delete Active Sheet (Protected: Manager & Developer only)
   const delSheetBtn = document.createElement("button");
   delSheetBtn.type = "button";
   delSheetBtn.id = "deleteSheetBtn";
@@ -135,7 +468,6 @@ function injectAdminStructureButtons() {
     renderWorkspace();
   });
 
-  // 3. Add Column Anywhere (Beginning, After Any Column, or End)
   const addColBtn = document.createElement("button");
   addColBtn.type = "button";
   addColBtn.id = "addColumnBtn";
@@ -143,7 +475,6 @@ function injectAdminStructureButtons() {
   addColBtn.innerHTML = '<i class="bi bi-layout-three-columns"></i> + Add Column';
   addColBtn.addEventListener("click", openAddColumnModal);
 
-  // 4. Delete Column Button
   const delColBtn = document.createElement("button");
   delColBtn.type = "button";
   delColBtn.id = "delColumnBtn";
@@ -172,7 +503,6 @@ function injectAdminStructureButtons() {
     renderWorkspace();
   });
 
-  // 5. Manage Users Button (Developer only)
   const manageUsersBtn = document.createElement("button");
   manageUsersBtn.type = "button";
   manageUsersBtn.id = "manageUsersBtn";
@@ -254,7 +584,6 @@ function openAddColumnModal() {
         const updatedCols = [...cols];
         updatedCols.splice(insertIndex, 0, cleanCol);
 
-        // Rebuild each row object in exact column order
         state.sheets[state.activeSheet] = currentRows.map((oldRow) => {
           const rebuilt = {};
           updatedCols.forEach((c) => {
@@ -344,10 +673,10 @@ function openManualExcelBuilderModal() {
       cols.forEach((c, i) => {
         if (i === 0) starterRow[c] = "1 Main Program / Workstream";
         else if (/%\s*compl|%\s*plan/i.test(c)) starterRow[c] = "0%";
+        else if (/duration/i.test(c)) starterRow[c] = "0";
         else starterRow[c] = "";
       });
 
-      // Always append as a new sheet without removing existing sheets
       state.sheets[sheetName] = [starterRow];
       state.activeSheet = sheetName;
       state.collapsedNodes.clear();
@@ -361,7 +690,7 @@ function openManualExcelBuilderModal() {
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
 
-/* ==================== 2. TOP-LEVEL TASK & HIERARCHICAL SUB-ACTIVITY INSERTION ==================== */
+/* ==================== 4. TOP-LEVEL TASK & HIERARCHICAL SUB-ACTIVITY INSERTION ==================== */
 
 function addTopLevelTaskRow() {
   const rows = state.sheets[state.activeSheet];
@@ -372,7 +701,6 @@ function addTopLevelTaskRow() {
 
   const taskCol = template.find((k) => /task|activity|milestone|wbs|item|name/i.test(k)) || template[0];
 
-  // Detect highest top-level integer WBS prefix (e.g., 1 -> suggest 2)
   let maxRootNum = 0;
   rows.forEach((r) => {
     const val = String(r[taskCol] || "").trim();
@@ -389,12 +717,12 @@ function addTopLevelTaskRow() {
   );
   if (!titleInput || !titleInput.trim()) return;
 
-  const durationInput = prompt("Duration (e.g. 30 days) — optional:", "30 days") || "";
+  const durationInput = prompt("Duration in days (e.g. 30):", "30") || "0";
 
   const newRow = {};
   template.forEach((k) => {
     if (k === taskCol) newRow[k] = titleInput.trim();
-    else if (/duration/i.test(k)) newRow[k] = durationInput.trim();
+    else if (/duration/i.test(k)) newRow[k] = formatDurationNumber(durationInput);
     else if (/%\s*compl|%\s*plan/i.test(k)) newRow[k] = "0%";
     else newRow[k] = "";
   });
@@ -432,7 +760,7 @@ function addSubActivityUnderNode(parentNode, allNodes) {
   );
   if (!subTitle || !subTitle.trim()) return;
 
-  const duration = prompt("Duration (e.g. 5 days) — leave blank if not needed:", "5 days") || "";
+  const duration = prompt("Duration in days (e.g. 5):", "5") || "0";
 
   let insertAt = parentNode.index + 1;
   while (insertAt < allNodes.length && allNodes[insertAt].level > parentNode.level) {
@@ -445,7 +773,7 @@ function addSubActivityUnderNode(parentNode, allNodes) {
     if (k === parentNode.taskCol) {
       newRow[k] = wbsMatch ? subTitle.trim() : `${"  ".repeat(parentNode.level + 1)}${subTitle.trim()}`;
     } else if (/duration/i.test(k)) {
-      newRow[k] = duration.trim();
+      newRow[k] = formatDurationNumber(duration);
     } else if (/start|finish/i.test(k)) {
       newRow[k] = parentNode.row[k] || "";
     } else if (/%\s*compl|%\s*plan/i.test(k)) {
@@ -461,7 +789,7 @@ function addSubActivityUnderNode(parentNode, allNodes) {
   renderWorkspace();
 }
 
-/* ==================== 3. MEETING SCHEDULER, COUNTDOWN, ZOOM & DELETE ==================== */
+/* ==================== 5. MEETING SCHEDULER, COUNTDOWN, ZOOM & DELETE ==================== */
 
 function injectMeetingCountdownCard() {
   const homeSec = document.getElementById("homeSection");
@@ -726,7 +1054,7 @@ function startMeetingCountdownLoop() {
   countdownTimer = setInterval(updateCountdownTick, 1000);
 }
 
-/* ==================== 4. VP / DIRECTOR / TEAM COMMENTS BOARD ==================== */
+/* ==================== 6. VP / DIRECTOR / TEAM COMMENTS BOARD ==================== */
 
 function injectCommentsSection() {
   const homeSec = document.getElementById("homeSection");
@@ -879,7 +1207,7 @@ function renderCommentsList() {
   });
 }
 
-/* ==================== 5. AUTH, USER REGISTRY, WBS GRID & SYNC ==================== */
+/* ==================== 7. AUTH, USER REGISTRY, WBS GRID & SYNC ==================== */
 
 function renderExecBrief() {
   const briefEl = document.getElementById("execBriefText");
@@ -1344,7 +1672,7 @@ function applySessionUI() {
   const roleHint = document.getElementById("roleHintText");
   if (roleHint) {
     roleHint.textContent = editable
-      ? `${state.user.role} mode — click any cell (including % Compl) to edit, or "+ Sub" to nest sub-activities.`
+      ? `${state.user.role} mode — click cells to edit, pick Start/Finish dates from calendar, or "+ Sub" to nest sub-activities.`
       : `${state.user.role} read-only view — click "Click to See Details" on any summary row to inspect milestones and activities.`;
   }
 
@@ -1364,7 +1692,6 @@ function markUnsaved(flag) {
 function renderWorkspace() {
   renderSheetTabs();
   renderActiveTable();
-  recalculateMainTaskRollups();
   updateKpiCards();
   populateCommentWbsDropdown();
 }
@@ -1406,6 +1733,58 @@ function countDirectChildren(parentIdx, allNodes) {
   return allNodes.filter((n) => n.parentIndex === parentIdx).length;
 }
 
+function parseDurationDays(durText) {
+  const num = parseFloat(String(durText || "").replace(/[^0-9.]/g, ""));
+  return !isNaN(num) && num > 0 ? num : 1;
+}
+
+function recalculateMainTaskRollups(rawRows) {
+  const wbsNodes = analyzeWbsRows(rawRows);
+  if (wbsNodes.length === 0) return wbsNodes;
+
+  const durCol = Object.keys(rawRows[0] || {}).find((k) => /duration/i.test(k));
+
+  for (let i = wbsNodes.length - 1; i >= 0; i--) {
+    const node = wbsNodes[i];
+    if (!node.hasChildren || !node.actualCol) continue;
+
+    const directChildren = wbsNodes.filter((c) => c.parentIndex === i);
+    if (directChildren.length === 0) continue;
+
+    let totalWeight = 0;
+    let weightedActual = 0;
+    let weightedPlan = 0;
+    let hasPlan = false;
+
+    directChildren.forEach((child) => {
+      const w = durCol ? parseDurationDays(child.row[durCol]) : 1;
+      const act = !isNaN(child.actualNum) ? child.actualNum : 0;
+      weightedActual += act * w;
+      totalWeight += w;
+
+      if (!isNaN(child.planNum)) {
+        weightedPlan += child.planNum * w;
+        hasPlan = true;
+      }
+    });
+
+    if (totalWeight > 0) {
+      const computedActual = +(weightedActual / totalWeight).toFixed(1);
+      node.actualNum = computedActual;
+      node.row[node.actualCol] = `${computedActual}%`;
+
+      if (hasPlan && node.planCol) {
+        const computedPlan = +(weightedPlan / totalWeight).toFixed(1);
+        node.planNum = computedPlan;
+        node.row[node.planCol] = `${computedPlan}%`;
+        node.variance = +(computedActual - computedPlan).toFixed(1);
+      }
+    }
+  }
+
+  return wbsNodes;
+}
+
 function renderActiveTable() {
   const gridHead = document.getElementById("gridHead");
   const gridBody = document.getElementById("gridBody");
@@ -1417,11 +1796,16 @@ function renderActiveTable() {
   const columns = rawRows.length > 0 ? Object.keys(rawRows[0]) : [];
   const hasVarianceData = wbsNodes.some((n) => n.variance !== null);
 
+  const durCol = columns.find((k) => /duration/i.test(k));
+  const startCol = columns.find((k) => /^start/i.test(k));
+  const finishCol = columns.find((k) => /^finish|^end/i.test(k));
+
   gridHead.innerHTML = "";
   const headRow = document.createElement("tr");
   columns.forEach((col) => {
     const th = document.createElement("th");
-    th.textContent = col;
+    // Display "Duration (Days)" at top when column is Duration
+    th.textContent = col === durCol && !/days/i.test(col) ? `${col} (Days)` : col;
     headRow.appendChild(th);
   });
   if (hasVarianceData) {
@@ -1557,6 +1941,8 @@ function renderActiveTable() {
           pctSpan.style.minWidth = "38px";
           pctSpan.style.cursor = "text";
           pctSpan.title = "Click to edit completion %";
+          attachZeroAutoClear(pctSpan);
+
           pctSpan.addEventListener("keydown", (e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -1565,8 +1951,9 @@ function renderActiveTable() {
           });
           pctSpan.addEventListener("blur", () => {
             const raw = pctSpan.textContent.trim().replace("%", "");
-            const num = parseFloat(raw);
-            const formatted = !isNaN(num) ? `${Math.min(100, Math.max(0, num))}%` : pctSpan.textContent.trim();
+            const num = raw === "" ? 0 : parseFloat(raw);
+            const formatted = !isNaN(num) ? `${Math.min(100, Math.max(0, num))}%` : "0%";
+            pctSpan.textContent = formatted;
             if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
               state.sheets[state.activeSheet][node.index][col] = formatted;
               markUnsaved(true);
@@ -1583,6 +1970,68 @@ function renderActiveTable() {
         wrap.appendChild(pctSpan);
         wrap.appendChild(progWrap);
         td.appendChild(wrap);
+      } else if (editable && (col === startCol || col === finishCol)) {
+        // Calendar / Local Date Picker for Start & Finish
+        const isoVal = parseMsProjectDateToIso(cellText);
+        const dateWrap = document.createElement("div");
+        dateWrap.className = "d-flex align-items-center gap-1";
+
+        const labelSpan = document.createElement("span");
+        labelSpan.className = "text-nowrap";
+        labelSpan.textContent = cellText || "Pick date";
+        labelSpan.style.cursor = "pointer";
+
+        const dateInput = document.createElement("input");
+        dateInput.type = "date";
+        dateInput.value = isoVal;
+        dateInput.className = "form-control form-control-sm py-0 px-1";
+        dateInput.style.width = "128px";
+        dateInput.style.fontSize = "0.78rem";
+        dateInput.title = "Select date from calendar";
+
+        dateInput.addEventListener("change", () => {
+          const formattedDate = formatIsoToMsProjectDate(dateInput.value);
+          state.sheets[state.activeSheet][node.index][col] = formattedDate;
+
+          // Auto-calculate Duration (Days) if both Start and Finish are valid dates
+          if (durCol && startCol && finishCol) {
+            const sIso = parseMsProjectDateToIso(state.sheets[state.activeSheet][node.index][startCol]);
+            const fIso = parseMsProjectDateToIso(state.sheets[state.activeSheet][node.index][finishCol]);
+            if (sIso && fIso) {
+              const diffDays = Math.max(1, Math.round((new Date(fIso) - new Date(sIso)) / (1000 * 60 * 60 * 24)) + 1);
+              state.sheets[state.activeSheet][node.index][durCol] = String(diffDays);
+            }
+          }
+
+          markUnsaved(true);
+          renderWorkspace();
+        });
+
+        dateWrap.appendChild(dateInput);
+        td.appendChild(dateWrap);
+      } else if (col === durCol) {
+        // Show pure numeric days (since "Duration (Days)" is in the header)
+        const cleanDays = formatDurationNumber(cellText);
+        td.textContent = cleanDays;
+        if (editable) {
+          td.contentEditable = "true";
+          attachZeroAutoClear(td);
+          td.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              td.blur();
+            }
+          });
+          td.addEventListener("blur", () => {
+            const cleaned = formatDurationNumber(td.textContent) || "0";
+            td.textContent = cleaned;
+            if (String(state.sheets[state.activeSheet][node.index][col]) !== cleaned) {
+              state.sheets[state.activeSheet][node.index][col] = cleaned;
+              markUnsaved(true);
+              renderWorkspace();
+            }
+          });
+        }
       } else {
         td.textContent = cellText;
         if (col === node.planCol) {
@@ -1592,6 +2041,7 @@ function renderActiveTable() {
 
         if (editable) {
           td.contentEditable = "true";
+          attachZeroAutoClear(td);
           td.addEventListener("keydown", (e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -1602,8 +2052,9 @@ function renderActiveTable() {
             const rawVal = td.textContent.trim();
             let parsedVal =
               rawVal !== "" && !rawVal.endsWith("%") && !isNaN(Number(rawVal)) ? Number(rawVal) : rawVal;
-            if (col === node.planCol && rawVal !== "" && !rawVal.endsWith("%") && !isNaN(Number(rawVal))) {
-              parsedVal = `${Number(rawVal)}%`;
+            if (col === node.planCol) {
+              const num = rawVal === "" ? 0 : parseFloat(rawVal.replace("%", ""));
+              parsedVal = !isNaN(num) ? `${Math.min(100, Math.max(0, num))}%` : "0%";
             }
             if (state.sheets[state.activeSheet][node.index][col] !== parsedVal) {
               state.sheets[state.activeSheet][node.index][col] = parsedVal;
@@ -1667,58 +2118,6 @@ function renderActiveTable() {
     metaEl.textContent = `Showing ${visibleCount} of ${rawRows.length} WBS items`;
   }
 }
-function parseDurationDays(durText) {
-  const num = parseFloat(String(durText || "").replace(/[^0-9.]/g, ""));
-  return !isNaN(num) && num > 0 ? num : 1;
-}
-
-function recalculateMainTaskRollups(rawRows) {
-  const wbsNodes = analyzeWbsRows(rawRows);
-  if (wbsNodes.length === 0) return wbsNodes;
-
-  const durCol = Object.keys(rawRows[0] || {}).find((k) => /duration/i.test(k));
-
-  // Roll up from deepest level to Level 0 so parent main tasks reflect live child edits
-  for (let i = wbsNodes.length - 1; i >= 0; i--) {
-    const node = wbsNodes[i];
-    if (!node.hasChildren || !node.actualCol) continue;
-
-    const directChildren = wbsNodes.filter((c) => c.parentIndex === i);
-    if (directChildren.length === 0) continue;
-
-    let totalWeight = 0;
-    let weightedActual = 0;
-    let weightedPlan = 0;
-    let hasPlan = false;
-
-    directChildren.forEach((child) => {
-      const w = durCol ? parseDurationDays(child.row[durCol]) : 1;
-      const act = !isNaN(child.actualNum) ? child.actualNum : 0;
-      weightedActual += act * w;
-      totalWeight += w;
-
-      if (!isNaN(child.planNum)) {
-        weightedPlan += child.planNum * w;
-        hasPlan = true;
-      }
-    });
-
-    if (totalWeight > 0) {
-      const computedActual = +(weightedActual / totalWeight).toFixed(1);
-      node.actualNum = computedActual;
-      node.row[node.actualCol] = `${computedActual}%`;
-
-      if (hasPlan && node.planCol) {
-        const computedPlan = +(weightedPlan / totalWeight).toFixed(1);
-        node.planNum = computedPlan;
-        node.row[node.planCol] = `${computedPlan}%`;
-        node.variance = +(computedActual - computedPlan).toFixed(1);
-      }
-    }
-  }
-
-  return wbsNodes;
-}
 
 function updateKpiCards() {
   const sheetNames = Object.keys(state.sheets);
@@ -1733,7 +2132,6 @@ function updateKpiCards() {
   const kpiNumericSum = document.getElementById("kpiNumericSum");
   const kpiLabel = kpiNumericSum?.previousElementSibling;
 
-  // Aggregate across ALL top-level main tasks (level === 0, e.g., "1 ...", "2 TAFJ", etc.)
   const mainTasks = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
   if (mainTasks.length > 0 && kpiNumericSum) {
     const durCol = Object.keys(rawRows[0] || {}).find((k) => /duration/i.test(k));
@@ -1758,9 +2156,7 @@ function updateKpiCards() {
     const delayedCount = wbsNodes.filter((n) => !n.hasChildren && n.variance !== null && n.variance < 0).length;
 
     if (kpiLabel) {
-      kpiLabel.textContent = !isNaN(overallPlan)
-        ? `Program Progress (${mainTasks.length} Main Tasks)`
-        : `Program Progress (${mainTasks.length} Main Tasks)`;
+      kpiLabel.textContent = `Program Progress (${mainTasks.length} Main ${mainTasks.length === 1 ? "Task" : "Tasks"})`;
     }
     const planPart = !isNaN(overallPlan) ? `<span class="fs-6 text-muted">/ ${overallPlan}%</span>` : "";
     const behindBadge =
@@ -1830,7 +2226,6 @@ function bindEvents() {
     const file = e.target.files[0];
     if (!file) return;
     const uploadedSheets = await parseExcelFile(file);
-    // Merge uploaded sheets with existing sheets so existing sheets aren't wiped unless explicitly deleted
     state.sheets = { ...state.sheets, ...uploadedSheets };
     state.activeSheet = Object.keys(uploadedSheets)[0];
     state.collapsedNodes.clear();
@@ -1861,7 +2256,7 @@ function bindEvents() {
     state.sheets[cleanName] = [
       {
         "Task Name": "1 New Workstream",
-        "Duration": "10 days",
+        "Duration": "10",
         "Start": "Mon 12/1/26",
         "Finish": "Fri 12/12/26",
         "% Compl": "0%",
