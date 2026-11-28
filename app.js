@@ -879,6 +879,18 @@ function bindEvents() {
     markUnsaved(true);
     renderWorkspace();
   });
+  document.querySelectorAll("[data-nav-target]").forEach((navEl) => {
+    navEl.addEventListener("click", (e) => {
+      e.preventDefault();
+      const targetId = navEl.getAttribute("data-nav-target");
+      document.querySelectorAll(".portal-view").forEach((sec) => {
+        sec.classList.toggle("d-none", sec.id !== targetId);
+      });
+      document.querySelectorAll(".cbe-nav-link").forEach((link) => {
+        link.classList.toggle("active", link.getAttribute("data-nav-target") === targetId);
+      });
+    });
+  });
 
   document.getElementById("addSheetBtn")?.addEventListener("click", () => {
     const name = prompt("Enter new sheet name:");
