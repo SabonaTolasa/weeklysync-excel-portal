@@ -1051,6 +1051,30 @@ async function exportOfficialCbeSlidesPptx() {
 
 /* ==================== 2. POWERPOINT BUTTON BESIDE EXCEL ==================== */
 
+function switchToPortalTab(targetId) {
+  document.querySelectorAll(".portal-view").forEach((sec) => {
+    sec.classList.toggle("d-none", sec.id !== targetId);
+  });
+  document.querySelectorAll(".cbe-nav-link").forEach((link) => {
+    link.classList.toggle("active", link.getAttribute("data-nav-target") === targetId);
+  });
+}
+
+function updateRolePowerPointButtons() {
+  const pptBtn = document.getElementById("exportPptBtn");
+  if (!pptBtn) return;
+  const editable = canCurrentUserEdit();
+  if (editable) {
+    pptBtn.className = "btn btn-sm btn-warning fw-semibold text-dark";
+    pptBtn.title = "Open Draft Slide Editor to modify and approve weekly PowerPoint report";
+    pptBtn.innerHTML = '<i class="bi bi-pencil-square"></i> Prepare PowerPoint';
+  } else {
+    pptBtn.className = "btn btn-sm btn-outline-cbe fw-semibold";
+    pptBtn.title = "View Manager-approved Weekly Project Status Slides";
+    pptBtn.innerHTML = '<i class="bi bi-easel2-fill"></i> View PowerPoint';
+  }
+}
+
 function injectPreparePowerPointButton() {
   const exportExcelBtn = document.getElementById("exportExcelBtn");
   const container = exportExcelBtn?.parentElement;
@@ -1059,12 +1083,16 @@ function injectPreparePowerPointButton() {
   const pptBtn = document.createElement("button");
   pptBtn.type = "button";
   pptBtn.id = "exportPptBtn";
-  pptBtn.className = "btn btn-sm btn-warning fw-semibold text-dark";
-  pptBtn.title = "Download Weekly Project Status Update PowerPoint in official CBE format";
-  pptBtn.innerHTML = '<i class="bi bi-file-earmark-slides-fill"></i> Prepare PowerPoint';
-  pptBtn.addEventListener("click", exportOfficialCbeSlidesPptx);
+  pptBtn.className = "btn btn-sm btn-outline-cbe fw-semibold";
+  pptBtn.innerHTML = '<i class="bi bi-easel2-fill"></i> View PowerPoint';
+  pptBtn.addEventListener("click", () => {
+    renderProjectSlideDeck();
+    switchToPortalTab("projectSlidesSection");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
 
   exportExcelBtn.insertAdjacentElement("afterend", pptBtn);
+  updateRolePowerPointButtons();
 }
 
 /* ==================== 3. DATE PICKER, DURATION & AUTO-CLEAR HELPERS ==================== */
@@ -2396,6 +2424,7 @@ function applySessionUI() {
       : `${state.user.role} read-only view — viewing Manager-approved WBS schedule and Weekly Project Status Slides.`;
   }
 
+  updateRolePowerPointButtons();
   showPasswordWarningBanner();
   renderProjectSlideDeck();
   renderWorkspace();
@@ -2892,13 +2921,7 @@ function bindEvents() {
   document.querySelectorAll("[data-nav-target]").forEach((navEl) => {
     navEl.addEventListener("click", (e) => {
       e.preventDefault();
-      const targetId = navEl.getAttribute("data-nav-target");
-      document.querySelectorAll(".portal-view").forEach((sec) => {
-        sec.classList.toggle("d-none", sec.id !== targetId);
-      });
-      document.querySelectorAll(".cbe-nav-link").forEach((link) => {
-        link.classList.toggle("active", link.getAttribute("data-nav-target") === targetId);
-      });
+      switchToPortalTab(navEl.getAttribute("data-nav-target"));
     });
   });
 
