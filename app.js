@@ -39,8 +39,19 @@ async function init() {
   renderWorkspace();
 }
 
+function normalizeSheetsMap(rawSheets) {
+  const normalized = {};
+  for (const [sheetName, sheetVal] of Object.entries(rawSheets || {})) {
+    normalized[sheetName] = Array.isArray(sheetVal) ? sheetVal : (sheetVal?.rows || []);
+  }
+  return normalized;
+}
+
 function applyRemoteWorkbook(remotePayload) {
-  state.sheets = remotePayload.sheets;
+  const normalized = normalizeSheetsMap(remotePayload.sheets);
+  if (Object.keys(normalized).length === 0) return;
+
+  state.sheets = normalized;
   if (!state.sheets[state.activeSheet]) {
     state.activeSheet = Object.keys(state.sheets)[0];
   }
@@ -81,7 +92,13 @@ async function syncWorkbookToJavaBackend(file = null) {
       body: formData
     });
     if (!res.ok) throw new Error(`Backend upload failed: ${res.status}`);
-    return await res.json();
+    const data = await res.json();
+    return { ...data, sheets: normalizeSheetsMap(data.sheets) };
+  }
+
+  const wrappedSheets = {};
+  for (const [sheetName, rows] of Object.entries(state.sheets)) {
+    wrappedSheets[sheetName] = { rows };
   }
 
   const res = await fetch(JAVA_API_BASE, {
@@ -91,13 +108,14 @@ async function syncWorkbookToJavaBackend(file = null) {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      sheets: state.sheets,
       updatedBy: state.user?.name || "Admin",
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      sheets: wrappedSheets
     })
   });
   if (!res.ok) throw new Error(`Backend publish failed: ${res.status}`);
-  return await res.json();
+  const data = await res.json();
+  return { ...data, sheets: normalizeSheetsMap(data.sheets) };
 }
 
 function applySessionUI() {
@@ -292,23 +310,31 @@ function bindEvents() {
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Publishing...';
     try {
       let updatedAt = new Date().toISOString();
+      let synced = false;
+
       try {
         const apiRes = await syncWorkbookToJavaBackend();
         if (apiRes?.updatedAt) updatedAt = apiRes.updatedAt;
+        synced = true;
       } catch (apiErr) {
-        console.warn("Java backend sync skipped or waking up:", apiErr);
+        console.warn("Java backend sync failed:", apiErr);
       }
 
       try {
         const fbRes = await publishWorkbookToFirestore(state, state.user.name);
         if (fbRes?.updatedAt) updatedAt = fbRes.updatedAt;
+        synced = true;
       } catch (fbErr) {
         console.warn("Firestore sync skipped:", fbErr);
       }
 
-      const syncEl = document.getElementById("kpiLastSync");
-      if (syncEl) syncEl.textContent = new Date(updatedAt).toLocaleString();
-      markUnsaved(false);
+      if (synced) {
+        const syncEl = document.getElementById("kpiLastSync");
+        if (syncEl) syncEl.textContent = new Date(updatedAt).toLocaleString();
+        markUnsaved(false);
+      } else {
+        alert("Could not reach the cloud server yet. Wait 30 seconds for Render to wake up and try again.");
+      }
     } finally {
       btn.disabled = false;
       btn.innerHTML = '<i class="bi bi-cloud-upload me-1"></i> Publish to Cloud';
@@ -342,7 +368,7 @@ function evaluateApkBannerVisibility() {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(console.error);
+    navigator.serviceWorker.register("./sw.js").then((reg) => reg.update()).catch(console.error);
   }
 }
 
