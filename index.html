@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#0a0a0c" />
+  <meta name="theme-color" content="#842580" />
   <meta name="description" content="Commercial Bank of Ethiopia — Core Banking System (CBS) Upgrade & Weekly WBS Reporting Portal." />
-  <title>CBE CBS Upgrade Portal — WeeklySync</title>
+  <title>Commercial Bank of Ethiopia — CBS Upgrade Portal</title>
 
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
@@ -17,29 +17,39 @@
 </head>
 <body>
 
-  <!-- Top Navigation Bar with CBE Emblem & Section Links -->
-  <nav class="navbar navbar-expand-lg sticky-top bg-dark-glass px-3 py-2">
+  <!-- Top CBE Purple Utility Bar (matches combanketh.et) -->
+  <div class="cbe-top-strip py-1 px-3">
+    <div class="container-fluid d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div>
+        <span>Core Banking System Modernization</span>
+        <span class="mx-2">•</span>
+        <span class="gold-highlight">Transact R16/R17 TAFC → R26 TAFJ</span>
+      </div>
+      <div class="d-none d-md-flex align-items-center gap-3">
+        <span>SWIFT: <strong>CBETETAA</strong></span>
+        <span>Internal Program Portal</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Crisp White Main Navigation Bar with Bilingual CBE Branding -->
+  <nav class="navbar navbar-expand-lg sticky-top cbe-main-navbar px-3 py-2">
     <div class="container-fluid">
-      <a class="navbar-brand d-flex align-items-center gap-2 text-white" href="#home" data-nav-target="homeSection">
-        <span class="cbe-logo-wrap" aria-hidden="true">
-          <!-- Custom CBE Geometric Gold & Purple Emblem -->
-          <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
-            <polygon points="16,2 29,9.5 29,22.5 16,30 3,22.5 3,9.5" stroke="#d4af37" stroke-width="2.2" fill="rgba(212,175,55,0.12)" />
-            <circle cx="16" cy="16" r="5.5" stroke="#d4af37" stroke-width="2" />
-            <line x1="16" y1="2" x2="16" y2="10.5" stroke="#d4af37" stroke-width="1.8" />
-            <line x1="16" y1="21.5" x2="16" y2="30" stroke="#d4af37" stroke-width="1.8" />
+      <a class="navbar-brand d-flex align-items-center gap-2" href="#home" data-nav-target="homeSection">
+        <span class="cbe-logo-badge" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 36 36" fill="none">
+            <circle cx="18" cy="18" r="15" stroke="#c99a1e" stroke-width="2.2" />
+            <polygon points="18,5 29,11.5 29,24.5 18,31 7,24.5 7,11.5" stroke="#842580" stroke-width="2" fill="rgba(201,154,30,0.18)" />
+            <circle cx="18" cy="18" r="5" fill="#c99a1e" />
           </svg>
         </span>
-        <div class="lh-1">
-          <div class="fw-bold d-flex align-items-center gap-1">
-            <span>CBE</span>
-            <span class="cbe-gold-text">CBS Upgrade</span>
-          </div>
-          <small class="text-secondary" style="font-size: 0.7rem;">WeeklySync Program Portal</small>
+        <div class="lh-sm">
+          <div class="cbe-brand-amharic">የኢትዮጵያ ንግድ ባንክ</div>
+          <div class="cbe-brand-english">Commercial Bank of Ethiopia</div>
         </div>
       </a>
 
-      <button class="navbar-toggler border-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#cbeNavbarMenu">
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#cbeNavbarMenu">
         <span class="navbar-toggler-icon"></span>
       </button>
 
@@ -66,10 +76,10 @@
           <span id="syncStatusBadge" class="badge rounded-pill text-bg-secondary d-flex align-items-center gap-1">
             <i class="bi bi-cloud-check"></i> <span id="syncStatusText">Synced</span>
           </span>
-          <span id="currentUserBadge" class="badge cbe-purple-badge px-2 py-1">
+          <span id="currentUserBadge" class="badge cbe-user-pill px-2 py-1">
             Guest
           </span>
-          <button id="switchUserBtn" class="btn btn-sm btn-outline-light" data-bs-toggle="modal" data-bs-target="#authModal">
+          <button id="switchUserBtn" class="btn btn-sm btn-outline-cbe" data-bs-toggle="modal" data-bs-target="#authModal">
             <i class="bi bi-person-badge"></i> Switch User
           </button>
         </div>
@@ -78,7 +88,7 @@
   </nav>
 
   <!-- Main Workspace -->
-  <main class="container-fluid py-3 px-3 px-md-4 mb-5">
+  <main class="container-fluid py-3 px-3 px-md-4 mb-4">
 
     <!-- ==================== SECTION 1: HOME & WBS REPORT ==================== -->
     <section id="homeSection" class="portal-view">
@@ -88,50 +98,65 @@
         <div class="col-6 col-md-3">
           <div class="card kpi-card h-100">
             <div class="card-body py-2 px-3">
-              <div class="text-secondary small">Total Workbooks / Sheets</div>
-              <div id="kpiSheets" class="fs-4 fw-bold text-white">0</div>
+              <div class="text-muted small">Active Workbooks</div>
+              <div id="kpiSheets" class="fs-4 fw-bold cbe-purple-text">0</div>
             </div>
           </div>
         </div>
         <div class="col-6 col-md-3">
           <div class="card kpi-card h-100">
             <div class="card-body py-2 px-3">
-              <div class="text-secondary small">Active WBS Items</div>
-              <div id="kpiRows" class="fs-4 fw-bold text-white">0</div>
+              <div class="text-muted small">Total WBS Milestones</div>
+              <div id="kpiRows" class="fs-4 fw-bold cbe-purple-text">0</div>
             </div>
           </div>
         </div>
         <div class="col-6 col-md-3">
           <div class="card kpi-card h-100">
             <div class="card-body py-2 px-3">
-              <div class="text-secondary small">Program Progress (Actual / Plan)</div>
-              <div id="kpiNumericSum" class="fs-4 fw-bold cbe-gold-text">0</div>
+              <div class="text-muted small">Program Progress (Actual / Plan)</div>
+              <div id="kpiNumericSum" class="fs-4 fw-bold cbe-purple-text">0</div>
             </div>
           </div>
         </div>
         <div class="col-6 col-md-3">
           <div class="card kpi-card h-100">
             <div class="card-body py-2 px-3">
-              <div class="text-secondary small">Last Published</div>
-              <div id="kpiUpdated" class="fs-6 fw-semibold text-white text-truncate">Not yet synced</div>
+              <div class="text-muted small">Last Published</div>
+              <div id="kpiUpdated" class="fs-6 fw-semibold text-dark text-truncate">Not yet synced</div>
             </div>
           </div>
         </div>
       </div>
 
+      <!-- Weekly Manager Executive Briefing Note (Visible to VPs, Directors & Team) -->
+      <div class="card exec-brief-card mb-3">
+        <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <div class="small">
+            <span class="badge text-bg-warning text-dark me-2">Weekly Executive Highlight</span>
+            <span id="execBriefText" class="fw-medium text-dark">
+              Foundation milestones (Initiation, Training, Test Design) are 100% complete. Focus this week: accelerating Environment Preparation (15% vs 100% plan) ahead of Technical Upgrade Iteration 1.
+            </span>
+          </div>
+          <button id="editBriefBtn" type="button" class="btn btn-sm btn-outline-cbe d-none">
+            <i class="bi bi-pencil-square"></i> Update Highlight
+          </button>
+        </div>
+      </div>
+
       <!-- Manager & Developer Control Bar -->
-      <div id="adminToolbar" class="card border-secondary-subtle mb-3 d-none">
+      <div id="adminToolbar" class="card mb-3 d-none">
         <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
           <div class="d-flex flex-wrap align-items-center gap-2">
-            <label for="excelFileInput" class="btn btn-sm btn-outline-info mb-0">
+            <label for="excelFileInput" class="btn btn-sm btn-outline-cbe mb-0 fw-semibold">
               <i class="bi bi-upload"></i> Upload Weekly .xlsx
             </label>
             <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="d-none" />
 
-            <button id="addRowBtn" class="btn btn-sm btn-outline-light">
+            <button id="addRowBtn" class="btn btn-sm btn-outline-secondary">
               <i class="bi bi-plus-lg"></i> Add Row
             </button>
-            <button id="addSheetBtn" class="btn btn-sm btn-outline-light">
+            <button id="addSheetBtn" class="btn btn-sm btn-outline-secondary">
               <i class="bi bi-folder-plus"></i> New Sheet
             </button>
           </div>
@@ -145,17 +170,17 @@
       </div>
 
       <!-- Multi-Sheet Tabs & WBS Tree-Grid -->
-      <div class="card border-secondary-subtle shadow-sm">
-        <div class="card-header bg-transparent border-bottom border-secondary-subtle pt-2 pb-0 px-3">
+      <div class="card shadow-sm">
+        <div class="card-header bg-white pt-2 pb-0 px-3">
           <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2">
             <ul id="sheetTabsList" class="nav nav-pills gap-1 flex-nowrap overflow-auto" role="tablist"></ul>
 
             <div class="d-flex flex-wrap align-items-center gap-2">
               <div class="input-group input-group-sm" style="max-width: 210px;">
-                <span class="input-group-text bg-dark border-secondary"><i class="bi bi-search"></i></span>
-                <input type="text" id="tableSearchInput" class="form-control bg-dark border-secondary text-white" placeholder="Filter WBS rows..." />
+                <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                <input type="text" id="tableSearchInput" class="form-control" placeholder="Filter WBS rows..." />
               </div>
-              <button id="exportExcelBtn" class="btn btn-sm btn-primary">
+              <button id="exportExcelBtn" class="btn btn-sm btn-cbe-primary">
                 <i class="bi bi-download"></i> Export .xlsx
               </button>
             </div>
@@ -164,14 +189,14 @@
 
         <div class="card-body p-0">
           <div class="table-responsive spreadsheet-wrapper">
-            <table id="dataGridTable" class="table table-dark table-hover table-bordered align-middle mb-0">
+            <table id="dataGridTable" class="table table-hover table-bordered align-middle mb-0">
               <thead id="gridHead" class="sticky-top"></thead>
               <tbody id="gridBody"></tbody>
             </table>
           </div>
         </div>
 
-        <div class="card-footer bg-transparent border-top border-secondary-subtle py-2 px-3 d-flex justify-content-between align-items-center small text-secondary">
+        <div class="card-footer bg-white py-2 px-3 d-flex justify-content-between align-items-center small text-muted">
           <span id="roleHintText">Read-only mode active.</span>
           <span id="activeSheetMeta">0 rows</span>
         </div>
@@ -181,12 +206,12 @@
     <!-- ==================== SECTION 2: ABOUT CBS UPGRADE ==================== -->
     <section id="aboutCbsSection" class="portal-view d-none">
       <div class="hero-banner-cbe p-4 mb-4">
-        <span class="badge cbe-purple-badge mb-2">Strategic Core Modernization</span>
-        <h2 class="fw-bold text-white mb-2">
-          Temenos Transact <span class="cbe-gold-text">R16 to R26</span> Core Banking Upgrade
+        <span class="badge bg-warning text-dark mb-2 fw-semibold">Strategic Core Modernization</span>
+        <h2 class="fw-bold mb-2">
+          Temenos Transact <span style="color: #f2c94c;">R16 to R26</span> Core Banking Upgrade
         </h2>
-        <p class="text-secondary mb-0 col-lg-9">
-          Commercial Bank of Ethiopia is modernizing its core banking infrastructure from legacy TAFC (R16) to modern cloud-ready Java architecture on <strong>TAFJ (R26)</strong> and <strong>JDK 21</strong>, enhancing transaction throughput, digital channel resilience, and real-time integration velocity across CBE SuperApp, CBE Birr, and CBE Next.
+        <p class="mb-0 col-lg-9 opacity-75">
+          Commercial Bank of Ethiopia is modernizing its core banking infrastructure from legacy TAFC (R16) to cloud-ready Java architecture on <strong>TAFJ (R26)</strong> and <strong>JDK 21</strong>, enhancing transaction throughput, digital channel resilience, and real-time integration across CBE SuperApp, CBE Birr, and CBE Next.
         </p>
       </div>
 
@@ -194,8 +219,8 @@
         <div class="col-md-4">
           <div class="card h-100 p-3">
             <div class="feature-icon-box mb-3"><i class="bi bi-layers-fill"></i></div>
-            <h5 class="fw-bold text-white">TAFC to TAFJ Architecture</h5>
-            <p class="text-secondary small mb-0">
+            <h5 class="fw-bold cbe-purple-text">TAFC to TAFJ Architecture</h5>
+            <p class="text-muted small mb-0">
               Full migration of core banking runtime, L3 Java extensibility routines, and database schemas to Temenos Application Framework Java (TAFJ) on enterprise JDK 21.
             </p>
           </div>
@@ -203,8 +228,8 @@
         <div class="col-md-4">
           <div class="card h-100 p-3">
             <div class="feature-icon-box mb-3"><i class="bi bi-diagram-3-fill"></i></div>
-            <h5 class="fw-bold text-white">Omnichannel &amp; TWS/IRIS Integration</h5>
-            <p class="text-secondary small mb-0">
+            <h5 class="fw-bold cbe-purple-text">Omnichannel &amp; TWS/IRIS Integration</h5>
+            <p class="text-muted small mb-0">
               Seamless adaptation of Temenos Web Services (TWS), IRIS RESTful APIs, and ISO/SWIFT financial messaging for uninterrupted digital banking operations.
             </p>
           </div>
@@ -212,8 +237,8 @@
         <div class="col-md-4">
           <div class="card h-100 p-3">
             <div class="feature-icon-box mb-3"><i class="bi bi-shield-check"></i></div>
-            <h5 class="fw-bold text-white">Phased Testing &amp; Zero-Defect Cutover</h5>
-            <p class="text-secondary small mb-0">
+            <h5 class="fw-bold cbe-purple-text">Phased Testing &amp; Zero-Defect Cutover</h5>
+            <p class="text-muted small mb-0">
               Structured execution across three technical upgrade iterations, 3 cycles of SIT, 3 cycles of UAT, performance tuning, and full-scale dress rehearsals prior to Go-Live.
             </p>
           </div>
@@ -221,12 +246,12 @@
       </div>
 
       <div class="card p-3 p-md-4">
-        <h5 class="fw-bold cbe-gold-text mb-3"><i class="bi bi-milestone me-2"></i>Key Program Phases Tracked in WeeklySync</h5>
-        <div class="row g-2 small text-secondary">
-          <div class="col-md-6"><strong class="text-white">Phase 1 — Foundation:</strong> Project Initiation, Familiarization Training, Test Design, and Environment Preparation.</div>
-          <div class="col-md-6"><strong class="text-white">Phase 2 — Core Iterations:</strong> Technical Upgrade Iterations 1–3 (R17/R16 to R26) and Issue Resolution.</div>
-          <div class="col-md-6"><strong class="text-white">Phase 3 — Integration &amp; QA:</strong> Channels &amp; Interface Adaptation, Developer QA, SIT (3 Cycles), and UAT (3 Cycles).</div>
-          <div class="col-md-6"><strong class="text-white">Phase 4 — Cutover Readiness:</strong> Train-the-Trainer, End User Training, Dress Rehearsals, Performance Tuning, and Go-Live.</div>
+        <h5 class="fw-bold cbe-purple-text mb-3"><i class="bi bi-milestone me-2"></i>Key Program Phases Tracked in WeeklySync</h5>
+        <div class="row g-2 small text-muted">
+          <div class="col-md-6"><strong class="text-dark">Phase 1 — Foundation:</strong> Project Initiation, Familiarization Training, Test Design, and Environment Preparation.</div>
+          <div class="col-md-6"><strong class="text-dark">Phase 2 — Core Iterations:</strong> Technical Upgrade Iterations 1–3 (R17/R16 to R26) and Issue Resolution.</div>
+          <div class="col-md-6"><strong class="text-dark">Phase 3 — Integration &amp; QA:</strong> Channels &amp; Interface Adaptation, Developer QA, SIT (3 Cycles), and UAT (3 Cycles).</div>
+          <div class="col-md-6"><strong class="text-dark">Phase 4 — Cutover Readiness:</strong> Train-the-Trainer, End User Training, Dress Rehearsals, Performance Tuning, and Go-Live.</div>
         </div>
       </div>
     </section>
@@ -234,38 +259,38 @@
     <!-- ==================== SECTION 3: ABOUT US ==================== -->
     <section id="aboutUsSection" class="portal-view d-none">
       <div class="hero-banner-cbe p-4 mb-4">
-        <span class="badge cbe-purple-badge mb-2">Commercial Bank of Ethiopia</span>
-        <h2 class="fw-bold text-white mb-2">
-          Core Banking <span class="cbe-gold-text">Integration &amp; Upgrade Team</span>
+        <span class="badge bg-warning text-dark mb-2 fw-semibold">Commercial Bank of Ethiopia</span>
+        <h2 class="fw-bold mb-2">
+          Core Banking <span style="color: #f2c94c;">Integration &amp; Upgrade Team</span>
         </h2>
-        <p class="text-secondary mb-0 col-lg-9">
-          WeeklySync was engineered by the CBE Integration-to-Core-Banking Engineering team to give Executive Leadership (VPs &amp; Directors), Program Managers, and Technical Teams a single mobile-ready source of truth for weekly WBS schedule tracking.
+        <p class="mb-0 col-lg-9 opacity-75">
+          Engineered by the CBE Integration-to-Core-Banking Engineering team to give Executive Leadership (VPs &amp; Directors), Program Managers, and Technical Teams a single mobile-ready source of truth for weekly WBS schedule tracking.
         </p>
       </div>
 
       <div class="row g-3">
         <div class="col-md-6">
           <div class="card h-100 p-3 p-md-4">
-            <h5 class="fw-bold cbe-gold-text mb-3"><i class="bi bi-people-fill me-2"></i>Portal Governance &amp; Roles</h5>
-            <ul class="list-unstyled vstack gap-2 small text-secondary mb-0">
-              <li><strong class="text-white">Program Manager:</strong> Uploads weekly MS Project WBS exports, updates milestone completion percentages, and publishes status updates.</li>
-              <li><strong class="text-white">VPs &amp; Directors:</strong> Monitor executive program progress, inspect workstream summaries, and review behind-plan variances in real time.</li>
-              <li><strong class="text-white">Engineering &amp; QA Teams:</strong> Track active sprint activities, expand milestone details, and export schedule snapshots.</li>
-              <li><strong class="text-white">Platform Developer:</strong> Administers user access, security credentials, cloud API synchronization, and Android APK distribution.</li>
+            <h5 class="fw-bold cbe-purple-text mb-3"><i class="bi bi-people-fill me-2"></i>Portal Governance &amp; Roles</h5>
+            <ul class="list-unstyled vstack gap-2 small text-muted mb-0">
+              <li><strong class="text-dark">Program Manager:</strong> Uploads weekly MS Project WBS exports, updates milestone completion percentages, and publishes status updates.</li>
+              <li><strong class="text-dark">VPs &amp; Directors:</strong> Monitor executive program progress, inspect workstream summaries, and review behind-plan variances in real time.</li>
+              <li><strong class="text-dark">Engineering &amp; QA Teams:</strong> Track active sprint activities, expand milestone details, and export schedule snapshots.</li>
+              <li><strong class="text-dark">Platform Developer:</strong> Administers user access, security credentials, cloud API synchronization, and Android APK distribution.</li>
             </ul>
           </div>
         </div>
         <div class="col-md-6">
           <div class="card h-100 p-3 p-md-4">
-            <h5 class="fw-bold cbe-gold-text mb-3"><i class="bi bi-headset me-2"></i>Access &amp; Technical Support</h5>
-            <p class="small text-secondary">
+            <h5 class="fw-bold cbe-purple-text mb-3"><i class="bi bi-headset me-2"></i>Access &amp; Technical Support</h5>
+            <p class="small text-muted">
               Access to this portal is restricted to authorized CBE upgrade stakeholders provisioned by the system administrator.
             </p>
-            <div class="p-3 rounded bg-black border border-secondary-subtle small vstack gap-1">
-              <div><span class="text-secondary">Organization:</span> <strong class="text-white">Commercial Bank of Ethiopia (CBE)</strong></div>
-              <div><span class="text-secondary">Department:</span> <strong class="text-white">Core Banking System Upgrade &amp; Integration</strong></div>
-              <div><span class="text-secondary">Location:</span> <strong class="text-white">Addis Ababa, Ethiopia</strong></div>
-              <div><span class="text-secondary">Platform Support:</span> <strong class="cbe-gold-text">Sabona Tolasa (Integration &amp; Core Banking Engineer)</strong></div>
+            <div class="p-3 rounded bg-light border small vstack gap-1">
+              <div><span class="text-muted">Organization:</span> <strong class="text-dark">Commercial Bank of Ethiopia (CBE)</strong></div>
+              <div><span class="text-muted">Department:</span> <strong class="text-dark">Core Banking System Upgrade &amp; Integration</strong></div>
+              <div><span class="text-muted">Location:</span> <strong class="text-dark">Addis Ababa, Ethiopia</strong></div>
+              <div><span class="text-muted">Platform Developer:</span> <strong class="cbe-purple-text">Sabona Tolasa (Integration &amp; Core Banking Engineer)</strong></div>
             </div>
           </div>
         </div>
@@ -274,18 +299,34 @@
 
   </main>
 
+  <!-- Official CBE Purple Corporate Footer -->
+  <footer class="cbe-footer py-4 px-3 mt-4">
+    <div class="container-fluid">
+      <div class="row g-3 align-items-center small">
+        <div class="col-md-6">
+          <div class="fw-bold fs-6 mb-1">የኢትዮጵያ ንግድ ባንክ • Commercial Bank of Ethiopia</div>
+          <div class="opacity-75">Core Banking System (CBS) R26 Upgrade Program — Internal Executive &amp; Engineering Portal</div>
+        </div>
+        <div class="col-md-6 text-md-end opacity-90">
+          <div>CBE Contact Center: <strong>951 | 915 | 847</strong> • SWIFT: <strong>CBETETAA</strong></div>
+          <div class="opacity-75 mt-1">Addis Ababa, Ethiopia</div>
+        </div>
+      </div>
+    </div>
+  </footer>
+
   <!-- Fixed Bottom APK Download Banner -->
   <div id="apkBanner" class="apk-download-bar px-3 py-2">
     <div class="container-fluid d-flex align-items-center justify-content-between gap-2">
       <div class="d-flex align-items-center gap-2 small">
-        <i class="bi bi-android2 cbe-gold-text fs-5"></i>
+        <i class="bi bi-android2 cbe-purple-text fs-5"></i>
         <span>Install <strong>CBE CBS Upgrade</strong> Android APK for mobile executive &amp; team access.</span>
       </div>
       <div class="d-flex align-items-center gap-2">
-        <a id="apkDownloadLink" href="./cbsreport.apk" download="cbsreport.apk" class="btn btn-sm btn-primary fw-semibold text-nowrap">
+        <a id="apkDownloadLink" href="./cbsreport.apk" download="cbsreport.apk" class="btn btn-sm btn-cbe-primary fw-semibold text-nowrap">
           Download APK
         </a>
-        <button id="dismissApkBannerBtn" class="btn btn-sm btn-link text-secondary p-0 px-1" aria-label="Dismiss">
+        <button id="dismissApkBannerBtn" class="btn btn-sm btn-link text-muted p-0 px-1" aria-label="Dismiss">
           <i class="bi bi-x-lg"></i>
         </button>
       </div>
@@ -295,22 +336,22 @@
   <!-- Authorized User Login Modal -->
   <div class="modal fade" id="authModal" data-bs-backdrop="static" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content bg-dark border-secondary">
-        <div class="modal-header border-secondary-subtle">
+      <div class="modal-content">
+        <div class="modal-header" style="background-color: #842580; color: #ffffff;">
           <h5 class="modal-title fw-bold d-flex align-items-center gap-2">
-            <i class="bi bi-shield-lock cbe-gold-text"></i>
+            <i class="bi bi-shield-lock" style="color: #f2c94c;"></i>
             <span>CBE CBS Portal Access</span>
           </h5>
         </div>
         <div class="modal-body">
           <form id="loginForm" class="vstack gap-3">
             <div>
-              <label class="form-label small text-secondary">Assigned Username</label>
-              <input type="text" id="loginNameInput" class="form-control bg-black border-secondary text-white" placeholder="e.g. Sabona Tolasa" required />
+              <label class="form-label small text-muted fw-semibold">Assigned Username</label>
+              <input type="text" id="loginNameInput" class="form-control" placeholder="e.g. Sabona Tolasa" required />
             </div>
             <div class="d-none">
-              <label class="form-label small text-secondary">Workspace Role</label>
-              <select id="loginRoleSelect" class="form-select bg-black border-secondary text-white">
+              <label class="form-label small text-muted">Workspace Role</label>
+              <select id="loginRoleSelect" class="form-select">
                 <option value="Developer">Developer</option>
                 <option value="Manager">Manager</option>
                 <option value="VP">VP</option>
@@ -318,10 +359,10 @@
               </select>
             </div>
             <div id="adminPinGroup">
-              <label class="form-label small text-secondary">Password (Default initial password: 2026)</label>
-              <input type="password" id="adminPinInput" class="form-control bg-black border-secondary text-white" placeholder="Enter your password" required />
+              <label class="form-label small text-muted fw-semibold">Password (Default initial password: 2026)</label>
+              <input type="password" id="adminPinInput" class="form-control" placeholder="Enter your password" required />
             </div>
-            <button type="submit" class="btn btn-primary w-100 fw-semibold">Sign In to CBE Portal</button>
+            <button type="submit" class="btn btn-cbe-primary w-100 fw-semibold">Sign In to CBE Portal</button>
           </form>
         </div>
       </div>
