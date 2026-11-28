@@ -485,6 +485,12 @@ function injectProjectStatusSlideSection() {
   `;
   navUl.insertBefore(li, navUl.children[1] || null);
 
+  if (!window.JSZip) {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+    document.head.appendChild(s);
+  }
+
   const sec = document.createElement("section");
   sec.id = "projectSlidesSection";
   sec.className = "portal-view d-none";
@@ -510,6 +516,10 @@ function injectProjectStatusSlideSection() {
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
       <div id="projectSlideTabs" class="d-flex flex-wrap gap-1"></div>
       <div class="d-flex flex-wrap align-items-center gap-2">
+        <label for="importPptxInput" id="importPptxLabel" class="btn btn-sm btn-warning fw-semibold text-dark mb-0 d-none" title="Import an already prepared .pptx presentation into Private Draft">
+          <i class="bi bi-upload"></i> Import .pptx Slides
+        </label>
+        <input type="file" id="importPptxInput" accept=".pptx" class="d-none" />
         <button type="button" id="addProjectSlideBtn" class="btn btn-sm btn-outline-cbe d-none">
           <i class="bi bi-plus-circle"></i> + Add Project Slide
         </button>
@@ -570,6 +580,206 @@ function injectProjectStatusSlideSection() {
     saveSlideDraftLocally(true);
     renderProjectSlideDeck();
   });
+
+  document.getElementById("importPptxInput")?.addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file || !canCurrentUserEdit()) return;
+    try {
+      const importedSlides = await parseUploadedPptxSlides(file);
+      if (!importedSlides || importedSlides.length === 0) {
+        alert("No readable slides found in the uploaded .pptx file.");
+        return;
+      }
+      const replaceExisting = confirm(
+        `Extracted ${importedSlides.length} project slide(s) from "${file.name}".\n\nClick OK to replace current draft slides with these imported slides, or Cancel to append them.`
+      );
+      if (replaceExisting) {
+        state.draftProjectSlides = importedSlides;
+        state.activeProjectIndex = 0;
+      } else {
+        state.draftProjectSlides.push(...importedSlides);
+        state.activeProjectIndex = state.draftProjectSlides.length - importedSlides.length;
+      }
+      saveSlideDraftLocally(true);
+      renderProjectSlideDeck();
+      alert(
+        `Imported ${importedSlides.length} slide(s) into your Private Draft. Review or tweak any field, then click "Approve & Publish to Stakeholders".`
+      );
+    } catch (err) {
+      console.error("PPTX import error:", err);
+      alert("Could not parse .pptx file: " + err.message);
+    } finally {
+      e.target.value = "";
+    }
+  });
+}
+
+async function parseUploadedPptxSlides(file) {
+  if (!window.JSZip) {
+    throw new Error("ZIP parser is still loading. Please try again in 2 seconds.");
+  }
+  const arrayBuf = await file.arrayBuffer();
+  const zip = await window.JSZip.loadAsync(arrayBuf);
+
+  const slideFiles = Object.keys(zip.files)
+    .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+    .sort((a, b) => {
+      const numA = parseInt(a.match(/slide(\d+)/i)[1], 10);
+      const numB = parseInt(b.match(/slide(\d+)/i)[1], 10);
+      return numA - numB;
+    });
+
+  const parser = new DOMParser();
+  const parsedSlides = [];
+
+  for (let i = 0; i < slideFiles.length; i++) {
+    const xmlStr = await zip.files[slideFiles[i]].async("string");
+    const doc = parser.parseFromString(xmlStr, "application/xml");
+
+    const shapeTexts = [];
+    doc.querySelectorAll("sp").forEach((sp) => {
+      const paras = [];
+      sp.querySelectorAll("p").forEach((pEl) => {
+        const runs = Array.from(pEl.querySelectorAll("t")).map((t) => t.textContent).join("");
+        if (runs.trim()) paras.push(runs.trim());
+      });
+      if (paras.length > 0) shapeTexts.push(paras);
+    });
+
+    const tables = [];
+    doc.querySelectorAll("tbl").forEach((tbl) => {
+      const rows = [];
+      tbl.querySelectorAll("tr").forEach((tr) => {
+        const cells = [];
+        tr.querySelectorAll("tc").forEach((tc) => {
+          const cellText = Array.from(tc.querySelectorAll("t"))
+            .map((t) => t.textContent)
+            .join(" ")
+            .replace(/\s+/g, " ")
+            .trim();
+          cells.push(cellText);
+        });
+        if (cells.some(Boolean)) rows.push(cells);
+      });
+      if (rows.length > 0) tables.push(rows);
+    });
+
+    const allFlatLines = shapeTexts.flat();
+
+    const vendorLine =
+      allFlatLines.find((l) => /vendor:|implementer:|pm:/i.test(l)) || "Vendor: TBD | PM: TBD";
+    const weekPeriod =
+      allFlatLines.find((l) => /weekly|week\s*\d+/i.test(l)) || "Weekly Status Update";
+    const contractDetails =
+      allFlatLines.find((l) => /contract period|value:/i.test(l)) || "Contract Period: TBD | Value: TBD";
+
+    const knownProjectCandidates = allFlatLines.filter(
+      (l) =>
+        l.length > 2 &&
+        l.length < 75 &&
+        !/vendor:|pm:|weekly|contract|kick-off|formal|issue log|planned activities|cumulative|deviation|escalations|blockers|next week|reason for/i.test(
+          l
+        )
+    );
+    const projectName = knownProjectCandidates[0] || `Imported Project Slide ${i + 1}`;
+
+    const signedIdx = allFlatLines.findIndex((l) => /contract signed/i.test(l));
+    const contractSigned =
+      signedIdx !== -1 && allFlatLines[signedIdx + 1] ? allFlatLines[signedIdx + 1] : "TBD";
+
+    const kickIdx = allFlatLines.findIndex((l) => /kick-off/i.test(l));
+    const kickOff =
+      kickIdx !== -1 && allFlatLines[kickIdx + 1] && !/formal/i.test(allFlatLines[kickIdx + 1])
+        ? allFlatLines[kickIdx + 1]
+        : "TBD";
+
+    const statusBanner =
+      allFlatLines.find((l) => /delayed|overall:\s*green|on track|formal project kick-off/i.test(l)) ||
+      "IN PROGRESS";
+
+    let plannedActivities = [];
+    let issueLog = [];
+
+    tables.forEach((tbl) => {
+      const headerStr = (tbl[0] || []).join(" ").toLowerCase();
+      if (/weight|actual|remark|planned/i.test(headerStr)) {
+        plannedActivities = tbl.slice(1).map((r) => ({
+          activity: r[0] || "-",
+          weight: r[1] || "-",
+          actual: r[2] || "-",
+          remark: r[3] || "In progress"
+        }));
+      } else if (/issue|date|responsible|status/i.test(headerStr)) {
+        issueLog = tbl.slice(1).map((r) => ({
+          issue: r[0] || "-",
+          date: r[1] || "-",
+          owner: r[2] || "-",
+          status: r[3] || "Open"
+        }));
+      }
+    });
+
+    if (plannedActivities.length === 0) {
+      plannedActivities = [{ activity: "Imported Milestone", weight: "-", actual: "-", remark: "In progress" }];
+    }
+    if (issueLog.length === 0) {
+      issueLog = [{ issue: "No issues logged", date: "-", owner: "-", status: "Open" }];
+    }
+
+    const extractSectionBullets = (headingRegex, fallback) => {
+      const matchingShape = shapeTexts.find((paras) => headingRegex.test(paras[0] || ""));
+      if (matchingShape && matchingShape.length > 1) {
+        return matchingShape.slice(1);
+      }
+      const idx = allFlatLines.findIndex((l) => headingRegex.test(l));
+      if (idx !== -1 && allFlatLines[idx + 1]) {
+        return [allFlatLines[idx + 1]];
+      }
+      return fallback;
+    };
+
+    const weeklyActivities = extractSectionBullets(/weekly activities/i, ["Review imported slide details"]);
+    const nextWeekPlan = extractSectionBullets(/next week plan/i, ["Continue planned milestones"]);
+    const reasonForDeviation = extractSectionBullets(/reason for deviation/i, ["See slide notes"]);
+    const escalations = extractSectionBullets(/escalations/i, ["None"]);
+    const keyBlockers = extractSectionBullets(/key blockers|challenges/i, ["None"]);
+
+    const findKpiAfter = (labelRegex, fallback = "0%") => {
+      const matchingShape = shapeTexts.find((paras) => labelRegex.test(paras[0] || ""));
+      if (matchingShape && matchingShape[1]) return matchingShape[1];
+      const idx = allFlatLines.findIndex((l) => labelRegex.test(l));
+      if (idx !== -1 && allFlatLines[idx + 1]) return allFlatLines[idx + 1];
+      return fallback;
+    };
+
+    parsedSlides.push({
+      id: `imported-${Date.now()}-${i}`,
+      projectName,
+      vendorLine,
+      weekPeriod,
+      contractSigned,
+      kickOff,
+      statusBanner,
+      contractDetails,
+      weeklyActivities,
+      plannedActivities,
+      issueLog,
+      nextWeekPlan,
+      reasonForDeviation,
+      escalations,
+      keyBlockers,
+      kpis: {
+        cumPlan: findKpiAfter(/cumulative plan/i, "0%"),
+        cumActual: findKpiAfter(/cumulative actual/i, "0%"),
+        cumDeviation: findKpiAfter(/^deviation$/i, "0%"),
+        weeklyPlan: findKpiAfter(/weekly plan/i, "0%"),
+        weeklyActual: findKpiAfter(/weekly actual/i, "0%"),
+        weeklyDeviation: findKpiAfter(/weekly deviation/i, "0%")
+      }
+    });
+  }
+
+  return parsedSlides;
 }
 
 function renderProjectSlideDeck() {
@@ -586,6 +796,7 @@ function renderProjectSlideDeck() {
   const discardBtn = document.getElementById("discardSlideDraftBtn");
 
   if (approvalBar) approvalBar.classList.toggle("d-none", !editable);
+  document.getElementById("importPptxLabel")?.classList.toggle("d-none", !editable);
   document.getElementById("addProjectSlideBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("deleteProjectSlideBtn")?.classList.toggle("d-none", !editable);
 
