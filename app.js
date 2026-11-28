@@ -11,15 +11,22 @@ const state = {
   hasUnsavedChanges: false
 };
 
-const byId = (id) => document.getElementById(id);
+let authModalInstance = null;
 
 async function init() {
   registerServiceWorker();
   evaluateApkBannerVisibility();
   bindEvents();
 
+  const modalEl = document.getElementById("authModal");
+  if (modalEl && window.bootstrap) {
+    authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
+  }
+
   if (state.user) {
     applySessionUI();
+  } else if (authModalInstance) {
+    authModalInstance.show();
   }
 
   await fetchLatestFromJavaBackend();
@@ -41,6 +48,17 @@ function normalizeSheetsMap(rawSheets) {
   return normalized;
 }
 
+function setSyncStatus(label, variantClass = "text-bg-secondary") {
+  const badge = document.getElementById("syncStatusBadge");
+  const text = document.getElementById("syncStatusText");
+  if (badge) {
+    badge.className = `badge rounded-pill ${variantClass} d-flex align-items-center gap-1`;
+  }
+  if (text) {
+    text.textContent = label;
+  }
+}
+
 function applyRemoteWorkbook(remotePayload) {
   const normalized = normalizeSheetsMap(remotePayload.sheets);
   if (Object.keys(normalized).length === 0) return;
@@ -49,9 +67,9 @@ function applyRemoteWorkbook(remotePayload) {
   if (!state.sheets[state.activeSheet]) {
     state.activeSheet = Object.keys(state.sheets)[0];
   }
-  const syncEl = byId("kpiLastSync") || byId("lastPublishedValue");
-  if (syncEl && remotePayload.updatedAt) {
-    syncEl.textContent = new Date(remotePayload.updatedAt).toLocaleString();
+  const updatedEl = document.getElementById("kpiUpdated");
+  if (updatedEl && remotePayload.updatedAt) {
+    updatedEl.textContent = new Date(remotePayload.updatedAt).toLocaleString();
   }
   markUnsaved(false);
   renderWorkspace();
@@ -59,6 +77,7 @@ function applyRemoteWorkbook(remotePayload) {
 
 async function fetchLatestFromJavaBackend() {
   try {
+    setSyncStatus("Syncing...", "text-bg-warning");
     const res = await fetch(`${JAVA_API_BASE}/latest`);
     if (res.status === 200) {
       const data = await res.json();
@@ -66,8 +85,10 @@ async function fetchLatestFromJavaBackend() {
         applyRemoteWorkbook(data);
       }
     }
+    setSyncStatus("Synced", "text-bg-success");
   } catch (err) {
     console.warn("Java backend waking up or unreachable; using local/Firestore state.", err);
+    setSyncStatus("Offline / Local", "text-bg-secondary");
   }
 }
 
@@ -113,26 +134,38 @@ async function syncWorkbookToJavaBackend(file = null) {
 }
 
 function applySessionUI() {
-  const overlay = byId("loginOverlay") || byId("authModal") || document.querySelector(".modal-backdrop, [id*='Overlay'], [id*='Modal']");
-  if (overlay) overlay.classList.add("d-none");
+  if (authModalInstance) {
+    authModalInstance.hide();
+  }
 
-  const roleBadge = byId("activeRoleBadge") || byId("roleBadge");
-  if (roleBadge) roleBadge.textContent = `Role: ${state.user.role}`;
+  const userBadge = document.getElementById("currentUserBadge");
+  if (userBadge) {
+    userBadge.textContent = `${state.user.name} (${state.user.role})`;
+  }
 
-  const userLabel = byId("activeUserLabel") || byId("userLabel");
-  if (userLabel) userLabel.textContent = state.user.name;
-
-  const adminToolbar = byId("adminToolbar");
+  const adminToolbar = document.getElementById("adminToolbar");
   if (adminToolbar) {
     adminToolbar.classList.toggle("d-none", state.user.role !== "Admin");
   }
+
+  const roleHint = document.getElementById("roleHintText");
+  if (roleHint) {
+    roleHint.textContent =
+      state.user.role === "Admin"
+        ? "Admin mode active — click any cell to edit, then Publish to Cloud."
+        : "Read-only mode active.";
+  }
+
   renderWorkspace();
 }
 
 function markUnsaved(flag) {
   state.hasUnsavedChanges = flag;
-  const unsaved = byId("unsavedIndicator");
-  if (unsaved) unsaved.classList.toggle("d-none", !flag);
+  if (flag) {
+    setSyncStatus("Unsaved changes", "text-bg-warning");
+  } else {
+    setSyncStatus("Synced", "text-bg-success");
+  }
 }
 
 function renderWorkspace() {
@@ -142,14 +175,16 @@ function renderWorkspace() {
 }
 
 function renderSheetTabs() {
-  const tabsList = byId("sheetTabsList");
-  if (!tabsList) return;
-  tabsList.innerHTML = "";
+  const sheetTabsList = document.getElementById("sheetTabsList");
+  if (!sheetTabsList) return;
+
+  sheetTabsList.innerHTML = "";
   Object.keys(state.sheets).forEach((sheetName) => {
     const li = document.createElement("li");
     li.className = "nav-item";
 
     const btn = document.createElement("button");
+    btn.type = "button";
     btn.className = `nav-link btn-sm ${sheetName === state.activeSheet ? "active" : "text-secondary"}`;
     btn.textContent = sheetName;
     btn.onclick = () => {
@@ -158,20 +193,20 @@ function renderSheetTabs() {
     };
 
     li.appendChild(btn);
-    tabsList.appendChild(li);
+    sheetTabsList.appendChild(li);
   });
 }
 
 function renderActiveTable() {
-  const head = byId("sheetTableHead");
-  const body = byId("sheetTableBody");
-  if (!head || !body) return;
+  const gridHead = document.getElementById("gridHead");
+  const gridBody = document.getElementById("gridBody");
+  if (!gridHead || !gridBody) return;
 
   const rows = state.sheets[state.activeSheet] || [];
   const isAdmin = state.user?.role === "Admin";
   const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
 
-  head.innerHTML = "";
+  gridHead.innerHTML = "";
   const headRow = document.createElement("tr");
   columns.forEach((col) => {
     const th = document.createElement("th");
@@ -184,15 +219,16 @@ function renderActiveTable() {
     actionTh.style.width = "70px";
     headRow.appendChild(actionTh);
   }
-  head.appendChild(headRow);
+  gridHead.appendChild(headRow);
 
-  body.innerHTML = "";
-  const searchInput = byId("tableSearchInput") || document.querySelector("input[placeholder*='Filter']");
-  const query = (state.searchQuery || searchInput?.value || "").toLowerCase().trim();
+  gridBody.innerHTML = "";
+  const query = state.searchQuery.toLowerCase().trim();
+  let visibleCount = 0;
 
   rows.forEach((rowObj, rowIndex) => {
     const rowValues = Object.values(rowObj).map((v) => String(v).toLowerCase());
     if (query && !rowValues.some((val) => val.includes(query))) return;
+    visibleCount++;
 
     const tr = document.createElement("tr");
     columns.forEach((col) => {
@@ -217,6 +253,7 @@ function renderActiveTable() {
     if (isAdmin) {
       const delTd = document.createElement("td");
       const delBtn = document.createElement("button");
+      delBtn.type = "button";
       delBtn.className = "btn btn-sm btn-outline-danger py-0 px-2";
       delBtn.innerHTML = '<i class="bi bi-trash"></i>';
       delBtn.onclick = () => {
@@ -228,62 +265,63 @@ function renderActiveTable() {
       tr.appendChild(delTd);
     }
 
-    body.appendChild(tr);
+    gridBody.appendChild(tr);
   });
+
+  const metaEl = document.getElementById("activeSheetMeta");
+  if (metaEl) {
+    metaEl.textContent = `${visibleCount} of ${rows.length} rows`;
+  }
 }
 
 function updateKpiCards() {
   const sheetNames = Object.keys(state.sheets);
   const rows = state.sheets[state.activeSheet] || [];
 
-  const sheetCountEl = byId("kpiSheetCount");
-  const rowCountEl = byId("kpiRowCount");
-  if (sheetCountEl) sheetCountEl.textContent = sheetNames.length;
-  if (rowCountEl) rowCountEl.textContent = rows.length;
+  const kpiSheets = document.getElementById("kpiSheets");
+  const kpiRows = document.getElementById("kpiRows");
+  if (kpiSheets) kpiSheets.textContent = sheetNames.length;
+  if (kpiRows) kpiRows.textContent = rows.length;
 
-  let numericCol = null;
   let sum = 0;
   if (rows.length > 0) {
-    numericCol = Object.keys(rows[0]).find((k) => typeof rows[0][k] === "number");
+    const numericCol = Object.keys(rows[0]).find((k) => typeof rows[0][k] === "number");
     if (numericCol) {
       sum = rows.reduce((acc, r) => acc + (Number(r[numericCol]) || 0), 0);
     }
   }
 
-  const numLabel = byId("kpiNumericLabel");
-  const numSum = byId("kpiNumericSum");
-  if (numLabel) numLabel.textContent = numericCol ? `Total ${numericCol}` : "Numeric Metric";
-  if (numSum) numSum.textContent = sum.toLocaleString();
+  const kpiNumericSum = document.getElementById("kpiNumericSum");
+  if (kpiNumericSum) kpiNumericSum.textContent = sum.toLocaleString();
 }
 
 function bindEvents() {
-  const loginForm = byId("loginForm") || document.querySelector("form");
+  const loginRoleSelect = document.getElementById("loginRoleSelect");
+  const adminPinGroup = document.getElementById("adminPinGroup");
+  loginRoleSelect?.addEventListener("change", () => {
+    if (adminPinGroup) {
+      adminPinGroup.classList.toggle("d-none", loginRoleSelect.value !== "Admin");
+    }
+  });
+
+  const loginForm = document.getElementById("loginForm");
   loginForm?.addEventListener("submit", (e) => {
     e.preventDefault();
-    const nameEl = byId("userNameInput") || loginForm.querySelector("input[type='text']");
-    const roleEl = byId("roleSelect") || loginForm.querySelector("select");
-    const passEl = byId("adminPasscodeInput") || loginForm.querySelector("input[type='password']");
+    const name = document.getElementById("loginNameInput").value.trim();
+    const role = document.getElementById("loginRoleSelect").value;
+    const pin = document.getElementById("adminPinInput")?.value.trim();
 
-    const selectedRole = roleEl?.value?.includes("Admin") ? "Admin" : (roleEl?.value || "Admin");
-    if (selectedRole === "Admin" && passEl && passEl.value.trim() !== "2026") {
-      alert("Invalid Admin Passcode (Default: 2026)");
+    if (role === "Admin" && pin !== "2026") {
+      alert("Invalid Admin Passcode. Default is 2026.");
       return;
     }
 
-    state.user = {
-      name: (nameEl?.value || "Sabona Tolasa").trim(),
-      role: selectedRole
-    };
+    state.user = { name, role };
     localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
     applySessionUI();
   });
 
-  byId("switchRoleBtn")?.addEventListener("click", () => {
-    const overlay = byId("loginOverlay") || byId("authModal") || document.querySelector("[id*='Overlay'], [id*='Modal']");
-    overlay?.classList.remove("d-none");
-  });
-
-  byId("excelFileInput")?.addEventListener("change", async (e) => {
+  document.getElementById("excelFileInput")?.addEventListener("change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     state.sheets = await parseExcelFile(file);
@@ -297,12 +335,12 @@ function bindEvents() {
         applyRemoteWorkbook(apiRes);
       }
     } catch (err) {
-      console.warn("Local parse succeeded; cloud upload queued for Publish.", err);
+      console.warn("Local parse succeeded; click Publish to Cloud to sync.", err);
     }
     e.target.value = "";
   });
 
-  byId("addRowBtn")?.addEventListener("click", () => {
+  document.getElementById("addRowBtn")?.addEventListener("click", () => {
     const rows = state.sheets[state.activeSheet];
     const template = rows.length > 0 ? Object.keys(rows[0]) : ["Item", "Value", "Status"];
     const newRow = {};
@@ -312,7 +350,7 @@ function bindEvents() {
     renderWorkspace();
   });
 
-  byId("addSheetBtn")?.addEventListener("click", () => {
+  document.getElementById("addSheetBtn")?.addEventListener("click", () => {
     const name = prompt("Enter new sheet name:");
     if (!name || !name.trim()) return;
     const cleanName = name.trim();
@@ -324,8 +362,8 @@ function bindEvents() {
     renderWorkspace();
   });
 
-  byId("publishCloudBtn")?.addEventListener("click", async () => {
-    const btn = byId("publishCloudBtn");
+  document.getElementById("publishCloudBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("publishCloudBtn");
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Publishing...';
     try {
@@ -349,32 +387,30 @@ function bindEvents() {
       }
 
       if (synced) {
-        const syncEl = byId("kpiLastSync") || byId("lastPublishedValue");
-        if (syncEl) syncEl.textContent = new Date(updatedAt).toLocaleString();
+        const updatedEl = document.getElementById("kpiUpdated");
+        if (updatedEl) updatedEl.textContent = new Date(updatedAt).toLocaleString();
         markUnsaved(false);
       } else {
-        alert("Could not reach the cloud server yet. Wait 30 seconds for Render to wake up and try again.");
+        alert("Cloud server is waking up. Wait 30 seconds and click Publish to Cloud again.");
       }
     } finally {
       btn.disabled = false;
-      btn.innerHTML = '<i class="bi bi-cloud-upload me-1"></i> Publish to Cloud';
+      btn.innerHTML = '<i class="bi bi-cloud-arrow-up-fill"></i> Publish to Cloud';
     }
   });
 
-  const searchEl = byId("tableSearchInput") || document.querySelector("input[placeholder*='Filter']");
-  searchEl?.addEventListener("input", (e) => {
+  document.getElementById("tableSearchInput")?.addEventListener("input", (e) => {
     state.searchQuery = e.target.value;
     renderActiveTable();
   });
 
-  const exportBtn = byId("exportExcelBtn") || document.querySelector("button.btn-primary");
-  exportBtn?.addEventListener("click", () => {
+  document.getElementById("exportExcelBtn")?.addEventListener("click", () => {
     exportWorkbookToXlsx(state.sheets, `WeeklySync_${new Date().toISOString().slice(0, 10)}.xlsx`);
   });
 
-  byId("dismissApkBtn")?.addEventListener("click", () => {
+  document.getElementById("dismissApkBannerBtn")?.addEventListener("click", () => {
     sessionStorage.setItem("weeklysync_apk_dismissed", "1");
-    byId("apkBanner")?.classList.add("d-none");
+    document.getElementById("apkBanner")?.classList.add("d-none");
   });
 }
 
@@ -384,7 +420,7 @@ function evaluateApkBannerVisibility() {
   const isDismissed = sessionStorage.getItem("weeklysync_apk_dismissed") === "1";
 
   if (!isStandalone && !isDismissed) {
-    byId("apkBanner")?.classList.remove("d-none");
+    document.getElementById("apkBanner")?.classList.remove("d-none");
   }
 }
 
