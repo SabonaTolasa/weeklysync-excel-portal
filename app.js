@@ -8,8 +8,16 @@ import { publishWorkbookToFirestore, subscribeToWorkbookUpdates } from "./fireba
 
 const JAVA_API_BASE = "https://cbs-upgrade.onrender.com/api/reports";
 
+const DEFAULT_ACCOUNTS = {
+  Developer: { defaultUser: "Sabona Tolasa", tempPass: "Dev@2026", canEdit: true },
+  Manager: { defaultUser: "manager", tempPass: "Mgr@2026", canEdit: true },
+  VP: { defaultUser: "vp", tempPass: "Vp@2026", canEdit: false },
+  "Team Member": { defaultUser: "team", tempPass: "Team@2026", canEdit: false }
+};
+
 const state = {
   user: JSON.parse(localStorage.getItem("weeklysync_session") || "null"),
+  customPasswords: JSON.parse(localStorage.getItem("weeklysync_custom_passwords") || "{}"),
   sheets: getDefaultStarterWorkbook(),
   activeSheet: "Program Plan",
   searchQuery: "",
@@ -19,10 +27,13 @@ const state = {
 };
 
 let authModalInstance = null;
+let autoRefreshTimer = null;
 
 async function init() {
   registerServiceWorker();
   evaluateApkBannerVisibility();
+  upgradeAuthModalUI();
+  injectHeaderRefreshButton();
   injectWbsFilterBar();
   bindEvents();
 
@@ -37,7 +48,8 @@ async function init() {
     authModalInstance.show();
   }
 
-  await fetchLatestFromJavaBackend();
+  await fetchLatestFromJavaBackend(true);
+  startMobileAutoRefresh();
 
   subscribeToWorkbookUpdates((remotePayload) => {
     if (remotePayload && remotePayload.sheets && Object.keys(remotePayload.sheets).length > 0) {
@@ -46,6 +58,90 @@ async function init() {
   });
 
   renderWorkspace();
+}
+
+function upgradeAuthModalUI() {
+  const roleSelect = document.getElementById("loginRoleSelect");
+  const pinGroup = document.getElementById("adminPinGroup");
+  const nameInput = document.getElementById("loginNameInput");
+  const pinInput = document.getElementById("adminPinInput");
+
+  if (roleSelect) {
+    roleSelect.innerHTML = `
+      <option value="Manager">Manager (Upload Weekly Excel & Publish)</option>
+      <option value="VP">VP / Director (Executive Summary & Details)</option>
+      <option value="Team Member">Team Member (View Schedule & Details)</option>
+      <option value="Developer">Developer (Full System Admin)</option>
+    `;
+  }
+
+  if (pinGroup) {
+    pinGroup.classList.remove("d-none");
+    const label = pinGroup.querySelector("label");
+    if (label) {
+      label.textContent = "Role Password (Temp: Mgr@2026 | Vp@2026 | Team@2026 | Dev@2026)";
+    }
+  }
+
+  if (pinInput) {
+    pinInput.value = "";
+    pinInput.placeholder = "Enter your role password...";
+    pinInput.required = true;
+  }
+
+  const syncDefaultsForRole = () => {
+    const selected = roleSelect?.value || "Manager";
+    const acct = DEFAULT_ACCOUNTS[selected];
+    if (acct && nameInput && !nameInput.dataset.userTyped) {
+      nameInput.value = acct.defaultUser;
+    }
+  };
+
+  nameInput?.addEventListener("input", () => {
+    nameInput.dataset.userTyped = "1";
+  });
+
+  roleSelect?.addEventListener("change", syncDefaultsForRole);
+  syncDefaultsForRole();
+}
+
+function injectHeaderRefreshButton() {
+  const switchBtn = document.getElementById("switchUserBtn");
+  const container = switchBtn?.parentElement;
+  if (!container || document.getElementById("mobileRefreshBtn")) return;
+
+  const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.id = "mobileRefreshBtn";
+  refreshBtn.className = "btn btn-sm btn-outline-info";
+  refreshBtn.title = "Fetch latest published report from cloud";
+  refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> <span class="d-none d-sm-inline">Refresh</span>';
+  refreshBtn.addEventListener("click", async () => {
+    refreshBtn.disabled = true;
+    refreshBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    await fetchLatestFromJavaBackend(true);
+    refreshBtn.disabled = false;
+    refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> <span class="d-none d-sm-inline">Refresh</span>';
+  });
+
+  container.insertBefore(refreshBtn, switchBtn);
+}
+
+function startMobileAutoRefresh() {
+  // Poll every 30 seconds so phones stay synced automatically
+  if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+  autoRefreshTimer = setInterval(() => {
+    if (!state.hasUnsavedChanges && document.visibilityState === "visible") {
+      fetchLatestFromJavaBackend(true);
+    }
+  }, 30000);
+
+  // Immediately refresh whenever the user unlocks or switches back to the phone app
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !state.hasUnsavedChanges) {
+      fetchLatestFromJavaBackend(true);
+    }
+  });
 }
 
 function injectWbsFilterBar() {
@@ -89,6 +185,50 @@ function injectWbsFilterBar() {
   toolbarContainer.prepend(group);
 }
 
+function showPasswordWarningBanner() {
+  let banner = document.getElementById("passwordChangeBanner");
+  const mainEl = document.querySelector("main");
+  if (!mainEl) return;
+
+  const accountKey = `${state.user.role}:${state.user.name.toLowerCase()}`;
+  const isUsingTempPassword = !state.customPasswords[accountKey];
+
+  if (!isUsingTempPassword) {
+    banner?.remove();
+    return;
+  }
+
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.id = "passwordChangeBanner";
+    banner.className =
+      "alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3 mb-3 border-warning";
+    mainEl.prepend(banner);
+  }
+
+  banner.innerHTML = `
+    <div class="d-flex align-items-center gap-2 small">
+      <i class="bi bi-shield-exclamation fs-5 text-warning"></i>
+      <span><strong>Security Warning:</strong> You signed in with a default temporary password. Please change your password now to protect your account.</span>
+    </div>
+    <button type="button" id="changePasswordNowBtn" class="btn btn-sm btn-warning fw-semibold">
+      <i class="bi bi-key-fill"></i> Change Password Now
+    </button>
+  `;
+
+  document.getElementById("changePasswordNowBtn")?.addEventListener("click", () => {
+    const newPass = prompt(`Enter a new personal password for ${state.user.name} (${state.user.role}):`);
+    if (!newPass || newPass.trim().length < 4) {
+      alert("Password must be at least 4 characters.");
+      return;
+    }
+    state.customPasswords[accountKey] = newPass.trim();
+    localStorage.setItem("weeklysync_custom_passwords", JSON.stringify(state.customPasswords));
+    banner.remove();
+    alert("Password updated successfully for this device.");
+  });
+}
+
 function normalizeSheetsMap(rawSheets) {
   const normalized = {};
   for (const [sheetName, sheetVal] of Object.entries(rawSheets || {})) {
@@ -120,10 +260,11 @@ function applyRemoteWorkbook(remotePayload) {
   renderWorkspace();
 }
 
-async function fetchLatestFromJavaBackend() {
+async function fetchLatestFromJavaBackend(bustCache = false) {
   try {
     setSyncStatus("Syncing...", "text-bg-warning");
-    const res = await fetch(`${JAVA_API_BASE}/latest`);
+    const url = bustCache ? `${JAVA_API_BASE}/latest?t=${Date.now()}` : `${JAVA_API_BASE}/latest`;
+    const res = await fetch(url, { cache: "no-store" });
     if (res.status === 200) {
       const data = await res.json();
       if (data && data.sheets && Object.keys(data.sheets).length > 0) {
@@ -139,8 +280,8 @@ async function fetchLatestFromJavaBackend() {
 
 async function syncWorkbookToJavaBackend(file = null) {
   const headers = {
-    "X-User-Role": state.user?.role || "Admin",
-    "X-User-Name": state.user?.name || "Admin"
+    "X-User-Role": state.user?.role || "Manager",
+    "X-User-Name": state.user?.name || "Manager"
   };
 
   if (file) {
@@ -168,7 +309,7 @@ async function syncWorkbookToJavaBackend(file = null) {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      updatedBy: state.user?.name || "Admin",
+      updatedBy: state.user?.name || "Manager",
       updatedAt: new Date().toISOString(),
       sheets: wrappedSheets
     })
@@ -176,6 +317,10 @@ async function syncWorkbookToJavaBackend(file = null) {
   if (!res.ok) throw new Error(`Backend publish failed: ${res.status}`);
   const data = await res.json();
   return { ...data, sheets: normalizeSheetsMap(data.sheets) };
+}
+
+function canCurrentUserEdit() {
+  return Boolean(state.user && DEFAULT_ACCOUNTS[state.user.role]?.canEdit);
 }
 
 function applySessionUI() {
@@ -188,17 +333,17 @@ function applySessionUI() {
     userBadge.textContent = `${state.user.name} (${state.user.role})`;
   }
 
+  const editable = canCurrentUserEdit();
   const adminToolbar = document.getElementById("adminToolbar");
   if (adminToolbar) {
-    adminToolbar.classList.toggle("d-none", state.user.role !== "Admin");
+    adminToolbar.classList.toggle("d-none", !editable);
   }
 
   const loadSampleBtn = document.getElementById("loadSampleBtn");
   if (loadSampleBtn) {
-    loadSampleBtn.classList.toggle("d-none", state.user.role !== "Admin");
+    loadSampleBtn.classList.toggle("d-none", !editable);
   }
 
-  // Default VPs/Directors to Executive Summary (L1-L3); Admins & Team Members to All
   if (state.user.role === "VP") {
     state.viewFilter = "summary";
   } else {
@@ -210,12 +355,12 @@ function applySessionUI() {
 
   const roleHint = document.getElementById("roleHintText");
   if (roleHint) {
-    roleHint.textContent =
-      state.user.role === "Admin"
-        ? "Admin mode — click any cell to edit, or upload weekly .xlsx and Publish to Cloud."
-        : `${state.user.role} view — click ▸/▾ to expand WBS milestones or filter behind-plan items.`;
+    roleHint.textContent = editable
+      ? `${state.user.role} mode — edit cells or upload weekly .xlsx, then click Publish to Cloud.`
+      : `${state.user.role} read-only view — click "Show Details" on any summary row to expand milestones and activities.`;
   }
 
+  showPasswordWarningBanner();
   renderWorkspace();
 }
 
@@ -267,6 +412,10 @@ function isAncestorCollapsed(node, allNodes) {
   return false;
 }
 
+function countDirectChildren(parentIdx, allNodes) {
+  return allNodes.filter((n) => n.parentIndex === parentIdx).length;
+}
+
 function renderActiveTable() {
   const gridHead = document.getElementById("gridHead");
   const gridBody = document.getElementById("gridBody");
@@ -274,7 +423,7 @@ function renderActiveTable() {
 
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = analyzeWbsRows(rawRows);
-  const isAdmin = state.user?.role === "Admin";
+  const editable = canCurrentUserEdit();
   const columns = rawRows.length > 0 ? Object.keys(rawRows[0]) : [];
   const hasVarianceData = wbsNodes.some((n) => n.variance !== null);
 
@@ -290,7 +439,7 @@ function renderActiveTable() {
     varTh.textContent = "Status / Variance";
     headRow.appendChild(varTh);
   }
-  if (isAdmin) {
+  if (editable) {
     const actionTh = document.createElement("th");
     actionTh.textContent = "Action";
     actionTh.style.width = "70px";
@@ -326,36 +475,33 @@ function renderActiveTable() {
 
       if (col === node.taskCol) {
         const wrapper = document.createElement("div");
-        wrapper.className = "d-flex align-items-center gap-1";
-        wrapper.style.paddingLeft = `${node.level * 18}px`;
+        wrapper.className = "d-flex flex-wrap align-items-center justify-content-between gap-2";
+        wrapper.style.paddingLeft = `${node.level * 16}px`;
 
-        if (node.hasChildren && !query && state.viewFilter === "all") {
-          const toggleBtn = document.createElement("button");
-          toggleBtn.type = "button";
-          toggleBtn.className = "btn btn-link btn-sm p-0 text-info text-decoration-none fw-bold";
-          toggleBtn.style.width = "18px";
-          toggleBtn.textContent = state.collapsedNodes.has(node.index) ? "▸" : "▾";
-          toggleBtn.onclick = () => {
-            if (state.collapsedNodes.has(node.index)) {
-              state.collapsedNodes.delete(node.index);
-            } else {
-              state.collapsedNodes.add(node.index);
-            }
-            renderActiveTable();
-          };
-          wrapper.appendChild(toggleBtn);
+        const leftGroup = document.createElement("div");
+        leftGroup.className = "d-flex align-items-center gap-1";
+
+        const isCollapsed = state.collapsedNodes.has(node.index);
+        const childCount = node.hasChildren ? countDirectChildren(node.index, wbsNodes) : 0;
+
+        if (node.hasChildren) {
+          const arrowSpan = document.createElement("span");
+          arrowSpan.className = "text-info fw-bold";
+          arrowSpan.style.width = "16px";
+          arrowSpan.textContent = isCollapsed || state.viewFilter === "summary" ? "▸" : "▾";
+          leftGroup.appendChild(arrowSpan);
         } else {
           const spacer = document.createElement("span");
           spacer.style.display = "inline-block";
-          spacer.style.width = "18px";
+          spacer.style.width = "16px";
           spacer.className = "text-secondary small";
           spacer.textContent = node.level > 0 ? "•" : "";
-          wrapper.appendChild(spacer);
+          leftGroup.appendChild(spacer);
         }
 
         const textSpan = document.createElement("span");
         textSpan.textContent = String(cellText).trim();
-        if (isAdmin) {
+        if (editable) {
           textSpan.contentEditable = "true";
           textSpan.addEventListener("blur", () => {
             const updatedText = textSpan.textContent.trim();
@@ -366,7 +512,40 @@ function renderActiveTable() {
             }
           });
         }
-        wrapper.appendChild(textSpan);
+        leftGroup.appendChild(textSpan);
+        wrapper.appendChild(leftGroup);
+
+        // Explicit visible button on every parent dropdown row telling users to click for details
+        if (node.hasChildren && !query) {
+          const detailBtn = document.createElement("button");
+          detailBtn.type = "button";
+          const showingDetails = state.viewFilter === "all" && !isCollapsed;
+          detailBtn.className = `btn btn-sm py-0 px-2 ${
+            showingDetails ? "btn-outline-secondary" : "btn-outline-info"
+          }`;
+          detailBtn.style.fontSize = "0.75rem";
+          detailBtn.title = "Click to expand or collapse sub-activities and milestones";
+          detailBtn.innerHTML = showingDetails
+            ? `<i class="bi bi-chevron-up"></i> Hide Details`
+            : `<i class="bi bi-list-nested"></i> Click for Details (${childCount})`;
+
+          detailBtn.onclick = () => {
+            if (state.viewFilter !== "all") {
+              state.viewFilter = "all";
+              document.querySelectorAll("#wbsFilterGroup button").forEach((b) => {
+                b.classList.toggle("active", b.dataset.wbsFilter === "all");
+              });
+              state.collapsedNodes.delete(node.index);
+            } else if (isCollapsed) {
+              state.collapsedNodes.delete(node.index);
+            } else {
+              state.collapsedNodes.add(node.index);
+            }
+            renderActiveTable();
+          };
+          wrapper.appendChild(detailBtn);
+        }
+
         td.appendChild(wrapper);
       } else {
         td.textContent = cellText;
@@ -376,7 +555,7 @@ function renderActiveTable() {
           else if (col === node.planCol && node.variance !== null && node.variance < 0) td.classList.add("text-danger");
         }
 
-        if (isAdmin) {
+        if (editable) {
           td.contentEditable = "true";
           td.addEventListener("blur", () => {
             const rawVal = td.textContent.trim();
@@ -408,7 +587,7 @@ function renderActiveTable() {
       tr.appendChild(statusTd);
     }
 
-    if (isAdmin) {
+    if (editable) {
       const delTd = document.createElement("td");
       const delBtn = document.createElement("button");
       delBtn.type = "button";
@@ -465,23 +644,19 @@ function updateKpiCards() {
 }
 
 function bindEvents() {
-  const loginRoleSelect = document.getElementById("loginRoleSelect");
-  const adminPinGroup = document.getElementById("adminPinGroup");
-  loginRoleSelect?.addEventListener("change", () => {
-    if (adminPinGroup) {
-      adminPinGroup.classList.toggle("d-none", loginRoleSelect.value !== "Admin");
-    }
-  });
-
   const loginForm = document.getElementById("loginForm");
   loginForm?.addEventListener("submit", (e) => {
     e.preventDefault();
     const name = document.getElementById("loginNameInput").value.trim();
     const role = document.getElementById("loginRoleSelect").value;
-    const pin = document.getElementById("adminPinInput")?.value.trim();
+    const enteredPass = document.getElementById("adminPinInput")?.value.trim() || "";
 
-    if (role === "Admin" && pin !== "2026") {
-      alert("Invalid Admin Passcode. Default is 2026.");
+    const acct = DEFAULT_ACCOUNTS[role];
+    const accountKey = `${role}:${name.toLowerCase()}`;
+    const expectedPass = state.customPasswords[accountKey] || acct?.tempPass;
+
+    if (!acct || enteredPass !== expectedPass) {
+      alert(`Invalid password for ${role}. Temporary default password is: ${acct?.tempPass}`);
       return;
     }
 
