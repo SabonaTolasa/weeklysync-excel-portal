@@ -7,17 +7,21 @@ import {
 import { publishWorkbookToFirestore, subscribeToWorkbookUpdates } from "./firebase-config.js";
 
 const JAVA_API_BASE = "https://cbs-upgrade.onrender.com/api/reports";
+const DEFAULT_TEMP_PASSWORD = "2026";
+const USERS_SHEET_KEY = "__WEEKLYSYNC_USERS__";
 
-const DEFAULT_ACCOUNTS = {
-  Developer: { defaultUser: "Sabona Tolasa", tempPass: "Dev@2026", canEdit: true },
-  Manager: { defaultUser: "manager", tempPass: "Mgr@2026", canEdit: true },
-  VP: { defaultUser: "vp", tempPass: "Vp@2026", canEdit: false },
-  "Team Member": { defaultUser: "team", tempPass: "Team@2026", canEdit: false }
-};
+const INITIAL_USERS = [
+  {
+    username: "Sabona Tolasa",
+    role: "Developer",
+    password: DEFAULT_TEMP_PASSWORD,
+    mustChangePassword: true
+  }
+];
 
 const state = {
   user: JSON.parse(localStorage.getItem("weeklysync_session") || "null"),
-  customPasswords: JSON.parse(localStorage.getItem("weeklysync_custom_passwords") || "{}"),
+  usersRegistry: JSON.parse(localStorage.getItem("weeklysync_users_registry") || "null") || [...INITIAL_USERS],
   sheets: getDefaultStarterWorkbook(),
   activeSheet: "Program Plan",
   searchQuery: "",
@@ -34,6 +38,7 @@ async function init() {
   evaluateApkBannerVisibility();
   upgradeAuthModalUI();
   injectHeaderRefreshButton();
+  injectAdminUserManagementButton();
   injectWbsFilterBar();
   bindEvents();
 
@@ -42,13 +47,22 @@ async function init() {
     authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
   }
 
+  await fetchLatestFromJavaBackend(true);
+
   if (state.user) {
-    applySessionUI();
+    const matched = findRegisteredUser(state.user.name);
+    if (!matched) {
+      state.user = null;
+      localStorage.removeItem("weeklysync_session");
+      authModalInstance?.show();
+    } else {
+      state.user = { name: matched.username, role: matched.role };
+      applySessionUI();
+    }
   } else if (authModalInstance) {
     authModalInstance.show();
   }
 
-  await fetchLatestFromJavaBackend(true);
   startMobileAutoRefresh();
 
   subscribeToWorkbookUpdates((remotePayload) => {
@@ -60,49 +74,44 @@ async function init() {
   renderWorkspace();
 }
 
+function findRegisteredUser(usernameInput) {
+  const clean = String(usernameInput || "").trim().toLowerCase();
+  return state.usersRegistry.find((u) => u.username.trim().toLowerCase() === clean);
+}
+
+function saveUsersRegistryLocal() {
+  localStorage.setItem("weeklysync_users_registry", JSON.stringify(state.usersRegistry));
+}
+
 function upgradeAuthModalUI() {
   const roleSelect = document.getElementById("loginRoleSelect");
   const pinGroup = document.getElementById("adminPinGroup");
   const nameInput = document.getElementById("loginNameInput");
   const pinInput = document.getElementById("adminPinInput");
 
-  if (roleSelect) {
-    roleSelect.innerHTML = `
-      <option value="Manager">Manager (Upload Weekly Excel & Publish)</option>
-      <option value="VP">VP / Director (Executive Summary & Details)</option>
-      <option value="Team Member">Team Member (View Schedule & Details)</option>
-      <option value="Developer">Developer (Full System Admin)</option>
-    `;
+  const roleWrapper = roleSelect?.closest("div");
+  if (roleWrapper) {
+    roleWrapper.classList.add("d-none");
+  }
+
+  if (nameInput) {
+    nameInput.value = "";
+    nameInput.placeholder = "Enter your Admin-assigned username (e.g. Sabona Tolasa)";
   }
 
   if (pinGroup) {
     pinGroup.classList.remove("d-none");
     const label = pinGroup.querySelector("label");
     if (label) {
-      label.textContent = "Role Password (Temp: Mgr@2026 | Vp@2026 | Team@2026 | Dev@2026)";
+      label.textContent = `Password (Default initial password: ${DEFAULT_TEMP_PASSWORD})`;
     }
   }
 
   if (pinInput) {
     pinInput.value = "";
-    pinInput.placeholder = "Enter your role password...";
+    pinInput.placeholder = "Enter your password...";
     pinInput.required = true;
   }
-
-  const syncDefaultsForRole = () => {
-    const selected = roleSelect?.value || "Manager";
-    const acct = DEFAULT_ACCOUNTS[selected];
-    if (acct && nameInput && !nameInput.dataset.userTyped) {
-      nameInput.value = acct.defaultUser;
-    }
-  };
-
-  nameInput?.addEventListener("input", () => {
-    nameInput.dataset.userTyped = "1";
-  });
-
-  roleSelect?.addEventListener("change", syncDefaultsForRole);
-  syncDefaultsForRole();
 }
 
 function injectHeaderRefreshButton() {
@@ -110,11 +119,13 @@ function injectHeaderRefreshButton() {
   const container = switchBtn?.parentElement;
   if (!container || document.getElementById("mobileRefreshBtn")) return;
 
+  switchBtn.innerHTML = '<i class="bi bi-box-arrow-right"></i> Switch User';
+
   const refreshBtn = document.createElement("button");
   refreshBtn.type = "button";
   refreshBtn.id = "mobileRefreshBtn";
   refreshBtn.className = "btn btn-sm btn-outline-info";
-  refreshBtn.title = "Fetch latest published report from cloud";
+  refreshBtn.title = "Fetch latest published report & users from cloud";
   refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> <span class="d-none d-sm-inline">Refresh</span>';
   refreshBtn.addEventListener("click", async () => {
     refreshBtn.disabled = true;
@@ -127,8 +138,153 @@ function injectHeaderRefreshButton() {
   container.insertBefore(refreshBtn, switchBtn);
 }
 
+function injectAdminUserManagementButton() {
+  const addSheetBtn = document.getElementById("addSheetBtn");
+  const leftControls = addSheetBtn?.parentElement;
+  if (!leftControls || document.getElementById("manageUsersBtn")) return;
+
+  const manageUsersBtn = document.createElement("button");
+  manageUsersBtn.type = "button";
+  manageUsersBtn.id = "manageUsersBtn";
+  manageUsersBtn.className = "btn btn-sm btn-outline-warning";
+  manageUsersBtn.innerHTML = '<i class="bi bi-people-fill"></i> Manage Users';
+  manageUsersBtn.addEventListener("click", openUserManagementModal);
+
+  leftControls.appendChild(manageUsersBtn);
+}
+
+function openUserManagementModal() {
+  let modal = document.getElementById("userAdminModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "userAdminModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content bg-dark border-secondary">
+          <div class="modal-header border-secondary-subtle">
+            <h5 class="modal-title fw-bold"><i class="bi bi-people-fill text-warning me-2"></i>Authorized Portal Users</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body vstack gap-3">
+            <div class="alert alert-info py-2 px-3 small mb-0">
+              Only users listed below can log in. All new accounts start with default password <strong>${DEFAULT_TEMP_PASSWORD}</strong> and are forced to change it on first login. Remember to click <strong>Publish to Cloud</strong> after adding users.
+            </div>
+            <form id="createUserForm" class="row g-2 align-items-end">
+              <div class="col-12 col-md-5">
+                <label class="form-label small text-secondary mb-1">Full Name / Username</label>
+                <input type="text" id="newUsernameInput" class="form-control form-control-sm bg-black border-secondary text-white" placeholder="e.g. Netsi or Manager Name" required />
+              </div>
+              <div class="col-8 col-md-4">
+                <label class="form-label small text-secondary mb-1">Assigned Role</label>
+                <select id="newUserRoleSelect" class="form-select form-select-sm bg-black border-secondary text-white">
+                  <option value="Manager">Manager (Upload & Publish)</option>
+                  <option value="VP">VP / Director (Executive Summary)</option>
+                  <option value="Team Member">Team Member (Read-Only)</option>
+                  <option value="Developer">Developer (Full Admin)</option>
+                </select>
+              </div>
+              <div class="col-4 col-md-3">
+                <button type="submit" class="btn btn-sm btn-success w-100 fw-semibold">
+                  <i class="bi bi-person-plus-fill"></i> Create User
+                </button>
+              </div>
+            </form>
+            <div class="table-responsive">
+              <table class="table table-dark table-sm table-bordered align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Username</th>
+                    <th>Role</th>
+                    <th>Password Status</th>
+                    <th style="width: 150px;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="usersRegistryTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    document.getElementById("createUserForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const username = document.getElementById("newUsernameInput").value.trim();
+      const role = document.getElementById("newUserRoleSelect").value;
+      if (!username) return;
+
+      if (findRegisteredUser(username)) {
+        alert("A user with that name already exists.");
+        return;
+      }
+
+      state.usersRegistry.push({
+        username,
+        role,
+        password: DEFAULT_TEMP_PASSWORD,
+        mustChangePassword: true
+      });
+      saveUsersRegistryLocal();
+      markUnsaved(true);
+      document.getElementById("newUsernameInput").value = "";
+      renderUsersRegistryTable();
+    });
+  }
+
+  renderUsersRegistryTable();
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+
+function renderUsersRegistryTable() {
+  const tbody = document.getElementById("usersRegistryTableBody");
+  if (!tbody) return;
+
+  tbody.innerHTML = "";
+  state.usersRegistry.forEach((u, idx) => {
+    const tr = document.createElement("tr");
+    const statusBadge = u.mustChangePassword
+      ? `<span class="badge text-bg-warning">Default (${DEFAULT_TEMP_PASSWORD})</span>`
+      : `<span class="badge text-bg-success">Custom Password Set</span>`;
+
+    tr.innerHTML = `
+      <td class="fw-semibold">${u.username}</td>
+      <td>${u.role}</td>
+      <td>${statusBadge}</td>
+      <td class="d-flex gap-1">
+        <button type="button" class="btn btn-xs btn-outline-info py-0 px-2" data-reset-idx="${idx}" title="Reset to ${DEFAULT_TEMP_PASSWORD}">Reset</button>
+        ${
+          u.username.toLowerCase() !== "sabona tolasa"
+            ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" data-del-idx="${idx}" title="Remove User"><i class="bi bi-trash"></i></button>`
+            : ""
+        }
+      </td>
+    `;
+
+    tr.querySelector("[data-reset-idx]")?.addEventListener("click", () => {
+      state.usersRegistry[idx].password = DEFAULT_TEMP_PASSWORD;
+      state.usersRegistry[idx].mustChangePassword = true;
+      saveUsersRegistryLocal();
+      markUnsaved(true);
+      renderUsersRegistryTable();
+    });
+
+    tr.querySelector("[data-del-idx]")?.addEventListener("click", () => {
+      if (confirm(`Remove access for ${u.username}?`)) {
+        state.usersRegistry.splice(idx, 1);
+        saveUsersRegistryLocal();
+        markUnsaved(true);
+        renderUsersRegistryTable();
+      }
+    });
+
+    tbody.appendChild(tr);
+  });
+}
+
 function startMobileAutoRefresh() {
-  // Poll every 30 seconds so phones stay synced automatically
   if (autoRefreshTimer) clearInterval(autoRefreshTimer);
   autoRefreshTimer = setInterval(() => {
     if (!state.hasUnsavedChanges && document.visibilityState === "visible") {
@@ -136,7 +292,6 @@ function startMobileAutoRefresh() {
     }
   }, 30000);
 
-  // Immediately refresh whenever the user unlocks or switches back to the phone app
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && !state.hasUnsavedChanges) {
       fetchLatestFromJavaBackend(true);
@@ -188,12 +343,10 @@ function injectWbsFilterBar() {
 function showPasswordWarningBanner() {
   let banner = document.getElementById("passwordChangeBanner");
   const mainEl = document.querySelector("main");
-  if (!mainEl) return;
+  if (!mainEl || !state.user) return;
 
-  const accountKey = `${state.user.role}:${state.user.name.toLowerCase()}`;
-  const isUsingTempPassword = !state.customPasswords[accountKey];
-
-  if (!isUsingTempPassword) {
+  const account = findRegisteredUser(state.user.name);
+  if (!account || !account.mustChangePassword) {
     banner?.remove();
     return;
   }
@@ -209,30 +362,49 @@ function showPasswordWarningBanner() {
   banner.innerHTML = `
     <div class="d-flex align-items-center gap-2 small">
       <i class="bi bi-shield-exclamation fs-5 text-warning"></i>
-      <span><strong>Security Warning:</strong> You signed in with a default temporary password. Please change your password now to protect your account.</span>
+      <span><strong>Security Warning:</strong> You are using the default password (<code>${DEFAULT_TEMP_PASSWORD}</code>). Change your password now so others cannot access your account.</span>
     </div>
     <button type="button" id="changePasswordNowBtn" class="btn btn-sm btn-warning fw-semibold">
       <i class="bi bi-key-fill"></i> Change Password Now
     </button>
   `;
 
-  document.getElementById("changePasswordNowBtn")?.addEventListener("click", () => {
-    const newPass = prompt(`Enter a new personal password for ${state.user.name} (${state.user.role}):`);
+  document.getElementById("changePasswordNowBtn")?.addEventListener("click", async () => {
+    const newPass = prompt(`Enter a new personal password for ${account.username} (minimum 4 characters):`);
     if (!newPass || newPass.trim().length < 4) {
       alert("Password must be at least 4 characters.");
       return;
     }
-    state.customPasswords[accountKey] = newPass.trim();
-    localStorage.setItem("weeklysync_custom_passwords", JSON.stringify(state.customPasswords));
+    if (newPass.trim() === DEFAULT_TEMP_PASSWORD) {
+      alert("New password must be different from the default password.");
+      return;
+    }
+    account.password = newPass.trim();
+    account.mustChangePassword = false;
+    saveUsersRegistryLocal();
     banner.remove();
-    alert("Password updated successfully for this device.");
+
+    try {
+      await syncWorkbookToJavaBackend();
+    } catch (_) {
+      // Saved locally if backend is sleeping
+    }
+    alert("Your password has been updated and synced.");
   });
 }
 
 function normalizeSheetsMap(rawSheets) {
   const normalized = {};
   for (const [sheetName, sheetVal] of Object.entries(rawSheets || {})) {
-    normalized[sheetName] = Array.isArray(sheetVal) ? sheetVal : (sheetVal?.rows || []);
+    const rows = Array.isArray(sheetVal) ? sheetVal : (sheetVal?.rows || []);
+    if (sheetName === USERS_SHEET_KEY) {
+      if (rows.length > 0) {
+        state.usersRegistry = rows;
+        saveUsersRegistryLocal();
+      }
+      continue;
+    }
+    normalized[sheetName] = rows;
   }
   return normalized;
 }
@@ -280,8 +452,8 @@ async function fetchLatestFromJavaBackend(bustCache = false) {
 
 async function syncWorkbookToJavaBackend(file = null) {
   const headers = {
-    "X-User-Role": state.user?.role || "Manager",
-    "X-User-Name": state.user?.name || "Manager"
+    "X-User-Role": state.user?.role || "Developer",
+    "X-User-Name": state.user?.name || "Sabona Tolasa"
   };
 
   if (file) {
@@ -301,6 +473,7 @@ async function syncWorkbookToJavaBackend(file = null) {
   for (const [sheetName, rows] of Object.entries(state.sheets)) {
     wrappedSheets[sheetName] = { rows };
   }
+  wrappedSheets[USERS_SHEET_KEY] = { rows: state.usersRegistry };
 
   const res = await fetch(JAVA_API_BASE, {
     method: "POST",
@@ -309,7 +482,7 @@ async function syncWorkbookToJavaBackend(file = null) {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      updatedBy: state.user?.name || "Manager",
+      updatedBy: state.user?.name || "Sabona Tolasa",
       updatedAt: new Date().toISOString(),
       sheets: wrappedSheets
     })
@@ -320,7 +493,11 @@ async function syncWorkbookToJavaBackend(file = null) {
 }
 
 function canCurrentUserEdit() {
-  return Boolean(state.user && DEFAULT_ACCOUNTS[state.user.role]?.canEdit);
+  return state.user?.role === "Developer" || state.user?.role === "Manager";
+}
+
+function isDeveloperAdmin() {
+  return state.user?.role === "Developer";
 }
 
 function applySessionUI() {
@@ -337,6 +514,11 @@ function applySessionUI() {
   const adminToolbar = document.getElementById("adminToolbar");
   if (adminToolbar) {
     adminToolbar.classList.toggle("d-none", !editable);
+  }
+
+  const manageUsersBtn = document.getElementById("manageUsersBtn");
+  if (manageUsersBtn) {
+    manageUsersBtn.classList.toggle("d-none", !isDeveloperAdmin());
   }
 
   const loadSampleBtn = document.getElementById("loadSampleBtn");
@@ -357,7 +539,7 @@ function applySessionUI() {
   if (roleHint) {
     roleHint.textContent = editable
       ? `${state.user.role} mode — edit cells or upload weekly .xlsx, then click Publish to Cloud.`
-      : `${state.user.role} read-only view — click "Show Details" on any summary row to expand milestones and activities.`;
+      : `${state.user.role} read-only view — click "Click to See Details" on any summary row to inspect milestones and activities.`;
   }
 
   showPasswordWarningBanner();
@@ -515,7 +697,6 @@ function renderActiveTable() {
         leftGroup.appendChild(textSpan);
         wrapper.appendChild(leftGroup);
 
-        // Explicit visible button on every parent dropdown row telling users to click for details
         if (node.hasChildren && !query) {
           const detailBtn = document.createElement("button");
           detailBtn.type = "button";
@@ -524,10 +705,10 @@ function renderActiveTable() {
             showingDetails ? "btn-outline-secondary" : "btn-outline-info"
           }`;
           detailBtn.style.fontSize = "0.75rem";
-          detailBtn.title = "Click to expand or collapse sub-activities and milestones";
+          detailBtn.title = "Click here if you want to see child milestones and activities";
           detailBtn.innerHTML = showingDetails
             ? `<i class="bi bi-chevron-up"></i> Hide Details`
-            : `<i class="bi bi-list-nested"></i> Click for Details (${childCount})`;
+            : `<i class="bi bi-eye"></i> Click to See Details (${childCount})`;
 
           detailBtn.onclick = () => {
             if (state.viewFilter !== "all") {
@@ -647,20 +828,21 @@ function bindEvents() {
   const loginForm = document.getElementById("loginForm");
   loginForm?.addEventListener("submit", (e) => {
     e.preventDefault();
-    const name = document.getElementById("loginNameInput").value.trim();
-    const role = document.getElementById("loginRoleSelect").value;
+    const enteredName = document.getElementById("loginNameInput").value.trim();
     const enteredPass = document.getElementById("adminPinInput")?.value.trim() || "";
 
-    const acct = DEFAULT_ACCOUNTS[role];
-    const accountKey = `${role}:${name.toLowerCase()}`;
-    const expectedPass = state.customPasswords[accountKey] || acct?.tempPass;
-
-    if (!acct || enteredPass !== expectedPass) {
-      alert(`Invalid password for ${role}. Temporary default password is: ${acct?.tempPass}`);
+    const matchedUser = findRegisteredUser(enteredName);
+    if (!matchedUser) {
+      alert("Access Denied: Your username has not been created by the Admin yet.");
       return;
     }
 
-    state.user = { name, role };
+    if (enteredPass !== matchedUser.password) {
+      alert(`Incorrect password. If this is your first login, use the default password: ${DEFAULT_TEMP_PASSWORD}`);
+      return;
+    }
+
+    state.user = { name: matchedUser.username, role: matchedUser.role };
     localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
     applySessionUI();
   });
