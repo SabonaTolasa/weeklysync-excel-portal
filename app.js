@@ -9,6 +9,7 @@ import { publishWorkbookToFirestore, subscribeToWorkbookUpdates } from "./fireba
 const JAVA_API_BASE = "https://cbs-upgrade.onrender.com/api/reports";
 const DEFAULT_TEMP_PASSWORD = "2026";
 const USERS_SHEET_KEY = "__WEEKLYSYNC_USERS__";
+const META_SHEET_KEY = "__WEEKLYSYNC_META__";
 
 const INITIAL_USERS = [
   {
@@ -22,6 +23,9 @@ const INITIAL_USERS = [
 const state = {
   user: JSON.parse(localStorage.getItem("weeklysync_session") || "null"),
   usersRegistry: JSON.parse(localStorage.getItem("weeklysync_users_registry") || "null") || [...INITIAL_USERS],
+  execBrief:
+    localStorage.getItem("weeklysync_exec_brief") ||
+    "Foundation milestones (Initiation, Training, Test Design) are 100% complete. Focus this week: accelerating Environment Preparation (15% vs 100% plan) ahead of Technical Upgrade Iteration 1.",
   sheets: getDefaultStarterWorkbook(),
   activeSheet: "Program Plan",
   searchQuery: "",
@@ -40,6 +44,7 @@ async function init() {
   injectHeaderRefreshButton();
   injectAdminUserManagementButton();
   injectWbsFilterBar();
+  renderExecBrief();
   bindEvents();
 
   const modalEl = document.getElementById("authModal");
@@ -74,6 +79,11 @@ async function init() {
   renderWorkspace();
 }
 
+function renderExecBrief() {
+  const briefEl = document.getElementById("execBriefText");
+  if (briefEl) briefEl.textContent = state.execBrief;
+}
+
 function findRegisteredUser(usernameInput) {
   const clean = String(usernameInput || "").trim().toLowerCase();
   return state.usersRegistry.find((u) => u.username.trim().toLowerCase() === clean);
@@ -90,9 +100,7 @@ function upgradeAuthModalUI() {
   const pinInput = document.getElementById("adminPinInput");
 
   const roleWrapper = roleSelect?.closest("div");
-  if (roleWrapper) {
-    roleWrapper.classList.add("d-none");
-  }
+  if (roleWrapper) roleWrapper.classList.add("d-none");
 
   if (nameInput) {
     nameInput.value = "";
@@ -102,9 +110,7 @@ function upgradeAuthModalUI() {
   if (pinGroup) {
     pinGroup.classList.remove("d-none");
     const label = pinGroup.querySelector("label");
-    if (label) {
-      label.textContent = `Password (Default initial password: ${DEFAULT_TEMP_PASSWORD})`;
-    }
+    if (label) label.textContent = `Password (Default initial password: ${DEFAULT_TEMP_PASSWORD})`;
   }
 
   if (pinInput) {
@@ -124,7 +130,7 @@ function injectHeaderRefreshButton() {
   const refreshBtn = document.createElement("button");
   refreshBtn.type = "button";
   refreshBtn.id = "mobileRefreshBtn";
-  refreshBtn.className = "btn btn-sm btn-outline-info";
+  refreshBtn.className = "btn btn-sm btn-outline-cbe";
   refreshBtn.title = "Fetch latest published report & users from cloud";
   refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> <span class="d-none d-sm-inline">Refresh</span>';
   refreshBtn.addEventListener("click", async () => {
@@ -146,7 +152,7 @@ function injectAdminUserManagementButton() {
   const manageUsersBtn = document.createElement("button");
   manageUsersBtn.type = "button";
   manageUsersBtn.id = "manageUsersBtn";
-  manageUsersBtn.className = "btn btn-sm btn-outline-warning";
+  manageUsersBtn.className = "btn btn-sm btn-warning fw-semibold";
   manageUsersBtn.innerHTML = '<i class="bi bi-people-fill"></i> Manage Users';
   manageUsersBtn.addEventListener("click", openUserManagementModal);
 
@@ -162,23 +168,23 @@ function openUserManagementModal() {
     modal.tabIndex = -1;
     modal.innerHTML = `
       <div class="modal-dialog modal-lg modal-dialog-centered">
-        <div class="modal-content bg-dark border-secondary">
-          <div class="modal-header border-secondary-subtle">
-            <h5 class="modal-title fw-bold"><i class="bi bi-people-fill text-warning me-2"></i>Authorized Portal Users</h5>
+        <div class="modal-content">
+          <div class="modal-header" style="background-color: #842580; color: #ffffff;">
+            <h5 class="modal-title fw-bold"><i class="bi bi-people-fill me-2" style="color: #f2c94c;"></i>Authorized CBE Portal Users</h5>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
           <div class="modal-body vstack gap-3">
-            <div class="alert alert-info py-2 px-3 small mb-0">
-              Only users listed below can log in. All new accounts start with default password <strong>${DEFAULT_TEMP_PASSWORD}</strong> and are forced to change it on first login. Remember to click <strong>Publish to Cloud</strong> after adding users.
+            <div class="alert alert-light border small mb-0">
+              Only users listed below can log in. All new accounts start with default password <strong>${DEFAULT_TEMP_PASSWORD}</strong> and are warned to change it on first login. Click <strong>Publish to Cloud</strong> after updating users.
             </div>
             <form id="createUserForm" class="row g-2 align-items-end">
               <div class="col-12 col-md-5">
-                <label class="form-label small text-secondary mb-1">Full Name / Username</label>
-                <input type="text" id="newUsernameInput" class="form-control form-control-sm bg-black border-secondary text-white" placeholder="e.g. Netsi or Manager Name" required />
+                <label class="form-label small text-muted fw-semibold mb-1">Full Name / Username</label>
+                <input type="text" id="newUsernameInput" class="form-control form-control-sm" placeholder="e.g. Netsi or Manager Name" required />
               </div>
               <div class="col-8 col-md-4">
-                <label class="form-label small text-secondary mb-1">Assigned Role</label>
-                <select id="newUserRoleSelect" class="form-select form-select-sm bg-black border-secondary text-white">
+                <label class="form-label small text-muted fw-semibold mb-1">Assigned Role</label>
+                <select id="newUserRoleSelect" class="form-select form-select-sm">
                   <option value="Manager">Manager (Upload & Publish)</option>
                   <option value="VP">VP / Director (Executive Summary)</option>
                   <option value="Team Member">Team Member (Read-Only)</option>
@@ -186,14 +192,14 @@ function openUserManagementModal() {
                 </select>
               </div>
               <div class="col-4 col-md-3">
-                <button type="submit" class="btn btn-sm btn-success w-100 fw-semibold">
+                <button type="submit" class="btn btn-sm btn-cbe-primary w-100 fw-semibold">
                   <i class="bi bi-person-plus-fill"></i> Create User
                 </button>
               </div>
             </form>
             <div class="table-responsive">
-              <table class="table table-dark table-sm table-bordered align-middle mb-0">
-                <thead>
+              <table class="table table-sm table-bordered align-middle mb-0">
+                <thead class="table-light">
                   <tr>
                     <th>Username</th>
                     <th>Role</th>
@@ -254,10 +260,10 @@ function renderUsersRegistryTable() {
       <td>${u.role}</td>
       <td>${statusBadge}</td>
       <td class="d-flex gap-1">
-        <button type="button" class="btn btn-xs btn-outline-info py-0 px-2" data-reset-idx="${idx}" title="Reset to ${DEFAULT_TEMP_PASSWORD}">Reset</button>
+        <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-reset-idx="${idx}" title="Reset to ${DEFAULT_TEMP_PASSWORD}">Reset</button>
         ${
           u.username.toLowerCase() !== "sabona tolasa"
-            ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" data-del-idx="${idx}" title="Remove User"><i class="bi bi-trash"></i></button>`
+            ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-del-idx="${idx}" title="Remove User"><i class="bi bi-trash"></i></button>`
             : ""
         }
       </td>
@@ -301,7 +307,7 @@ function startMobileAutoRefresh() {
 
 function injectWbsFilterBar() {
   const searchInput = document.getElementById("tableSearchInput");
-  const toolbarContainer = searchInput?.closest(".d-flex.align-items-center.gap-2");
+  const toolbarContainer = searchInput?.closest(".d-flex.flex-wrap.align-items-center.gap-2");
   if (!toolbarContainer || document.getElementById("wbsFilterGroup")) return;
 
   const group = document.createElement("div");
@@ -309,8 +315,8 @@ function injectWbsFilterBar() {
   group.className = "btn-group btn-group-sm";
   group.setAttribute("role", "group");
   group.innerHTML = `
-    <button type="button" class="btn btn-outline-secondary active" data-wbs-filter="all">All</button>
-    <button type="button" class="btn btn-outline-secondary" data-wbs-filter="summary">Summary (L1–L3)</button>
+    <button type="button" class="btn btn-outline-cbe active" data-wbs-filter="all">All</button>
+    <button type="button" class="btn btn-outline-cbe" data-wbs-filter="summary">Summary (L1–L3)</button>
     <button type="button" class="btn btn-outline-danger" data-wbs-filter="delayed">Behind Plan</button>
   `;
 
@@ -326,7 +332,7 @@ function injectWbsFilterBar() {
   const loadSampleBtn = document.createElement("button");
   loadSampleBtn.type = "button";
   loadSampleBtn.id = "loadSampleBtn";
-  loadSampleBtn.className = "btn btn-sm btn-outline-warning";
+  loadSampleBtn.className = "btn btn-sm btn-outline-secondary";
   loadSampleBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Load Sample Plan';
   loadSampleBtn.addEventListener("click", () => {
     state.sheets = getDefaultStarterWorkbook();
@@ -342,8 +348,8 @@ function injectWbsFilterBar() {
 
 function showPasswordWarningBanner() {
   let banner = document.getElementById("passwordChangeBanner");
-  const mainEl = document.querySelector("main");
-  if (!mainEl || !state.user) return;
+  const homeSec = document.getElementById("homeSection");
+  if (!homeSec || !state.user) return;
 
   const account = findRegisteredUser(state.user.name);
   if (!account || !account.mustChangePassword) {
@@ -355,8 +361,8 @@ function showPasswordWarningBanner() {
     banner = document.createElement("div");
     banner.id = "passwordChangeBanner";
     banner.className =
-      "alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3 mb-3 border-warning";
-    mainEl.prepend(banner);
+      "alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3 mb-3 border-warning shadow-sm";
+    homeSec.prepend(banner);
   }
 
   banner.innerHTML = `
@@ -386,9 +392,7 @@ function showPasswordWarningBanner() {
 
     try {
       await syncWorkbookToJavaBackend();
-    } catch (_) {
-      // Saved locally if backend is sleeping
-    }
+    } catch (_) {}
     alert("Your password has been updated and synced.");
   });
 }
@@ -401,6 +405,14 @@ function normalizeSheetsMap(rawSheets) {
       if (rows.length > 0) {
         state.usersRegistry = rows;
         saveUsersRegistryLocal();
+      }
+      continue;
+    }
+    if (sheetName === META_SHEET_KEY) {
+      if (rows[0]?.execBrief) {
+        state.execBrief = rows[0].execBrief;
+        localStorage.setItem("weeklysync_exec_brief", state.execBrief);
+        renderExecBrief();
       }
       continue;
     }
@@ -474,6 +486,7 @@ async function syncWorkbookToJavaBackend(file = null) {
     wrappedSheets[sheetName] = { rows };
   }
   wrappedSheets[USERS_SHEET_KEY] = { rows: state.usersRegistry };
+  wrappedSheets[META_SHEET_KEY] = { rows: [{ execBrief: state.execBrief }] };
 
   const res = await fetch(JAVA_API_BASE, {
     method: "POST",
@@ -501,30 +514,16 @@ function isDeveloperAdmin() {
 }
 
 function applySessionUI() {
-  if (authModalInstance) {
-    authModalInstance.hide();
-  }
+  if (authModalInstance) authModalInstance.hide();
 
   const userBadge = document.getElementById("currentUserBadge");
-  if (userBadge) {
-    userBadge.textContent = `${state.user.name} (${state.user.role})`;
-  }
+  if (userBadge) userBadge.textContent = `${state.user.name} (${state.user.role})`;
 
   const editable = canCurrentUserEdit();
-  const adminToolbar = document.getElementById("adminToolbar");
-  if (adminToolbar) {
-    adminToolbar.classList.toggle("d-none", !editable);
-  }
-
-  const manageUsersBtn = document.getElementById("manageUsersBtn");
-  if (manageUsersBtn) {
-    manageUsersBtn.classList.toggle("d-none", !isDeveloperAdmin());
-  }
-
-  const loadSampleBtn = document.getElementById("loadSampleBtn");
-  if (loadSampleBtn) {
-    loadSampleBtn.classList.toggle("d-none", !editable);
-  }
+  document.getElementById("adminToolbar")?.classList.toggle("d-none", !editable);
+  document.getElementById("editBriefBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("manageUsersBtn")?.classList.toggle("d-none", !isDeveloperAdmin());
+  document.getElementById("loadSampleBtn")?.classList.toggle("d-none", !editable);
 
   if (state.user.role === "VP") {
     state.viewFilter = "summary";
@@ -572,7 +571,7 @@ function renderSheetTabs() {
 
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `nav-link btn-sm ${sheetName === state.activeSheet ? "active" : "text-secondary"}`;
+    btn.className = `nav-link btn-sm ${sheetName === state.activeSheet ? "active" : ""}`;
     btn.textContent = sheetName;
     btn.onclick = () => {
       state.activeSheet = sheetName;
@@ -646,9 +645,9 @@ function renderActiveTable() {
     const tr = document.createElement("tr");
 
     if (node.hasChildren) {
-      tr.classList.add("table-active", "fw-semibold");
+      tr.classList.add("wbs-parent-row");
     } else if (node.variance !== null && node.variance < 0) {
-      tr.classList.add("table-danger");
+      tr.classList.add("wbs-delayed-row");
     }
 
     columns.forEach((col) => {
@@ -668,7 +667,7 @@ function renderActiveTable() {
 
         if (node.hasChildren) {
           const arrowSpan = document.createElement("span");
-          arrowSpan.className = "text-info fw-bold";
+          arrowSpan.className = "cbe-purple-text fw-bold";
           arrowSpan.style.width = "16px";
           arrowSpan.textContent = isCollapsed || state.viewFilter === "summary" ? "▸" : "▾";
           leftGroup.appendChild(arrowSpan);
@@ -676,7 +675,7 @@ function renderActiveTable() {
           const spacer = document.createElement("span");
           spacer.style.display = "inline-block";
           spacer.style.width = "16px";
-          spacer.className = "text-secondary small";
+          spacer.className = "text-muted small";
           spacer.textContent = node.level > 0 ? "•" : "";
           leftGroup.appendChild(spacer);
         }
@@ -702,7 +701,7 @@ function renderActiveTable() {
           detailBtn.type = "button";
           const showingDetails = state.viewFilter === "all" && !isCollapsed;
           detailBtn.className = `btn btn-sm py-0 px-2 ${
-            showingDetails ? "btn-outline-secondary" : "btn-outline-info"
+            showingDetails ? "btn-outline-secondary" : "btn-cbe-primary"
           }`;
           detailBtn.style.fontSize = "0.75rem";
           detailBtn.title = "Click here if you want to see child milestones and activities";
@@ -728,12 +727,26 @@ function renderActiveTable() {
         }
 
         td.appendChild(wrapper);
+      } else if (col === node.actualCol && !isNaN(node.actualNum)) {
+        const barColor =
+          node.actualNum === 100
+            ? "bg-success"
+            : node.variance !== null && node.variance < 0
+            ? "bg-danger"
+            : "bg-primary";
+        td.innerHTML = `
+          <div class="d-flex align-items-center gap-2" style="min-width: 95px;">
+            <span class="fw-semibold ${node.actualNum === 100 ? "text-success" : ""}">${cellText}</span>
+            <div class="progress flex-grow-1" style="height: 6px;">
+              <div class="progress-bar ${barColor}" style="width: ${Math.min(100, Math.max(0, node.actualNum))}%"></div>
+            </div>
+          </div>
+        `;
       } else {
         td.textContent = cellText;
-        if (col === node.actualCol || col === node.planCol) {
+        if (col === node.planCol) {
           td.classList.add("fw-semibold");
-          if (node.actualNum === 100) td.classList.add("text-success");
-          else if (col === node.planCol && node.variance !== null && node.variance < 0) td.classList.add("text-danger");
+          if (node.variance !== null && node.variance < 0) td.classList.add("text-danger");
         }
 
         if (editable) {
@@ -809,7 +822,7 @@ function updateKpiCards() {
   if (rootNode && kpiNumericSum) {
     const delayedCount = wbsNodes.filter((n) => !n.hasChildren && n.variance !== null && n.variance < 0).length;
     if (kpiLabel) kpiLabel.textContent = "Program Progress (Actual / Plan)";
-    kpiNumericSum.innerHTML = `${rootNode.actualNum}% <span class="fs-6 text-secondary">/ ${rootNode.planNum}%</span> <span class="badge text-bg-danger fs-6 ms-1">${delayedCount} Behind</span>`;
+    kpiNumericSum.innerHTML = `${rootNode.actualNum}% <span class="fs-6 text-muted">/ ${rootNode.planNum}%</span> <span class="badge text-bg-danger fs-6 ms-1">${delayedCount} Behind</span>`;
     return;
   }
 
@@ -825,6 +838,29 @@ function updateKpiCards() {
 }
 
 function bindEvents() {
+  document.querySelectorAll("[data-nav-target]").forEach((navEl) => {
+    navEl.addEventListener("click", (e) => {
+      e.preventDefault();
+      const targetId = navEl.getAttribute("data-nav-target");
+      document.querySelectorAll(".portal-view").forEach((sec) => {
+        sec.classList.toggle("d-none", sec.id !== targetId);
+      });
+      document.querySelectorAll(".cbe-nav-link").forEach((link) => {
+        link.classList.toggle("active", link.getAttribute("data-nav-target") === targetId);
+      });
+    });
+  });
+
+  document.getElementById("editBriefBtn")?.addEventListener("click", () => {
+    const updated = prompt("Enter weekly executive summary / blocker note for VPs & Directors:", state.execBrief);
+    if (updated && updated.trim()) {
+      state.execBrief = updated.trim();
+      localStorage.setItem("weeklysync_exec_brief", state.execBrief);
+      renderExecBrief();
+      markUnsaved(true);
+    }
+  });
+
   const loginForm = document.getElementById("loginForm");
   loginForm?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -878,18 +914,6 @@ function bindEvents() {
     rows.push(newRow);
     markUnsaved(true);
     renderWorkspace();
-  });
-  document.querySelectorAll("[data-nav-target]").forEach((navEl) => {
-    navEl.addEventListener("click", (e) => {
-      e.preventDefault();
-      const targetId = navEl.getAttribute("data-nav-target");
-      document.querySelectorAll(".portal-view").forEach((sec) => {
-        sec.classList.toggle("d-none", sec.id !== targetId);
-      });
-      document.querySelectorAll(".cbe-nav-link").forEach((link) => {
-        link.classList.toggle("active", link.getAttribute("data-nav-target") === targetId);
-      });
-    });
   });
 
   document.getElementById("addSheetBtn")?.addEventListener("click", () => {
@@ -956,7 +980,7 @@ function bindEvents() {
   });
 
   document.getElementById("exportExcelBtn")?.addEventListener("click", () => {
-    exportWorkbookToXlsx(state.sheets, `WeeklySync_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    exportWorkbookToXlsx(state.sheets, `CBE_CBS_Report_${new Date().toISOString().slice(0, 10)}.xlsx`);
   });
 
   document.getElementById("dismissApkBannerBtn")?.addEventListener("click", () => {
