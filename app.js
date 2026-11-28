@@ -1,6 +1,8 @@
 import { parseExcelFile, exportWorkbookToXlsx, getDefaultStarterWorkbook } from "./excel-engine.js";
 import { publishWorkbookToFirestore, subscribeToWorkbookUpdates } from "./firebase-config.js";
 
+const JAVA_API_BASE = "https://cbs-upgrade.onrender.com/api/reports";
+
 const state = {
   user: JSON.parse(localStorage.getItem("weeklysync_session") || "null"),
   sheets: getDefaultStarterWorkbook(),
@@ -17,7 +19,7 @@ const sheetTableHead = document.getElementById("sheetTableHead");
 const sheetTableBody = document.getElementById("sheetTableBody");
 const unsavedIndicator = document.getElementById("unsavedIndicator");
 
-function init() {
+async function init() {
   registerServiceWorker();
   evaluateApkBannerVisibility();
   bindEvents();
@@ -26,20 +28,76 @@ function init() {
     applySessionUI();
   }
 
+  await fetchLatestFromJavaBackend();
+
   subscribeToWorkbookUpdates((remotePayload) => {
     if (remotePayload && remotePayload.sheets && Object.keys(remotePayload.sheets).length > 0) {
-      state.sheets = remotePayload.sheets;
-      if (!state.sheets[state.activeSheet]) {
-        state.activeSheet = Object.keys(state.sheets)[0];
-      }
-      document.getElementById("kpiLastSync").textContent =
-        new Date(remotePayload.updatedAt).toLocaleString();
-      markUnsaved(false);
-      renderWorkspace();
+      applyRemoteWorkbook(remotePayload);
     }
   });
 
   renderWorkspace();
+}
+
+function applyRemoteWorkbook(remotePayload) {
+  state.sheets = remotePayload.sheets;
+  if (!state.sheets[state.activeSheet]) {
+    state.activeSheet = Object.keys(state.sheets)[0];
+  }
+  const syncEl = document.getElementById("kpiLastSync");
+  if (syncEl && remotePayload.updatedAt) {
+    syncEl.textContent = new Date(remotePayload.updatedAt).toLocaleString();
+  }
+  markUnsaved(false);
+  renderWorkspace();
+}
+
+async function fetchLatestFromJavaBackend() {
+  try {
+    const res = await fetch(`${JAVA_API_BASE}/latest`);
+    if (res.status === 200) {
+      const data = await res.json();
+      if (data && data.sheets && Object.keys(data.sheets).length > 0) {
+        applyRemoteWorkbook(data);
+      }
+    }
+  } catch (err) {
+    console.warn("Java backend waking up or unreachable; using local/Firestore state.", err);
+  }
+}
+
+async function syncWorkbookToJavaBackend(file = null) {
+  const headers = {
+    "X-User-Role": state.user?.role || "Admin",
+    "X-User-Name": state.user?.name || "Admin"
+  };
+
+  if (file) {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch(`${JAVA_API_BASE}/upload`, {
+      method: "POST",
+      headers,
+      body: formData
+    });
+    if (!res.ok) throw new Error(`Backend upload failed: ${res.status}`);
+    return await res.json();
+  }
+
+  const res = await fetch(JAVA_API_BASE, {
+    method: "POST",
+    headers: {
+      ...headers,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      sheets: state.sheets,
+      updatedBy: state.user?.name || "Admin",
+      updatedAt: new Date().toISOString()
+    })
+  });
+  if (!res.ok) throw new Error(`Backend publish failed: ${res.status}`);
+  return await res.json();
 }
 
 function applySessionUI() {
@@ -57,7 +115,9 @@ function applySessionUI() {
 
 function markUnsaved(flag) {
   state.hasUnsavedChanges = flag;
-  unsavedIndicator.classList.toggle("d-none", !flag);
+  if (unsavedIndicator) {
+    unsavedIndicator.classList.toggle("d-none", !flag);
+  }
 }
 
 function renderWorkspace() {
@@ -192,6 +252,15 @@ function bindEvents() {
     state.activeSheet = Object.keys(state.sheets)[0];
     markUnsaved(true);
     renderWorkspace();
+
+    try {
+      const apiRes = await syncWorkbookToJavaBackend(file);
+      if (apiRes && apiRes.sheets) {
+        applyRemoteWorkbook(apiRes);
+      }
+    } catch (err) {
+      console.warn("Local parse succeeded; cloud upload queued for Publish.", err);
+    }
     e.target.value = "";
   });
 
@@ -222,8 +291,23 @@ function bindEvents() {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Publishing...';
     try {
-      const res = await publishWorkbookToFirestore(state, state.user.name);
-      document.getElementById("kpiLastSync").textContent = new Date(res.updatedAt).toLocaleString();
+      let updatedAt = new Date().toISOString();
+      try {
+        const apiRes = await syncWorkbookToJavaBackend();
+        if (apiRes?.updatedAt) updatedAt = apiRes.updatedAt;
+      } catch (apiErr) {
+        console.warn("Java backend sync skipped or waking up:", apiErr);
+      }
+
+      try {
+        const fbRes = await publishWorkbookToFirestore(state, state.user.name);
+        if (fbRes?.updatedAt) updatedAt = fbRes.updatedAt;
+      } catch (fbErr) {
+        console.warn("Firestore sync skipped:", fbErr);
+      }
+
+      const syncEl = document.getElementById("kpiLastSync");
+      if (syncEl) syncEl.textContent = new Date(updatedAt).toLocaleString();
       markUnsaved(false);
     } finally {
       btn.disabled = false;
