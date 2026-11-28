@@ -1,5 +1,5 @@
 const CACHE_NAME = "weeklysync-v3";
-const STATIC_ASSETS = ["./", "./index.html", "./styles.css", "./app.js", "./excel-engine.js", "./manifest.json"];
+const STATIC_ASSETS = ["./", "./index.html", "./styles.css", "./app.js", "./excel-engine.js", "./cbe-logo.png", "./manifest.json"];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
