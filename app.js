@@ -10,6 +10,7 @@ const JAVA_API_BASE = "https://cbs-upgrade.onrender.com/api/reports";
 const DEFAULT_TEMP_PASSWORD = "2026";
 const USERS_SHEET_KEY = "__WEEKLYSYNC_USERS__";
 const META_SHEET_KEY = "__WEEKLYSYNC_META__";
+const COMMENTS_SHEET_KEY = "__WEEKLYSYNC_COMMENTS__";
 
 const INITIAL_USERS = [
   {
@@ -20,12 +21,25 @@ const INITIAL_USERS = [
   }
 ];
 
+const defaultMeetingDate = () => {
+  const d = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+  d.setHours(10, 0, 0, 0);
+  return d.toISOString().slice(0, 16);
+};
+
 const state = {
   user: JSON.parse(localStorage.getItem("weeklysync_session") || "null"),
   usersRegistry: JSON.parse(localStorage.getItem("weeklysync_users_registry") || "null") || [...INITIAL_USERS],
   execBrief:
     localStorage.getItem("weeklysync_exec_brief") ||
     "Foundation milestones (Initiation, Training, Test Design) are 100% complete. Focus this week: accelerating Environment Preparation (15% vs 100% plan) ahead of Technical Upgrade Iteration 1.",
+  meeting: JSON.parse(localStorage.getItem("weeklysync_meeting") || "null") || {
+    title: "CBE R26 Weekly Steering & WBS Review",
+    dateTime: defaultMeetingDate(),
+    zoomUrl: "",
+    agenda: "Review weekly WBS progress, Environment Preparation status, and Iteration 1 readiness."
+  },
+  comments: JSON.parse(localStorage.getItem("weeklysync_comments") || "[]"),
   sheets: getDefaultStarterWorkbook(),
   activeSheet: "Program Plan",
   searchQuery: "",
@@ -36,6 +50,7 @@ const state = {
 
 let authModalInstance = null;
 let autoRefreshTimer = null;
+let countdownTimer = null;
 
 async function init() {
   registerServiceWorker();
@@ -43,8 +58,12 @@ async function init() {
   upgradeAuthModalUI();
   injectHeaderRefreshButton();
   injectAdminUserManagementButton();
+  injectMeetingCountdownCard();
   injectWbsFilterBar();
+  injectCommentsSection();
   renderExecBrief();
+  renderMeetingCard();
+  renderCommentsList();
   bindEvents();
 
   const modalEl = document.getElementById("authModal");
@@ -69,6 +88,7 @@ async function init() {
   }
 
   startMobileAutoRefresh();
+  startMeetingCountdownLoop();
 
   subscribeToWorkbookUpdates((remotePayload) => {
     if (remotePayload && remotePayload.sheets && Object.keys(remotePayload.sheets).length > 0) {
@@ -78,6 +98,397 @@ async function init() {
 
   renderWorkspace();
 }
+
+/* ==================== 1. MEETING SCHEDULER, COUNTDOWN & ZOOM JOIN ==================== */
+
+function injectMeetingCountdownCard() {
+  const homeSec = document.getElementById("homeSection");
+  const adminToolbar = document.getElementById("adminToolbar");
+  if (!homeSec || document.getElementById("meetingCountdownCard")) return;
+
+  const card = document.createElement("div");
+  card.id = "meetingCountdownCard";
+  card.className = "card mb-3 shadow-sm";
+  card.style.borderLeft = "4px solid #842580";
+  card.innerHTML = `
+    <div class="card-body py-2 px-3">
+      <div class="row g-2 align-items-center">
+        <div class="col-lg-5">
+          <div class="d-flex align-items-center gap-2 mb-1">
+            <span class="badge" style="background-color: #842580; color: #fff;">
+              <i class="bi bi-camera-video-fill me-1"></i> Next Zoom Review
+            </span>
+            <span id="meetingDateDisplay" class="small text-muted fw-semibold"></span>
+          </div>
+          <div id="meetingTitleDisplay" class="fw-bold text-dark"></div>
+          <div id="meetingAgendaDisplay" class="small text-muted text-truncate"></div>
+        </div>
+
+        <div class="col-lg-4 text-lg-center">
+          <div id="meetingCountdownBoxes" class="d-inline-flex align-items-center gap-2">
+            <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
+              <div id="cdDays" class="fw-bold cbe-purple-text fs-6">00</div>
+              <div class="text-muted" style="font-size: 0.65rem;">DAYS</div>
+            </div>
+            <span class="fw-bold text-muted">:</span>
+            <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
+              <div id="cdHours" class="fw-bold cbe-purple-text fs-6">00</div>
+              <div class="text-muted" style="font-size: 0.65rem;">HRS</div>
+            </div>
+            <span class="fw-bold text-muted">:</span>
+            <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
+              <div id="cdMins" class="fw-bold cbe-purple-text fs-6">00</div>
+              <div class="text-muted" style="font-size: 0.65rem;">MIN</div>
+            </div>
+            <span class="fw-bold text-muted">:</span>
+            <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
+              <div id="cdSecs" class="fw-bold text-danger fs-6">00</div>
+              <div class="text-muted" style="font-size: 0.65rem;">SEC</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-3 d-flex flex-wrap justify-content-lg-end align-items-center gap-2">
+          <a id="joinZoomBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-cbe-primary fw-semibold disabled">
+            <i class="bi bi-camera-video"></i> Join Zoom Meeting
+          </a>
+          <button id="copyZoomBtn" type="button" class="btn btn-sm btn-outline-secondary d-none" title="Copy Zoom Link">
+            <i class="bi bi-clipboard"></i>
+          </button>
+          <button id="scheduleMeetingBtn" type="button" class="btn btn-sm btn-outline-cbe d-none" title="Schedule or Update Zoom Meeting">
+            <i class="bi bi-calendar-plus"></i> Schedule
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  if (adminToolbar) {
+    homeSec.insertBefore(card, adminToolbar);
+  } else {
+    homeSec.appendChild(card);
+  }
+
+  document.getElementById("scheduleMeetingBtn")?.addEventListener("click", openScheduleMeetingModal);
+  document.getElementById("copyZoomBtn")?.addEventListener("click", () => {
+    if (state.meeting.zoomUrl) {
+      navigator.clipboard?.writeText(state.meeting.zoomUrl);
+      alert("Zoom meeting link copied to clipboard.");
+    }
+  });
+}
+
+function openScheduleMeetingModal() {
+  let modal = document.getElementById("scheduleMeetingModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "scheduleMeetingModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header" style="background-color: #842580; color: #ffffff;">
+            <h5 class="modal-title fw-bold"><i class="bi bi-camera-video-fill me-2" style="color: #f2c94c;"></i>Schedule Zoom Review Meeting</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <form id="meetingSetupForm" class="vstack gap-3">
+              <div>
+                <label class="form-label small text-muted fw-semibold">Meeting Title</label>
+                <input type="text" id="mtgTitleInput" class="form-control" required />
+              </div>
+              <div>
+                <label class="form-label small text-muted fw-semibold">Date &amp; Time (Local)</label>
+                <input type="datetime-local" id="mtgDateTimeInput" class="form-control" required />
+              </div>
+              <div>
+                <label class="form-label small text-muted fw-semibold">Zoom Meeting Link (URL)</label>
+                <input type="url" id="mtgZoomUrlInput" class="form-control" placeholder="https://us06web.zoom.us/j/1234567890?pwd=..." required />
+              </div>
+              <div>
+                <label class="form-label small text-muted fw-semibold">Agenda / Focus Topics</label>
+                <input type="text" id="mtgAgendaInput" class="form-control" placeholder="e.g. Review WBS delays &amp; Iteration 1 readiness" />
+              </div>
+              <button type="submit" class="btn btn-cbe-primary w-100 fw-semibold">Save &amp; Sync Meeting</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    document.getElementById("meetingSetupForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      state.meeting = {
+        title: document.getElementById("mtgTitleInput").value.trim(),
+        dateTime: document.getElementById("mtgDateTimeInput").value,
+        zoomUrl: document.getElementById("mtgZoomUrlInput").value.trim(),
+        agenda: document.getElementById("mtgAgendaInput").value.trim()
+      };
+      localStorage.setItem("weeklysync_meeting", JSON.stringify(state.meeting));
+      renderMeetingCard();
+      bootstrap.Modal.getInstance(modal)?.hide();
+      markUnsaved(true);
+      try {
+        await syncWorkbookToJavaBackend();
+        markUnsaved(false);
+      } catch (_) {}
+    });
+  }
+
+  document.getElementById("mtgTitleInput").value = state.meeting.title || "";
+  document.getElementById("mtgDateTimeInput").value = state.meeting.dateTime || defaultMeetingDate();
+  document.getElementById("mtgZoomUrlInput").value = state.meeting.zoomUrl || "";
+  document.getElementById("mtgAgendaInput").value = state.meeting.agenda || "";
+
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+
+function renderMeetingCard() {
+  const titleEl = document.getElementById("meetingTitleDisplay");
+  const dateEl = document.getElementById("meetingDateDisplay");
+  const agendaEl = document.getElementById("meetingAgendaDisplay");
+  const joinBtn = document.getElementById("joinZoomBtn");
+  const copyBtn = document.getElementById("copyZoomBtn");
+
+  if (titleEl) titleEl.textContent = state.meeting.title || "CBE R26 Weekly Review";
+  if (agendaEl) agendaEl.textContent = state.meeting.agenda || "";
+  if (dateEl && state.meeting.dateTime) {
+    const dt = new Date(state.meeting.dateTime);
+    dateEl.textContent = isNaN(dt) ? "" : dt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  }
+
+  if (joinBtn) {
+    if (state.meeting.zoomUrl) {
+      joinBtn.href = state.meeting.zoomUrl;
+      joinBtn.classList.remove("disabled");
+      joinBtn.innerHTML = '<i class="bi bi-camera-video-fill"></i> Join Zoom Meeting';
+      copyBtn?.classList.remove("d-none");
+    } else {
+      joinBtn.href = "#";
+      joinBtn.classList.add("disabled");
+      joinBtn.innerHTML = '<i class="bi bi-camera-video"></i> Zoom Link Pending';
+      copyBtn?.classList.add("d-none");
+    }
+  }
+  updateCountdownTick();
+}
+
+function updateCountdownTick() {
+  const boxesEl = document.getElementById("meetingCountdownBoxes");
+  if (!boxesEl || !state.meeting?.dateTime) return;
+
+  const targetMs = new Date(state.meeting.dateTime).getTime();
+  const diff = targetMs - Date.now();
+
+  if (isNaN(targetMs)) return;
+
+  if (diff <= 0 && diff > -2 * 60 * 60 * 1000) {
+    boxesEl.innerHTML = `<span class="badge text-bg-success px-3 py-2 fs-6"><i class="bi bi-broadcast me-1"></i> Meeting Live Now — Click Join Zoom</span>`;
+    return;
+  }
+
+  if (diff <= -2 * 60 * 60 * 1000) {
+    boxesEl.innerHTML = `<span class="badge text-bg-secondary px-3 py-2">Session Completed — Awaiting Next Schedule</span>`;
+    return;
+  }
+
+  // Ensure standard 4-box structure is present if it previously switched to Live badge
+  if (!document.getElementById("cdDays")) {
+    boxesEl.innerHTML = `
+      <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
+        <div id="cdDays" class="fw-bold cbe-purple-text fs-6">00</div>
+        <div class="text-muted" style="font-size: 0.65rem;">DAYS</div>
+      </div>
+      <span class="fw-bold text-muted">:</span>
+      <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
+        <div id="cdHours" class="fw-bold cbe-purple-text fs-6">00</div>
+        <div class="text-muted" style="font-size: 0.65rem;">HRS</div>
+      </div>
+      <span class="fw-bold text-muted">:</span>
+      <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
+        <div id="cdMins" class="fw-bold cbe-purple-text fs-6">00</div>
+        <div class="text-muted" style="font-size: 0.65rem;">MIN</div>
+      </div>
+      <span class="fw-bold text-muted">:</span>
+      <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
+        <div id="cdSecs" class="fw-bold text-danger fs-6">00</div>
+        <div class="text-muted" style="font-size: 0.65rem;">SEC</div>
+      </div>
+    `;
+  }
+
+  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+  const mins = Math.floor((diff / (1000 * 60)) % 60);
+  const secs = Math.floor((diff / 1000) % 60);
+
+  document.getElementById("cdDays").textContent = String(days).padStart(2, "0");
+  document.getElementById("cdHours").textContent = String(hours).padStart(2, "0");
+  document.getElementById("cdMins").textContent = String(mins).padStart(2, "0");
+  document.getElementById("cdSecs").textContent = String(secs).padStart(2, "0");
+}
+
+function startMeetingCountdownLoop() {
+  if (countdownTimer) clearInterval(countdownTimer);
+  countdownTimer = setInterval(updateCountdownTick, 1000);
+}
+
+/* ==================== 2. VP / DIRECTOR / TEAM COMMENTS BOARD ==================== */
+
+function injectCommentsSection() {
+  const homeSec = document.getElementById("homeSection");
+  if (!homeSec || document.getElementById("stakeholderCommentsCard")) return;
+
+  const card = document.createElement("div");
+  card.id = "stakeholderCommentsCard";
+  card.className = "card mt-3 shadow-sm";
+  card.innerHTML = `
+    <div class="card-header bg-white py-2 px-3 d-flex align-items-center justify-content-between">
+      <div class="fw-bold cbe-purple-text">
+        <i class="bi bi-chat-left-text-fill me-2"></i>Executive &amp; Team Comments / Action Notes
+      </div>
+      <span id="commentsCountBadge" class="badge rounded-pill" style="background-color: #f6eef6; color: #842580;">0 Notes</span>
+    </div>
+    <div class="card-body p-3">
+      <form id="postCommentForm" class="row g-2 mb-3">
+        <div class="col-12 col-md-4">
+          <select id="commentWbsRefSelect" class="form-select form-select-sm">
+            <option value="General Program">General Program / All Workstreams</option>
+          </select>
+        </div>
+        <div class="col-9 col-md-6">
+          <input type="text" id="commentTextInput" class="form-control form-control-sm" placeholder="Write executive directive, review note, or blocker update..." required />
+        </div>
+        <div class="col-3 col-md-2">
+          <button type="submit" class="btn btn-sm btn-cbe-primary w-100 fw-semibold">
+            <i class="bi bi-send-fill"></i> Post
+          </button>
+        </div>
+      </form>
+      <div id="commentsFeedList" class="vstack gap-2" style="max-height: 280px; overflow-y: auto;"></div>
+    </div>
+  `;
+
+  homeSec.appendChild(card);
+
+  document.getElementById("postCommentForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.user) {
+      alert("Please sign in first to post a comment.");
+      return;
+    }
+    const text = document.getElementById("commentTextInput").value.trim();
+    const wbsRef = document.getElementById("commentWbsRefSelect").value;
+    if (!text) return;
+
+    const newComment = {
+      id: Date.now().toString(),
+      author: state.user.name,
+      role: state.user.role,
+      wbsRef,
+      text,
+      createdAt: new Date().toISOString()
+    };
+
+    state.comments.unshift(newComment);
+    localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
+    document.getElementById("commentTextInput").value = "";
+    renderCommentsList();
+
+    try {
+      await syncWorkbookToJavaBackend();
+    } catch (_) {}
+  });
+}
+
+function populateCommentWbsDropdown() {
+  const select = document.getElementById("commentWbsRefSelect");
+  if (!select) return;
+  const currentVal = select.value;
+  const rawRows = state.sheets[state.activeSheet] || [];
+  const taskCol = rawRows[0] ? Object.keys(rawRows[0])[0] : null;
+
+  select.innerHTML = `<option value="General Program">General Program / Steering Review</option>`;
+  if (taskCol) {
+    rawRows.forEach((r) => {
+      const title = String(r[taskCol] || "").trim();
+      if (title) {
+        const opt = document.createElement("option");
+        opt.value = title;
+        opt.textContent = title.length > 48 ? title.slice(0, 48) + "…" : title;
+        select.appendChild(opt);
+      }
+    });
+  }
+  if ([...select.options].some((o) => o.value === currentVal)) {
+    select.value = currentVal;
+  }
+}
+
+function renderCommentsList() {
+  const listEl = document.getElementById("commentsFeedList");
+  const countBadge = document.getElementById("commentsCountBadge");
+  if (!listEl) return;
+
+  if (countBadge) {
+    countBadge.textContent = `${state.comments.length} ${state.comments.length === 1 ? "Note" : "Notes"}`;
+  }
+
+  if (state.comments.length === 0) {
+    listEl.innerHTML = `<div class="text-muted small text-center py-3">No executive or team comments posted yet. VPs, Directors, Managers, and Team Members can add notes above.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = "";
+  state.comments.forEach((c, idx) => {
+    const roleBadgeClass =
+      c.role === "VP"
+        ? "text-bg-warning text-dark"
+        : c.role === "Manager"
+        ? "text-bg-primary"
+        : c.role === "Developer"
+        ? "text-bg-dark"
+        : "text-bg-secondary";
+
+    const item = document.createElement("div");
+    item.className = "p-2 px-3 rounded border bg-light";
+    const canDelete = isDeveloperAdmin() || state.user?.name === c.author;
+
+    item.innerHTML = `
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-1 mb-1">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <strong class="small text-dark">${c.author}</strong>
+          <span class="badge ${roleBadgeClass}" style="font-size: 0.7rem;">${c.role}</span>
+          <span class="badge bg-white text-dark border" style="font-size: 0.7rem;">${c.wbsRef || "General"}</span>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <span class="text-muted" style="font-size: 0.72rem;">${new Date(c.createdAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
+          ${
+            canDelete
+              ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-comment="${idx}" title="Delete comment"><i class="bi bi-x-circle"></i></button>`
+              : ""
+          }
+        </div>
+      </div>
+      <div class="small text-dark">${c.text}</div>
+    `;
+
+    item.querySelector("[data-del-comment]")?.addEventListener("click", async () => {
+      state.comments.splice(idx, 1);
+      localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
+      renderCommentsList();
+      try {
+        await syncWorkbookToJavaBackend();
+      } catch (_) {}
+    });
+
+    listEl.appendChild(item);
+  });
+}
+
+/* ==================== 3. CORE PORTAL, AUTH, WBS GRID & SYNC ==================== */
 
 function renderExecBrief() {
   const briefEl = document.getElementById("execBriefText");
@@ -131,7 +542,7 @@ function injectHeaderRefreshButton() {
   refreshBtn.type = "button";
   refreshBtn.id = "mobileRefreshBtn";
   refreshBtn.className = "btn btn-sm btn-outline-cbe";
-  refreshBtn.title = "Fetch latest published report & users from cloud";
+  refreshBtn.title = "Fetch latest published report, meeting & comments from cloud";
   refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> <span class="d-none d-sm-inline">Refresh</span>';
   refreshBtn.addEventListener("click", async () => {
     refreshBtn.disabled = true;
@@ -414,6 +825,17 @@ function normalizeSheetsMap(rawSheets) {
         localStorage.setItem("weeklysync_exec_brief", state.execBrief);
         renderExecBrief();
       }
+      if (rows[0]?.meeting) {
+        state.meeting = rows[0].meeting;
+        localStorage.setItem("weeklysync_meeting", JSON.stringify(state.meeting));
+        renderMeetingCard();
+      }
+      continue;
+    }
+    if (sheetName === COMMENTS_SHEET_KEY) {
+      state.comments = rows;
+      localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
+      renderCommentsList();
       continue;
     }
     normalized[sheetName] = rows;
@@ -486,7 +908,8 @@ async function syncWorkbookToJavaBackend(file = null) {
     wrappedSheets[sheetName] = { rows };
   }
   wrappedSheets[USERS_SHEET_KEY] = { rows: state.usersRegistry };
-  wrappedSheets[META_SHEET_KEY] = { rows: [{ execBrief: state.execBrief }] };
+  wrappedSheets[META_SHEET_KEY] = { rows: [{ execBrief: state.execBrief, meeting: state.meeting }] };
+  wrappedSheets[COMMENTS_SHEET_KEY] = { rows: state.comments };
 
   const res = await fetch(JAVA_API_BASE, {
     method: "POST",
@@ -522,6 +945,7 @@ function applySessionUI() {
   const editable = canCurrentUserEdit();
   document.getElementById("adminToolbar")?.classList.toggle("d-none", !editable);
   document.getElementById("editBriefBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("scheduleMeetingBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("manageUsersBtn")?.classList.toggle("d-none", !isDeveloperAdmin());
   document.getElementById("loadSampleBtn")?.classList.toggle("d-none", !editable);
 
@@ -558,6 +982,7 @@ function renderWorkspace() {
   renderSheetTabs();
   renderActiveTable();
   updateKpiCards();
+  populateCommentWbsDropdown();
 }
 
 function renderSheetTabs() {
