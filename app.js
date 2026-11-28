@@ -72,6 +72,20 @@ function injectWbsFilterBar() {
     });
   });
 
+  const loadSampleBtn = document.createElement("button");
+  loadSampleBtn.type = "button";
+  loadSampleBtn.id = "loadSampleBtn";
+  loadSampleBtn.className = "btn btn-sm btn-outline-warning";
+  loadSampleBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Load Sample Plan';
+  loadSampleBtn.addEventListener("click", () => {
+    state.sheets = getDefaultStarterWorkbook();
+    state.activeSheet = Object.keys(state.sheets)[0];
+    state.collapsedNodes.clear();
+    markUnsaved(true);
+    renderWorkspace();
+  });
+
+  toolbarContainer.prepend(loadSampleBtn);
   toolbarContainer.prepend(group);
 }
 
@@ -177,6 +191,11 @@ function applySessionUI() {
   const adminToolbar = document.getElementById("adminToolbar");
   if (adminToolbar) {
     adminToolbar.classList.toggle("d-none", state.user.role !== "Admin");
+  }
+
+  const loadSampleBtn = document.getElementById("loadSampleBtn");
+  if (loadSampleBtn) {
+    loadSampleBtn.classList.toggle("d-none", state.user.role !== "Admin");
   }
 
   // Default VPs/Directors to Executive Summary (L1-L3); Admins & Team Members to All
@@ -295,7 +314,6 @@ function renderActiveTable() {
     visibleCount++;
     const tr = document.createElement("tr");
 
-    // Highlight summary parent rows and behind-schedule rows
     if (node.hasChildren) {
       tr.classList.add("table-active", "fw-semibold");
     } else if (node.variance !== null && node.variance < 0) {
