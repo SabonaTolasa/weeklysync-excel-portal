@@ -21,24 +21,13 @@ const INITIAL_USERS = [
   }
 ];
 
-const defaultMeetingDate = () => {
-  const d = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
-  d.setHours(10, 0, 0, 0);
-  return d.toISOString().slice(0, 16);
-};
-
 const state = {
   user: JSON.parse(localStorage.getItem("weeklysync_session") || "null"),
   usersRegistry: JSON.parse(localStorage.getItem("weeklysync_users_registry") || "null") || [...INITIAL_USERS],
   execBrief:
     localStorage.getItem("weeklysync_exec_brief") ||
     "Foundation milestones (Initiation, Training, Test Design) are 100% complete. Focus this week: accelerating Environment Preparation (15% vs 100% plan) ahead of Technical Upgrade Iteration 1.",
-  meeting: JSON.parse(localStorage.getItem("weeklysync_meeting") || "null") || {
-    title: "CBE R26 Weekly Steering & WBS Review",
-    dateTime: defaultMeetingDate(),
-    zoomUrl: "",
-    agenda: "Review weekly WBS progress, Environment Preparation status, and Iteration 1 readiness."
-  },
+  meeting: JSON.parse(localStorage.getItem("weeklysync_meeting") || "null"),
   comments: JSON.parse(localStorage.getItem("weeklysync_comments") || "[]"),
   sheets: getDefaultStarterWorkbook(),
   activeSheet: "Program Plan",
@@ -57,7 +46,7 @@ async function init() {
   evaluateApkBannerVisibility();
   upgradeAuthModalUI();
   injectHeaderRefreshButton();
-  injectAdminUserManagementButton();
+  injectAdminStructureButtons();
   injectMeetingCountdownCard();
   injectWbsFilterBar();
   injectCommentsSection();
@@ -99,7 +88,230 @@ async function init() {
   renderWorkspace();
 }
 
-/* ==================== 1. MEETING SCHEDULER, COUNTDOWN & ZOOM JOIN ==================== */
+/* ==================== 1. MANUAL EXCEL & COLUMN MANAGEMENT ==================== */
+
+function injectAdminStructureButtons() {
+  const addSheetBtn = document.getElementById("addSheetBtn");
+  const leftControls = addSheetBtn?.parentElement;
+  if (!leftControls || document.getElementById("manualExcelBtn")) return;
+
+  // 1. Create Manual Excel Sheet Button
+  const manualExcelBtn = document.createElement("button");
+  manualExcelBtn.type = "button";
+  manualExcelBtn.id = "manualExcelBtn";
+  manualExcelBtn.className = "btn btn-sm btn-outline-cbe fw-semibold";
+  manualExcelBtn.innerHTML = '<i class="bi bi-file-earmark-spreadsheet"></i> Create Manual Excel';
+  manualExcelBtn.addEventListener("click", openManualExcelBuilderModal);
+
+  // 2. Add Column Button
+  const addColBtn = document.createElement("button");
+  addColBtn.type = "button";
+  addColBtn.id = "addColumnBtn";
+  addColBtn.className = "btn btn-sm btn-outline-secondary";
+  addColBtn.innerHTML = '<i class="bi bi-layout-three-columns"></i> + Add Column';
+  addColBtn.addEventListener("click", () => {
+    const colName = prompt("Enter new column name (e.g. Owner, Remarks, Blocker):");
+    if (!colName || !colName.trim()) return;
+    const cleanCol = colName.trim();
+    const rows = state.sheets[state.activeSheet] || [];
+
+    if (rows.length === 0) {
+      state.sheets[state.activeSheet] = [{ [cleanCol]: "" }];
+    } else {
+      if (Object.prototype.hasOwnProperty.call(rows[0], cleanCol)) {
+        alert(`Column "${cleanCol}" already exists on this sheet.`);
+        return;
+      }
+      rows.forEach((r) => {
+        r[cleanCol] = "";
+      });
+    }
+    markUnsaved(true);
+    renderWorkspace();
+  });
+
+  // 3. Delete Column Button
+  const delColBtn = document.createElement("button");
+  delColBtn.type = "button";
+  delColBtn.id = "delColumnBtn";
+  delColBtn.className = "btn btn-sm btn-outline-danger";
+  delColBtn.innerHTML = '<i class="bi bi-dash-square"></i> Delete Column';
+  delColBtn.addEventListener("click", () => {
+    const rows = state.sheets[state.activeSheet] || [];
+    const cols = rows.length > 0 ? Object.keys(rows[0]) : [];
+    if (cols.length <= 1) {
+      alert("Cannot delete the last remaining column on a sheet.");
+      return;
+    }
+    const target = prompt(`Enter the exact column name to delete:\n\nAvailable columns:\n• ${cols.join("\n• ")}`);
+    if (!target || !target.trim()) return;
+    const matchedCol = cols.find((c) => c.toLowerCase() === target.trim().toLowerCase());
+    if (!matchedCol) {
+      alert(`Column "${target.trim()}" not found.`);
+      return;
+    }
+    if (!confirm(`Delete column "${matchedCol}" from "${state.activeSheet}"?`)) return;
+
+    rows.forEach((r) => {
+      delete r[matchedCol];
+    });
+    markUnsaved(true);
+    renderWorkspace();
+  });
+
+  // 4. Manage Users Button (Developer only)
+  const manageUsersBtn = document.createElement("button");
+  manageUsersBtn.type = "button";
+  manageUsersBtn.id = "manageUsersBtn";
+  manageUsersBtn.className = "btn btn-sm btn-warning fw-semibold";
+  manageUsersBtn.innerHTML = '<i class="bi bi-people-fill"></i> Manage Users';
+  manageUsersBtn.addEventListener("click", openUserManagementModal);
+
+  leftControls.appendChild(manualExcelBtn);
+  leftControls.appendChild(addColBtn);
+  leftControls.appendChild(delColBtn);
+  leftControls.appendChild(manageUsersBtn);
+}
+
+function openManualExcelBuilderModal() {
+  let modal = document.getElementById("manualExcelModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "manualExcelModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header" style="background-color: #842580; color: #ffffff;">
+            <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-plus me-2" style="color: #f2c94c;"></i>Create Manual Excel Sheet</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <form id="manualExcelForm" class="vstack gap-3">
+              <div>
+                <label class="form-label small text-muted fw-semibold">Sheet / Report Name</label>
+                <input type="text" id="manualSheetNameInput" class="form-control" placeholder="e.g. Week 48 Status or UAT Tracker" required />
+              </div>
+              <div>
+                <label class="form-label small text-muted fw-semibold">Columns (Comma-Separated)</label>
+                <input type="text" id="manualColsInput" class="form-control" value="Task Name, Duration, Start, Finish, % Compl, %Plan complete, Owner" required />
+                <div class="form-text">Include <strong>Task Name</strong>, <strong>% Compl</strong>, and <strong>%Plan complete</strong> to enable automatic WBS tree &amp; variance tracking.</div>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="replaceAllSheetsCheck" />
+                <label class="form-check-label small text-muted" for="replaceAllSheetsCheck">
+                  Start fresh workbook (replace existing tabs instead of adding a tab)
+                </label>
+              </div>
+              <button type="submit" class="btn btn-cbe-primary w-100 fw-semibold">Create Sheet &amp; Start Editing</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    document.getElementById("manualExcelForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const sheetName = document.getElementById("manualSheetNameInput").value.trim();
+      const rawCols = document.getElementById("manualColsInput").value;
+      const replaceAll = document.getElementById("replaceAllSheetsCheck").checked;
+
+      const cols = rawCols
+        .split(",")
+        .map((c) => c.trim())
+        .filter(Boolean);
+
+      if (!sheetName || cols.length === 0) return;
+
+      const starterRow = {};
+      cols.forEach((c, i) => {
+        if (i === 0) starterRow[c] = "1 Main Program / Milestone";
+        else if (/%\s*compl|%\s*plan/i.test(c)) starterRow[c] = "0%";
+        else starterRow[c] = "";
+      });
+
+      if (replaceAll) {
+        state.sheets = { [sheetName]: [starterRow] };
+      } else {
+        state.sheets[sheetName] = [starterRow];
+      }
+
+      state.activeSheet = sheetName;
+      state.collapsedNodes.clear();
+      markUnsaved(true);
+      bootstrap.Modal.getInstance(modal)?.hide();
+      renderWorkspace();
+    });
+  }
+
+  document.getElementById("manualSheetNameInput").value = "";
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+
+/* ==================== 2. HIERARCHICAL SUB-ACTIVITY INSERTION ==================== */
+
+function addSubActivityUnderNode(parentNode, allNodes) {
+  const rows = state.sheets[state.activeSheet];
+  if (!rows || rows.length === 0) return;
+
+  const parentTitle = String(parentNode.row[parentNode.taskCol] || "").trim();
+  const wbsMatch = parentTitle.match(/^(\d+(?:\.\d+)*)\b/);
+  let suggestedPrefix = "";
+
+  if (wbsMatch) {
+    const baseCode = wbsMatch[1];
+    // Find existing direct children matching baseCode.X to compute next sequence number
+    let maxChildNum = 0;
+    const childRegex = new RegExp(`^${baseCode.replace(/\./g, "\\.")}\\.(\\d+)\\b`);
+    allNodes.forEach((n) => {
+      const t = String(n.row[n.taskCol] || "").trim();
+      const m = t.match(childRegex);
+      if (m) {
+        maxChildNum = Math.max(maxChildNum, parseInt(m[1], 10));
+      }
+    });
+    suggestedPrefix = `${baseCode}.${maxChildNum + 1} `;
+  }
+
+  const subTitle = prompt(
+    `Add sub-activity under:\n"${parentTitle}"\n\nEnter sub-activity WBS & title:`,
+    `${suggestedPrefix}New Sub-Activity`
+  );
+  if (!subTitle || !subTitle.trim()) return;
+
+  const duration = prompt("Duration (e.g. 5 days) — leave blank if not needed:", "5 days") || "";
+
+  // Find insertion index right after the last descendant of parentNode
+  let insertAt = parentNode.index + 1;
+  while (insertAt < allNodes.length && allNodes[insertAt].level > parentNode.level) {
+    insertAt++;
+  }
+
+  const templateKeys = Object.keys(rows[0]);
+  const newRow = {};
+  templateKeys.forEach((k) => {
+    if (k === parentNode.taskCol) {
+      newRow[k] = wbsMatch ? subTitle.trim() : `${"  ".repeat(parentNode.level + 1)}${subTitle.trim()}`;
+    } else if (/duration/i.test(k)) {
+      newRow[k] = duration.trim();
+    } else if (/start|finish/i.test(k)) {
+      newRow[k] = parentNode.row[k] || "";
+    } else if (/%\s*compl|%\s*plan/i.test(k)) {
+      newRow[k] = "0%";
+    } else {
+      newRow[k] = "";
+    }
+  });
+
+  rows.splice(insertAt, 0, newRow);
+  state.collapsedNodes.delete(parentNode.index);
+  markUnsaved(true);
+  renderWorkspace();
+}
+
+/* ==================== 3. MEETING SCHEDULER, COUNTDOWN, ZOOM & DELETE ==================== */
 
 function injectMeetingCountdownCard() {
   const homeSec = document.getElementById("homeSection");
@@ -125,27 +337,7 @@ function injectMeetingCountdownCard() {
         </div>
 
         <div class="col-lg-4 text-lg-center">
-          <div id="meetingCountdownBoxes" class="d-inline-flex align-items-center gap-2">
-            <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
-              <div id="cdDays" class="fw-bold cbe-purple-text fs-6">00</div>
-              <div class="text-muted" style="font-size: 0.65rem;">DAYS</div>
-            </div>
-            <span class="fw-bold text-muted">:</span>
-            <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
-              <div id="cdHours" class="fw-bold cbe-purple-text fs-6">00</div>
-              <div class="text-muted" style="font-size: 0.65rem;">HRS</div>
-            </div>
-            <span class="fw-bold text-muted">:</span>
-            <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
-              <div id="cdMins" class="fw-bold cbe-purple-text fs-6">00</div>
-              <div class="text-muted" style="font-size: 0.65rem;">MIN</div>
-            </div>
-            <span class="fw-bold text-muted">:</span>
-            <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
-              <div id="cdSecs" class="fw-bold text-danger fs-6">00</div>
-              <div class="text-muted" style="font-size: 0.65rem;">SEC</div>
-            </div>
-          </div>
+          <div id="meetingCountdownBoxes" class="d-inline-flex align-items-center gap-2"></div>
         </div>
 
         <div class="col-lg-3 d-flex flex-wrap justify-content-lg-end align-items-center gap-2">
@@ -155,8 +347,11 @@ function injectMeetingCountdownCard() {
           <button id="copyZoomBtn" type="button" class="btn btn-sm btn-outline-secondary d-none" title="Copy Zoom Link">
             <i class="bi bi-clipboard"></i>
           </button>
-          <button id="scheduleMeetingBtn" type="button" class="btn btn-sm btn-outline-cbe d-none" title="Schedule or Update Zoom Meeting">
+          <button id="scheduleMeetingBtn" type="button" class="btn btn-sm btn-outline-cbe d-none" title="Schedule or Edit Zoom Meeting">
             <i class="bi bi-calendar-plus"></i> Schedule
+          </button>
+          <button id="deleteMeetingBtn" type="button" class="btn btn-sm btn-outline-danger d-none" title="Cancel / Delete Scheduled Meeting">
+            <i class="bi bi-calendar-x"></i>
           </button>
         </div>
       </div>
@@ -170,12 +365,27 @@ function injectMeetingCountdownCard() {
   }
 
   document.getElementById("scheduleMeetingBtn")?.addEventListener("click", openScheduleMeetingModal);
+  document.getElementById("deleteMeetingBtn")?.addEventListener("click", cancelScheduledMeeting);
   document.getElementById("copyZoomBtn")?.addEventListener("click", () => {
-    if (state.meeting.zoomUrl) {
+    if (state.meeting?.zoomUrl) {
       navigator.clipboard?.writeText(state.meeting.zoomUrl);
       alert("Zoom meeting link copied to clipboard.");
     }
   });
+}
+
+async function cancelScheduledMeeting() {
+  if (!state.meeting) return;
+  if (!confirm(`Cancel and delete the scheduled meeting "${state.meeting.title}"?`)) return;
+
+  state.meeting = null;
+  localStorage.removeItem("weeklysync_meeting");
+  renderMeetingCard();
+  markUnsaved(true);
+  try {
+    await syncWorkbookToJavaBackend();
+    markUnsaved(false);
+  } catch (_) {}
 }
 
 function openScheduleMeetingModal() {
@@ -196,7 +406,7 @@ function openScheduleMeetingModal() {
             <form id="meetingSetupForm" class="vstack gap-3">
               <div>
                 <label class="form-label small text-muted fw-semibold">Meeting Title</label>
-                <input type="text" id="mtgTitleInput" class="form-control" required />
+                <input type="text" id="mtgTitleInput" class="form-control" placeholder="e.g. CBE R26 Weekly Steering & WBS Review" required />
               </div>
               <div>
                 <label class="form-label small text-muted fw-semibold">Date &amp; Time (Local)</label>
@@ -210,7 +420,12 @@ function openScheduleMeetingModal() {
                 <label class="form-label small text-muted fw-semibold">Agenda / Focus Topics</label>
                 <input type="text" id="mtgAgendaInput" class="form-control" placeholder="e.g. Review WBS delays &amp; Iteration 1 readiness" />
               </div>
-              <button type="submit" class="btn btn-cbe-primary w-100 fw-semibold">Save &amp; Sync Meeting</button>
+              <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-cbe-primary flex-grow-1 fw-semibold">Save &amp; Sync Meeting</button>
+                <button type="button" id="modalDeleteMeetingBtn" class="btn btn-outline-danger fw-semibold">
+                  <i class="bi bi-trash"></i> Delete Meeting
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -235,12 +450,19 @@ function openScheduleMeetingModal() {
         markUnsaved(false);
       } catch (_) {}
     });
+
+    document.getElementById("modalDeleteMeetingBtn").addEventListener("click", async () => {
+      await cancelScheduledMeeting();
+      bootstrap.Modal.getInstance(modal)?.hide();
+    });
   }
 
-  document.getElementById("mtgTitleInput").value = state.meeting.title || "";
-  document.getElementById("mtgDateTimeInput").value = state.meeting.dateTime || defaultMeetingDate();
-  document.getElementById("mtgZoomUrlInput").value = state.meeting.zoomUrl || "";
-  document.getElementById("mtgAgendaInput").value = state.meeting.agenda || "";
+  const defaultDt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
+  document.getElementById("mtgTitleInput").value = state.meeting?.title || "CBE R26 Weekly Steering & WBS Review";
+  document.getElementById("mtgDateTimeInput").value = state.meeting?.dateTime || defaultDt;
+  document.getElementById("mtgZoomUrlInput").value = state.meeting?.zoomUrl || "";
+  document.getElementById("mtgAgendaInput").value = state.meeting?.agenda || "";
+  document.getElementById("modalDeleteMeetingBtn").classList.toggle("d-none", !state.meeting);
 
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
@@ -251,6 +473,25 @@ function renderMeetingCard() {
   const agendaEl = document.getElementById("meetingAgendaDisplay");
   const joinBtn = document.getElementById("joinZoomBtn");
   const copyBtn = document.getElementById("copyZoomBtn");
+  const delBtn = document.getElementById("deleteMeetingBtn");
+  const boxesEl = document.getElementById("meetingCountdownBoxes");
+
+  const editable = canCurrentUserEdit();
+
+  if (!state.meeting) {
+    if (titleEl) titleEl.textContent = "No Upcoming Meeting Scheduled";
+    if (dateEl) dateEl.textContent = "";
+    if (agendaEl) agendaEl.textContent = "Manager or Developer can click Schedule to set the next Zoom review.";
+    if (boxesEl) boxesEl.innerHTML = `<span class="badge text-bg-light border text-muted px-3 py-2">No Active Countdown</span>`;
+    if (joinBtn) {
+      joinBtn.href = "#";
+      joinBtn.classList.add("disabled");
+      joinBtn.innerHTML = '<i class="bi bi-camera-video"></i> No Meeting Scheduled';
+    }
+    copyBtn?.classList.add("d-none");
+    delBtn?.classList.add("d-none");
+    return;
+  }
 
   if (titleEl) titleEl.textContent = state.meeting.title || "CBE R26 Weekly Review";
   if (agendaEl) agendaEl.textContent = state.meeting.agenda || "";
@@ -258,6 +499,8 @@ function renderMeetingCard() {
     const dt = new Date(state.meeting.dateTime);
     dateEl.textContent = isNaN(dt) ? "" : dt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   }
+
+  delBtn?.classList.toggle("d-none", !editable);
 
   if (joinBtn) {
     if (state.meeting.zoomUrl) {
@@ -281,7 +524,6 @@ function updateCountdownTick() {
 
   const targetMs = new Date(state.meeting.dateTime).getTime();
   const diff = targetMs - Date.now();
-
   if (isNaN(targetMs)) return;
 
   if (diff <= 0 && diff > -2 * 60 * 60 * 1000) {
@@ -294,7 +536,6 @@ function updateCountdownTick() {
     return;
   }
 
-  // Ensure standard 4-box structure is present if it previously switched to Live badge
   if (!document.getElementById("cdDays")) {
     boxesEl.innerHTML = `
       <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
@@ -335,7 +576,7 @@ function startMeetingCountdownLoop() {
   countdownTimer = setInterval(updateCountdownTick, 1000);
 }
 
-/* ==================== 2. VP / DIRECTOR / TEAM COMMENTS BOARD ==================== */
+/* ==================== 4. VP / DIRECTOR / TEAM COMMENTS BOARD ==================== */
 
 function injectCommentsSection() {
   const homeSec = document.getElementById("homeSection");
@@ -488,7 +729,7 @@ function renderCommentsList() {
   });
 }
 
-/* ==================== 3. CORE PORTAL, AUTH, WBS GRID & SYNC ==================== */
+/* ==================== 5. AUTH, USER REGISTRY, WBS GRID & SYNC ==================== */
 
 function renderExecBrief() {
   const briefEl = document.getElementById("execBriefText");
@@ -553,21 +794,6 @@ function injectHeaderRefreshButton() {
   });
 
   container.insertBefore(refreshBtn, switchBtn);
-}
-
-function injectAdminUserManagementButton() {
-  const addSheetBtn = document.getElementById("addSheetBtn");
-  const leftControls = addSheetBtn?.parentElement;
-  if (!leftControls || document.getElementById("manageUsersBtn")) return;
-
-  const manageUsersBtn = document.createElement("button");
-  manageUsersBtn.type = "button";
-  manageUsersBtn.id = "manageUsersBtn";
-  manageUsersBtn.className = "btn btn-sm btn-warning fw-semibold";
-  manageUsersBtn.innerHTML = '<i class="bi bi-people-fill"></i> Manage Users';
-  manageUsersBtn.addEventListener("click", openUserManagementModal);
-
-  leftControls.appendChild(manageUsersBtn);
 }
 
 function openUserManagementModal() {
@@ -820,15 +1046,21 @@ function normalizeSheetsMap(rawSheets) {
       continue;
     }
     if (sheetName === META_SHEET_KEY) {
-      if (rows[0]?.execBrief) {
-        state.execBrief = rows[0].execBrief;
-        localStorage.setItem("weeklysync_exec_brief", state.execBrief);
-        renderExecBrief();
-      }
-      if (rows[0]?.meeting) {
-        state.meeting = rows[0].meeting;
-        localStorage.setItem("weeklysync_meeting", JSON.stringify(state.meeting));
-        renderMeetingCard();
+      if (rows[0]) {
+        if (rows[0].execBrief) {
+          state.execBrief = rows[0].execBrief;
+          localStorage.setItem("weeklysync_exec_brief", state.execBrief);
+          renderExecBrief();
+        }
+        if ("meeting" in rows[0]) {
+          state.meeting = rows[0].meeting;
+          if (state.meeting) {
+            localStorage.setItem("weeklysync_meeting", JSON.stringify(state.meeting));
+          } else {
+            localStorage.removeItem("weeklysync_meeting");
+          }
+          renderMeetingCard();
+        }
       }
       continue;
     }
@@ -946,6 +1178,7 @@ function applySessionUI() {
   document.getElementById("adminToolbar")?.classList.toggle("d-none", !editable);
   document.getElementById("editBriefBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("scheduleMeetingBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("deleteMeetingBtn")?.classList.toggle("d-none", !editable || !state.meeting);
   document.getElementById("manageUsersBtn")?.classList.toggle("d-none", !isDeveloperAdmin());
   document.getElementById("loadSampleBtn")?.classList.toggle("d-none", !editable);
 
@@ -961,7 +1194,7 @@ function applySessionUI() {
   const roleHint = document.getElementById("roleHintText");
   if (roleHint) {
     roleHint.textContent = editable
-      ? `${state.user.role} mode — edit cells or upload weekly .xlsx, then click Publish to Cloud.`
+      ? `${state.user.role} mode — click "+ Sub" on any milestone to nest sub-activities, or edit cells and Publish to Cloud.`
       : `${state.user.role} read-only view — click "Click to See Details" on any summary row to inspect milestones and activities.`;
   }
 
@@ -1047,8 +1280,8 @@ function renderActiveTable() {
   }
   if (editable) {
     const actionTh = document.createElement("th");
-    actionTh.textContent = "Action";
-    actionTh.style.width = "70px";
+    actionTh.textContent = "Actions";
+    actionTh.style.width = "115px";
     headRow.appendChild(actionTh);
   }
   gridHead.appendChild(headRow);
@@ -1207,18 +1440,31 @@ function renderActiveTable() {
     }
 
     if (editable) {
-      const delTd = document.createElement("td");
+      const actionTd = document.createElement("td");
+      actionTd.className = "text-nowrap";
+
+      const subBtn = document.createElement("button");
+      subBtn.type = "button";
+      subBtn.className = "btn btn-sm btn-outline-cbe py-0 px-1 me-1";
+      subBtn.style.fontSize = "0.72rem";
+      subBtn.title = "Add child sub-activity directly underneath this milestone";
+      subBtn.innerHTML = '<i class="bi bi-node-plus"></i> Sub';
+      subBtn.onclick = () => addSubActivityUnderNode(node, wbsNodes);
+
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.className = "btn btn-sm btn-outline-danger py-0 px-2";
+      delBtn.className = "btn btn-sm btn-outline-danger py-0 px-1";
+      delBtn.title = "Delete row";
       delBtn.innerHTML = '<i class="bi bi-trash"></i>';
       delBtn.onclick = () => {
         state.sheets[state.activeSheet].splice(node.index, 1);
         markUnsaved(true);
         renderWorkspace();
       };
-      delTd.appendChild(delBtn);
-      tr.appendChild(delTd);
+
+      actionTd.appendChild(subBtn);
+      actionTd.appendChild(delBtn);
+      tr.appendChild(actionTd);
     }
 
     gridBody.appendChild(tr);
@@ -1246,8 +1492,15 @@ function updateKpiCards() {
   const rootNode = wbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum));
   if (rootNode && kpiNumericSum) {
     const delayedCount = wbsNodes.filter((n) => !n.hasChildren && n.variance !== null && n.variance < 0).length;
-    if (kpiLabel) kpiLabel.textContent = "Program Progress (Actual / Plan)";
-    kpiNumericSum.innerHTML = `${rootNode.actualNum}% <span class="fs-6 text-muted">/ ${rootNode.planNum}%</span> <span class="badge text-bg-danger fs-6 ms-1">${delayedCount} Behind</span>`;
+    if (kpiLabel) {
+      kpiLabel.textContent = !isNaN(rootNode.planNum)
+        ? "Program Progress (Actual / Plan)"
+        : "Program Progress (Actual)";
+    }
+    const planPart = !isNaN(rootNode.planNum) ? `<span class="fs-6 text-muted">/ ${rootNode.planNum}%</span>` : "";
+    const behindBadge =
+      delayedCount > 0 ? `<span class="badge text-bg-danger fs-6 ms-1">${delayedCount} Behind</span>` : "";
+    kpiNumericSum.innerHTML = `${rootNode.actualNum}% ${planPart} ${behindBadge}`;
     return;
   }
 
