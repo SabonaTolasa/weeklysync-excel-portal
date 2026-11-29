@@ -392,51 +392,7 @@ function forceUnblockPageOverlay() {
 }
 
 function injectAlwaysClickableMobileBar() {
-  if (document.getElementById("alwaysClickableMobileBar")) return;
-  const bar = document.createElement("div");
-  bar.id = "alwaysClickableMobileBar";
-  bar.style.cssText =
-    "position: fixed; top: 8px; right: 8px; z-index: 2000; display: flex; gap: 6px; pointer-events: auto;";
-  bar.innerHTML = `
-    <button type="button" id="topUnblockRefreshBtn" class="btn btn-sm btn-warning fw-semibold shadow-sm" style="pointer-events: auto;">
-      <i class="bi bi-arrow-clockwise"></i> Refresh
-    </button>
-    <button type="button" id="topUnblockSwitchBtn" class="btn btn-sm btn-light border fw-semibold shadow-sm" style="pointer-events: auto;">
-      <i class="bi bi-box-arrow-right"></i> Switch User
-    </button>
-  `;
-  document.body.appendChild(bar);
-
-  document.getElementById("topUnblockRefreshBtn")?.addEventListener("click", async (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    forceUnblockPageOverlay();
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    const orig = btn.innerHTML;
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
-    try {
-      const fbState = await fetchPortalStateFromFirestore();
-      if (fbState) applyRemoteWorkbook(fbState);
-      await fetchLatestFromJavaBackend(true, 1);
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = orig;
-    }
-  });
-
-  document.getElementById("topUnblockSwitchBtn")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    forceUnblockPageOverlay();
-    state.user = null;
-    localStorage.removeItem("weeklysync_session");
-    const modalEl = document.getElementById("authModal");
-    if (modalEl && window.bootstrap) {
-      authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
-      authModalInstance.show();
-    }
-  });
+  document.getElementById("alwaysClickableMobileBar")?.remove();
 }
 
 let autoRefreshTimer = null;
@@ -2778,6 +2734,7 @@ function injectHeaderRefreshButton() {
       refBtn.title = "Refresh latest data from cloud";
       refBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Refresh';
       refBtn.addEventListener("click", async () => {
+        forceUnblockPageOverlay();
         refBtn.disabled = true;
         refBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
         try {
@@ -3957,6 +3914,7 @@ function bindEvents() {
   });
 
   document.getElementById("switchUserBtn")?.addEventListener("click", () => {
+    forceUnblockPageOverlay();
     state.user = null;
     localStorage.removeItem("weeklysync_session");
     document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
