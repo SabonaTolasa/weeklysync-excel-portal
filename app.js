@@ -2703,6 +2703,27 @@ function injectHeaderRefreshButton() {
   const switchBtn = document.getElementById("switchUserBtn");
   if (switchBtn) {
     switchBtn.innerHTML = '<i class="bi bi-box-arrow-right"></i> Switch User';
+    if (!document.getElementById("mobileQuickRefreshBtn")) {
+      const refBtn = document.createElement("button");
+      refBtn.type = "button";
+      refBtn.id = "mobileQuickRefreshBtn";
+      refBtn.className = "btn btn-sm btn-outline-cbe ms-1";
+      refBtn.title = "Refresh latest data from cloud";
+      refBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Refresh';
+      refBtn.addEventListener("click", async () => {
+        refBtn.disabled = true;
+        refBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+        try {
+          const fbState = await fetchPortalStateFromFirestore();
+          if (fbState) applyRemoteWorkbook(fbState);
+          await fetchLatestFromJavaBackend(true, 1);
+        } finally {
+          refBtn.disabled = false;
+          refBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Refresh';
+        }
+      });
+      switchBtn.insertAdjacentElement("afterend", refBtn);
+    }
   }
 }
 
@@ -3872,9 +3893,24 @@ function bindEvents() {
     exportWorkbookToXlsx(state.sheets, `CBE_CBS_Report_${new Date().toISOString().slice(0, 10)}.xlsx`);
   });
 
+  document.getElementById("switchUserBtn")?.addEventListener("click", () => {
+    state.user = null;
+    localStorage.removeItem("weeklysync_session");
+    document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
+    document.body.classList.remove("modal-open");
+    document.body.style.removeProperty("overflow");
+    document.body.style.removeProperty("padding-right");
+    const modalEl = document.getElementById("authModal");
+    if (modalEl && window.bootstrap) {
+      authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
+      authModalInstance.show();
+    }
+  });
+
   document.getElementById("dismissApkBannerBtn")?.addEventListener("click", () => {
     sessionStorage.setItem("weeklysync_apk_dismissed", "1");
     document.getElementById("apkBanner")?.classList.add("d-none");
+    document.getElementById("footerApkDownloadBox")?.classList.add("d-none");
   });
 }
 
@@ -3883,8 +3919,29 @@ function evaluateApkBannerVisibility() {
     window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
   const isDismissed = sessionStorage.getItem("weeklysync_apk_dismissed") === "1";
 
-  if (!isStandalone && !isDismissed) {
-    document.getElementById("apkBanner")?.classList.remove("d-none");
+  // Hide any floating popup banner so the screen stays clean and buttons are never covered
+  document.getElementById("apkBanner")?.classList.add("d-none");
+
+  const mainEl = document.querySelector("main");
+  if (mainEl && !isStandalone && !isDismissed && !document.getElementById("footerApkDownloadBox")) {
+    const box = document.createElement("div");
+    box.id = "footerApkDownloadBox";
+    box.className = "card mt-4 mb-2 border-0 shadow-sm";
+    box.style.backgroundColor = "#f6eef6";
+    box.innerHTML = `
+      <div class="card-body py-3 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+          <div class="fw-bold cbe-purple-text small">
+            <i class="bi bi-android2 me-1"></i> WeeklySync Android App
+          </div>
+          <div class="small text-muted">Install the Android app for quick mobile access to WBS updates and slides.</div>
+        </div>
+        <a id="footerDownloadApkLink" href="./weeklysync.apk" download class="btn btn-sm btn-cbe-primary fw-semibold">
+          <i class="bi bi-download me-1"></i> Download Android App
+        </a>
+      </div>
+    `;
+    mainEl.appendChild(box);
   }
 }
 
