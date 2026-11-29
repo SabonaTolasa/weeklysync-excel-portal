@@ -154,12 +154,17 @@ function getDefaultProjectSlides() {
       reasonForDeviation: ["Vendor unresponsive and limited engagement following project kick-off"],
       escalations: ["CBE-Next Integration alignment with DF team"],
       keyBlockers: ["Delays in GPU infrastructure readiness"],
+      kpiRows: [
+        { planLabel: "CUMULATIVE PLAN", planVal: "100 %", actualLabel: "CUMULATIVE ACTUAL", actualVal: "75 %", devLabel: "DEVIATION", devVal: "25 %" },
+        { planLabel: "YTD PLAN", planVal: "53.89%", actualLabel: "YTD ACTUAL", actualVal: "28.89%", devLabel: "DEVIATION", devVal: "25 %" },
+        { planLabel: "WEEKLY PLAN", planVal: "1%", actualLabel: "WEEKLY ACTUAL", actualVal: "1%", devLabel: "DEVIATION", devVal: "0 %" }
+      ],
       kpis: {
         cumPlan: "100 %",
         cumActual: "75 %",
-        cumDeviation: "-25 %",
-        weeklyPlan: "1 %",
-        weeklyActual: "1 %",
+        cumDeviation: "25 %",
+        weeklyPlan: "1%",
+        weeklyActual: "1%",
         weeklyDeviation: "0 %"
       }
     },
@@ -310,6 +315,32 @@ function getDefaultProjectSlides() {
       }
     }
   ];
+}
+
+function normalizeProjectSlide(p) {
+  if (!p) return p;
+  if (!Array.isArray(p.kpiRows) || p.kpiRows.length === 0) {
+    const k = p.kpis || {};
+    p.kpiRows = [
+      {
+        planLabel: "CUMULATIVE PLAN",
+        planVal: k.cumPlan || "0%",
+        actualLabel: "CUMULATIVE ACTUAL",
+        actualVal: k.cumActual || "0%",
+        devLabel: "DEVIATION",
+        devVal: k.cumDeviation || "0%"
+      },
+      {
+        planLabel: "WEEKLY PLAN",
+        planVal: k.weeklyPlan || "0%",
+        actualLabel: "WEEKLY ACTUAL",
+        actualVal: k.weeklyActual || "0%",
+        devLabel: "DEVIATION",
+        devVal: k.weeklyDeviation || "0%"
+      }
+    ];
+  }
+  return p;
 }
 
 const cloneData = (obj) => JSON.parse(JSON.stringify(obj));
@@ -799,24 +830,51 @@ async function parseUploadedPptxSlides(file) {
     const escalations = extractSectionBullets(/escalations/i, ["None"]);
     const keyBlockers = extractSectionBullets(/key blockers|challenges/i, ["None"]);
 
-    const extractValueByLabel = (labelRegex, fallback = "0%") => {
-      for (const paras of shapeTexts) {
-        for (let idx = 0; idx < paras.length; idx++) {
-          if (labelRegex.test(paras[idx])) {
-            const inlineVal = paras[idx].replace(labelRegex, "").trim();
-            if (inlineVal) return inlineVal;
-            if (paras[idx + 1] && !/^(cumulative|weekly|ytd|deviation)/i.test(paras[idx + 1])) {
-              return paras[idx + 1];
-            }
+    const extractMetricPairsFromShape = (shapeFilterRegex) => {
+      const targetShape = shapeTexts.find((paras) => shapeFilterRegex.test(paras[0] || ""));
+      if (!targetShape) return [];
+      const pairs = [];
+      for (let idx = 0; idx < targetShape.length; idx++) {
+        const line = targetShape[idx];
+        const mInline = line.match(/^([A-Z\s/-]+?)\s+([+-]?\d+(?:\.\d+)?\s*%.*)$/i);
+        if (mInline && /(plan|actual|deviation|ytd|cumulative|weekly)/i.test(mInline[1])) {
+          pairs.push({ label: mInline[1].trim(), val: mInline[2].trim() });
+        } else if (/(cumulative|ytd|weekly|plan|actual|deviation)/i.test(line)) {
+          const nextLine = targetShape[idx + 1];
+          if (nextLine && !/^(cumulative|ytd|weekly|plan|actual|deviation)/i.test(nextLine)) {
+            pairs.push({ label: line.trim(), val: nextLine.trim() });
+            idx++;
+          } else {
+            pairs.push({ label: line.trim(), val: "" });
           }
         }
       }
-      return fallback;
+      return pairs;
     };
 
+    const planPairs = extractMetricPairsFromShape(/cumulative plan|ytd plan|weekly plan/i);
+    const actualPairs = extractMetricPairsFromShape(/cumulative actual|ytd actual|weekly actual/i);
     const devShape = shapeTexts.find((paras) => /^deviation/i.test(paras[0] || ""));
-    const deviationDetail =
-      devShape && devShape.length > 1 ? devShape.slice(1).join(" ") : extractValueByLabel(/^deviation/i, "0%");
+    let devPairs = extractMetricPairsFromShape(/^deviation/i);
+
+    // If Deviation box is a single descriptive callout (e.g. "Main bank Environment preparation 1% (Schedule variance...)"), keep it in row 0
+    if (devShape && devPairs.length <= 1 && devShape.length > 1) {
+      const fullCallout = devShape.slice(1).join(" ").trim();
+      devPairs = [{ label: "DEVIATION", val: fullCallout }];
+    }
+
+    const rowCount = Math.max(2, planPairs.length, actualPairs.length, devPairs.length);
+    const kpiRows = [];
+    for (let r = 0; r < rowCount; r++) {
+      kpiRows.push({
+        planLabel: planPairs[r]?.label || (r === 0 ? "CUMULATIVE PLAN" : r === rowCount - 1 ? "WEEKLY PLAN" : "YTD PLAN"),
+        planVal: planPairs[r]?.val || "",
+        actualLabel: actualPairs[r]?.label || (r === 0 ? "CUMULATIVE ACTUAL" : r === rowCount - 1 ? "WEEKLY ACTUAL" : "YTD ACTUAL"),
+        actualVal: actualPairs[r]?.val || "",
+        devLabel: devPairs[r]?.label || (r === 0 || devPairs.length > 1 ? "DEVIATION" : ""),
+        devVal: devPairs[r]?.val || ""
+      });
+    }
 
     parsedSlides.push({
       id: `imported-${Date.now()}-${i}`,
@@ -835,18 +893,30 @@ async function parseUploadedPptxSlides(file) {
       reasonForDeviation,
       escalations,
       keyBlockers,
+      kpiRows,
       kpis: {
-        cumPlan: extractValueByLabel(/cumulative plan/i, "0%"),
-        cumActual: extractValueByLabel(/cumulative actual/i, "0%"),
-        cumDeviation: deviationDetail,
-        weeklyPlan: extractValueByLabel(/weekly plan/i, "0%"),
-        weeklyActual: extractValueByLabel(/weekly actual/i, "0%"),
-        weeklyDeviation: extractValueByLabel(/weekly deviation/i, "0%")
+        cumPlan: kpiRows[0]?.planVal || "0%",
+        cumActual: kpiRows[0]?.actualVal || "0%",
+        cumDeviation: kpiRows[0]?.devVal || "0%",
+        weeklyPlan: kpiRows[kpiRows.length - 1]?.planVal || "0%",
+        weeklyActual: kpiRows[kpiRows.length - 1]?.actualVal || "0%",
+        weeklyDeviation: kpiRows[kpiRows.length - 1]?.devVal || "0%"
       }
     });
   }
 
   return parsedSlides;
+}
+
+function getStatusBadgeStyle(statusText) {
+  const s = String(statusText || "").trim();
+  if (/delayed|overdue|blocked|critical|behind/i.test(s)) {
+    return { bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" };
+  }
+  if (/risk|warning|amber|pending|progress/i.test(s) && !/green|on track|held|completed/i.test(s)) {
+    return { bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" };
+  }
+  return { bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" };
 }
 
 function renderProjectSlideDeck() {
@@ -901,17 +971,14 @@ function renderProjectSlideDeck() {
     tabsEl.appendChild(btn);
   });
 
-  const p = slidesList[state.activeProjectIndex] || slidesList[0];
+  const p = normalizeProjectSlide(slidesList[state.activeProjectIndex] || slidesList[0]);
   if (!p) return;
 
-  const isDelayed = /delayed|overdue|blocked|risk/i.test(p.statusBanner);
-  const statusBg = isDelayed ? "#dc3545" : "#9fd674";
-  const statusFg = isDelayed ? "#ffffff" : "#162908";
+  const badgeColors = getStatusBadgeStyle(p.statusBanner);
   const approvedStamp = state.slidesApprovalMeta?.approvedAt
     ? `Approved by ${state.slidesApprovalMeta.approvedBy} • ${new Date(state.slidesApprovalMeta.approvedAt).toLocaleDateString()}`
     : "Approved Executive Report";
 
-  // Pad planned/issue rows to at least 4 rows so the table frame matches the reference slide cleanly
   const paddedPlanned = [...p.plannedActivities];
   while (paddedPlanned.length < 4) {
     paddedPlanned.push({ activity: "", weight: "", actual: "", remark: "", _empty: true });
@@ -920,6 +987,9 @@ function renderProjectSlideDeck() {
   while (paddedIssues.length < 4) {
     paddedIssues.push({ issue: "", date: "", owner: "", status: "", _empty: true });
   }
+
+  // Check if Deviation box has multi-row numbers (like 25% / 25% / 0%) vs single descriptive callout
+  const hasMultiRowDev = p.kpiRows.filter((r) => r.devVal).length > 1;
 
   canvasEl.innerHTML = `
     <div class="card shadow border-0 overflow-hidden bg-white">
@@ -940,63 +1010,115 @@ function renderProjectSlideDeck() {
         </div>
 
         <div class="d-flex flex-column align-items-end gap-1">
-          <div class="px-4 py-2 fw-bold text-center"
-               style="background-color: ${statusBg}; color: ${statusFg}; min-width: 170px; border-radius: 2px;"
-               data-slide-field="statusBanner">${p.statusBanner}</div>
+          <div class="d-flex align-items-center gap-1">
+            <div class="px-4 py-2 fw-bold text-center"
+                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 170px; border-radius: 2px;"
+                 data-slide-field="statusBanner">${p.statusBanner}</div>
+            ${
+              editable
+                ? `<select id="quickStatusColorSelect" class="form-select form-select-sm bg-white text-dark" style="width: auto; font-size: 0.75rem;" title="Quick-switch status color">
+                    <option value="">Status Color...</option>
+                    <option value="On track">Green (On track)</option>
+                    <option value="OVERALL: Green">Green (OVERALL: Green)</option>
+                    <option value="DELAYED">Red (DELAYED)</option>
+                    <option value="IN PROGRESS">Amber (IN PROGRESS)</option>
+                  </select>`
+                : ""
+            }
+          </div>
           <span class="small opacity-75">
             ${editable ? '<i class="bi bi-pencil-square"></i> Click any field to edit draft' : `<i class="bi bi-patch-check-fill"></i> ${approvedStamp}`}
           </span>
         </div>
       </div>
 
-      <!-- 5 Lavender & Gold Top Metric Cards -->
+      <!-- 5 Lavender & Gold Top Metric Cards (Supports 2, 3, or 4 aligned rows) -->
       <div class="p-3 bg-white">
-        <div class="row g-2 mb-3">
+        ${
+          editable
+            ? `<div class="d-flex justify-content-end align-items-center gap-2 mb-2">
+                <span class="small text-muted">Metric Rows (${p.kpiRows.length}):</span>
+                <button type="button" id="addKpiMetricRowBtn" class="btn btn-sm btn-outline-cbe py-0 px-2" style="font-size: 0.75rem;">
+                  <i class="bi bi-plus-lg"></i> Add Metric Row (e.g. YTD)
+                </button>
+                ${
+                  p.kpiRows.length > 2
+                    ? `<button type="button" id="removeKpiMetricRowBtn" class="btn btn-sm btn-outline-danger py-0 px-2" style="font-size: 0.75rem;">
+                        <i class="bi bi-dash-lg"></i> Remove Last Row
+                      </button>`
+                    : ""
+                }
+              </div>`
+            : ""
+        }
+
+        <div class="row g-2 mb-3 align-items-stretch">
+          <!-- Card 1: CONTRACT SIGNED -->
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
               <div class="small text-secondary fw-semibold mb-2">CONTRACT SIGNED</div>
               <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="contractSigned">${p.contractSigned}</div>
             </div>
           </div>
 
+          <!-- Card 2: KICK-OFF -->
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
               <div class="small text-secondary fw-semibold mb-1">KICK-OFF</div>
               <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="kickOff">${p.kickOff}</div>
               <div class="fw-bold text-secondary mt-1" style="font-size: 0.72rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
             </div>
           </div>
 
+          <!-- Card 3: PLAN METRICS (2, 3, or 4 aligned rows) -->
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 vstack justify-content-between" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
-              <div class="d-flex justify-content-between align-items-center">
-                <span class="small text-secondary fw-semibold">CUMULATIVE PLAN</span>
-                <span class="fs-5 fw-bold" style="color: #6f1d6c;" data-kpi-key="cumPlan">${p.kpis.cumPlan}</span>
-              </div>
-              <div class="d-flex justify-content-between align-items-center mt-1">
-                <span class="small text-secondary fw-semibold">WEEKLY PLAN</span>
-                <span class="fs-5 fw-bold" style="color: #6f1d6c;" data-kpi-key="weeklyPlan">${p.kpis.weeklyPlan}</span>
-              </div>
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+              ${p.kpiRows
+                .map(
+                  (r, idx) => `
+                <div class="d-flex justify-content-between align-items-center">
+                  <span class="small text-secondary fw-semibold" data-krow-idx="${idx}" data-krow-key="planLabel">${r.planLabel}</span>
+                  <span class="fs-6 fw-bold" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="planVal">${r.planVal}</span>
+                </div>`
+                )
+                .join("")}
             </div>
           </div>
 
+          <!-- Card 4: ACTUAL METRICS (2, 3, or 4 aligned rows) -->
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 vstack justify-content-between" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
-              <div class="d-flex justify-content-between align-items-center">
-                <span class="small text-secondary fw-semibold">CUMULATIVE ACTUAL</span>
-                <span class="fs-5 fw-bold" style="color: #6f1d6c;" data-kpi-key="cumActual">${p.kpis.cumActual}</span>
-              </div>
-              <div class="d-flex justify-content-between align-items-center mt-1">
-                <span class="small text-secondary fw-semibold">WEEKLY ACTUAL</span>
-                <span class="fs-5 fw-bold" style="color: #6f1d6c;" data-kpi-key="weeklyActual">${p.kpis.weeklyActual}</span>
-              </div>
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+              ${p.kpiRows
+                .map(
+                  (r, idx) => `
+                <div class="d-flex justify-content-between align-items-center">
+                  <span class="small text-secondary fw-semibold" data-krow-idx="${idx}" data-krow-key="actualLabel">${r.actualLabel}</span>
+                  <span class="fs-6 fw-bold" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="actualVal">${r.actualVal}</span>
+                </div>`
+                )
+                .join("")}
             </div>
           </div>
 
+          <!-- Card 5: DEVIATION METRICS (Aligned multi-row numbers OR descriptive callout) -->
           <div class="col-12 col-lg">
-            <div class="h-100 p-2 px-3" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
-              <div class="small text-secondary fw-semibold mb-1">DEVIATION</div>
-              <div class="small fw-bold text-danger" data-kpi-key="cumDeviation">${p.kpis.cumDeviation}</div>
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+              ${
+                hasMultiRowDev
+                  ? p.kpiRows
+                      .map(
+                        (r, idx) => `
+                      <div class="d-flex justify-content-between align-items-center">
+                        <span class="small text-secondary fw-semibold" data-krow-idx="${idx}" data-krow-key="devLabel">${r.devLabel || "DEVIATION"}</span>
+                        <span class="fs-6 fw-bold" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
+                      </div>`
+                      )
+                      .join("")
+                  : `
+                    <div class="small text-secondary fw-semibold mb-1" data-krow-idx="0" data-krow-key="devLabel">${p.kpiRows[0]?.devLabel || "DEVIATION"}</div>
+                    <div class="small fw-bold text-danger" data-krow-idx="0" data-krow-key="devVal">${p.kpiRows[0]?.devVal || ""}</div>
+                  `
+              }
             </div>
           </div>
         </div>
@@ -1190,12 +1312,47 @@ function renderProjectSlideDeck() {
       }
     };
 
+    document.getElementById("quickStatusColorSelect")?.addEventListener("change", (e) => {
+      if (!e.target.value) return;
+      p.statusBanner = e.target.value;
+      saveSlideDraftLocally(true);
+      renderProjectSlideDeck();
+    });
+
+    document.getElementById("addKpiMetricRowBtn")?.addEventListener("click", () => {
+      const labelSuffix = prompt("Metric row label (e.g. YTD or Q4):", "YTD");
+      if (!labelSuffix || !labelSuffix.trim()) return;
+      const clean = labelSuffix.trim().toUpperCase();
+      p.kpiRows.splice(Math.max(1, p.kpiRows.length - 1), 0, {
+        planLabel: `${clean} PLAN`,
+        planVal: "0%",
+        actualLabel: `${clean} ACTUAL`,
+        actualVal: "0%",
+        devLabel: "DEVIATION",
+        devVal: "0%"
+      });
+      saveSlideDraftLocally(true);
+      renderProjectSlideDeck();
+    });
+
+    document.getElementById("removeKpiMetricRowBtn")?.addEventListener("click", () => {
+      if (p.kpiRows.length <= 2) return;
+      p.kpiRows.splice(p.kpiRows.length - 2, 1);
+      saveSlideDraftLocally(true);
+      renderProjectSlideDeck();
+    });
+
     canvasEl.querySelectorAll("[data-slide-field]").forEach((el) => {
       el.contentEditable = "true";
       el.addEventListener("blur", () => {
         if (p[el.dataset.slideField] !== el.textContent.trim()) {
           p[el.dataset.slideField] = el.textContent.trim();
-          markDraftModified();
+          if (el.dataset.slideField === "statusBanner") {
+            saveSlideDraftLocally(true);
+            renderProjectSlideDeck();
+          } else {
+            markDraftModified();
+          }
         }
       });
     });
@@ -1239,11 +1396,22 @@ function renderProjectSlideDeck() {
       });
     });
 
-    canvasEl.querySelectorAll("[data-kpi-key]").forEach((el) => {
+    canvasEl.querySelectorAll("[data-krow-idx]").forEach((el) => {
       el.contentEditable = "true";
       el.addEventListener("blur", () => {
-        if (p.kpis[el.dataset.kpiKey] !== el.textContent.trim()) {
-          p.kpis[el.dataset.kpiKey] = el.textContent.trim();
+        const idx = Number(el.dataset.krowIdx);
+        const key = el.dataset.krowKey;
+        if (p.kpiRows[idx] && p.kpiRows[idx][key] !== el.textContent.trim()) {
+          p.kpiRows[idx][key] = el.textContent.trim();
+          // Keep legacy p.kpis synced as well
+          p.kpis = {
+            cumPlan: p.kpiRows[0]?.planVal || "0%",
+            cumActual: p.kpiRows[0]?.actualVal || "0%",
+            cumDeviation: p.kpiRows[0]?.devVal || "0%",
+            weeklyPlan: p.kpiRows[p.kpiRows.length - 1]?.planVal || "0%",
+            weeklyActual: p.kpiRows[p.kpiRows.length - 1]?.actualVal || "0%",
+            weeklyDeviation: p.kpiRows[p.kpiRows.length - 1]?.devVal || "0%"
+          };
           markDraftModified();
         }
       });
@@ -1335,96 +1503,286 @@ async function exportOfficialCbeSlidesPptx() {
   const slidesToExport = getVisibleSlidesForCurrentUser();
   const logoData = await getLogoDataUrlForPptx();
   const pptx = new window.PptxGenJS();
-  pptx.layout = "LAYOUT_WIDE";
-  const CBE_PURPLE = "842580";
-  const CBE_GOLD = "C99A1E";
-  const CBE_LIGHT = "F6EEF6";
+  pptx.layout = "LAYOUT_WIDE"; // 13.333 in x 7.5 in
 
-  slidesToExport.forEach((p) => {
+  const CBE_PURPLE = "6F1D6C";
+  const CBE_GOLD = "A88938";
+  const CBE_LAVENDER = "EFE4F2";
+  const CBE_ORANGE = "D96B00";
+  const ROSE_BG = "FDF3F2";
+  const ROSE_BORDER = "E5B8B5";
+  const MINT_BG = "F2F8F1";
+  const MINT_BORDER = "B7D7B4";
+
+  slidesToExport.forEach((rawSlide) => {
+    const p = normalizeProjectSlide(rawSlide);
     const slide = pptx.addSlide();
     slide.background = { color: "FFFFFF" };
 
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.85, fill: { color: CBE_PURPLE }, line: { color: CBE_GOLD, width: 1.5 } });
+    const badgeColors = getStatusBadgeStyle(p.statusBanner);
+
+    // 1. TOP PURPLE HEADER BANNER + GOLD ACCENT RULE
+    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.92, fill: { color: CBE_PURPLE } });
+    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0.92, w: 13.333, h: 0.06, fill: { color: CBE_GOLD } });
+
     if (logoData) {
-      slide.addImage({ data: logoData, x: 0.25, y: 0.1, w: 0.65, h: 0.65 });
+      slide.addImage({ data: logoData, x: 0.28, y: 0.1, w: 0.72, h: 0.72 });
     }
-    slide.addText(p.projectName, { x: 1.05, y: 0.08, w: 8.0, h: 0.4, fontSize: 18, bold: true, color: "FFFFFF" });
-    slide.addText(p.vendorLine, { x: 1.05, y: 0.46, w: 8.0, h: 0.3, fontSize: 10, color: "F3E5F5" });
-    slide.addShape(pptx.ShapeType.rect, { x: 9.2, y: 0.15, w: 3.8, h: 0.52, fill: { color: CBE_PURPLE } });
-    slide.addText(p.weekPeriod, { x: 9.25, y: 0.2, w: 3.7, h: 0.4, fontSize: 11, bold: true, color: "F2C94C", align: "center" });
-
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0.85, w: 13.33, h: 0.42, fill: { color: CBE_PURPLE } });
-    slide.addText(p.contractDetails, { x: 0.4, y: 0.9, w: 7.2, h: 0.32, fontSize: 9.5, bold: true, color: "FFFFFF" });
-    slide.addText(
-      `CONTRACT SIGNED: ${p.contractSigned}  |  KICK-OFF: ${p.kickOff}  |  ${p.statusBanner}`,
-      { x: 7.5, y: 0.9, w: 5.5, h: 0.32, fontSize: 9.5, bold: true, color: "F2C94C", align: "right" }
-    );
-
-    slide.addShape(pptx.ShapeType.rect, { x: 0.35, y: 1.4, w: 6.1, h: 1.65, fill: { color: CBE_LIGHT }, line: { color: CBE_PURPLE, width: 0.75 } });
-    slide.addText("WEEKLY ACTIVITIES", { x: 0.48, y: 1.46, w: 5.8, h: 0.3, fontSize: 11, bold: true, color: CBE_PURPLE });
-    slide.addText(p.weeklyActivities.map((a) => `• ${a}`).join("\n"), { x: 0.48, y: 1.78, w: 5.8, h: 1.2, fontSize: 9.5, color: "222222" });
-
-    const planRows = [
-      [
-        { text: "PLANNED ACTIVITIES", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } },
-        { text: "WEIGHT", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } },
-        { text: "ACTUAL", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } },
-        { text: "REMARK", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE } }
-      ],
-      ...p.plannedActivities.map((r) => [r.activity, r.weight, r.actual, r.remark])
-    ];
-    slide.addTable(planRows, {
-      x: 0.35,
-      y: 3.18,
-      w: 6.1,
-      fontSize: 9,
-      border: { pt: 0.5, color: "CCCCCC" },
-      colW: [3.1, 0.85, 0.85, 1.3]
+    slide.addText(p.projectName || "", {
+      x: 1.15,
+      y: 0.1,
+      w: 8.6,
+      h: 0.42,
+      fontSize: 20,
+      bold: true,
+      color: "FFFFFF"
     });
-
-    const issRows = [
-      [
-        { text: "LIST OF ISSUE", options: { bold: true, color: "FFFFFF", fill: "333333" } },
-        { text: "DATE", options: { bold: true, color: "FFFFFF", fill: "333333" } },
-        { text: "RESPONSIBLE", options: { bold: true, color: "FFFFFF", fill: "333333" } },
-        { text: "STATUS", options: { bold: true, color: "FFFFFF", fill: "333333" } }
-      ],
-      ...p.issueLog.map((i) => [i.issue, i.date, i.owner, i.status])
-    ];
-    slide.addTable(issRows, {
+    slide.addText(p.vendorLine || "", {
+      x: 1.15,
+      y: 0.54,
+      w: 5.5,
+      h: 0.3,
+      fontSize: 10.5,
+      color: "F3E5F5"
+    });
+    slide.addText(p.weekPeriod || "", {
       x: 6.7,
-      y: 1.4,
-      w: 6.25,
+      y: 0.54,
+      w: 3.4,
+      h: 0.3,
+      fontSize: 10.5,
+      bold: true,
+      color: "FFFFFF",
+      align: "right"
+    });
+
+    // Status Pill on Top Right ("On track" / "DELAYED" / "OVERALL: Green")
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 10.45,
+      y: 0.22,
+      w: 2.55,
+      h: 0.48,
+      fill: { color: badgeColors.pptFill }
+    });
+    slide.addText(p.statusBanner || "On track", {
+      x: 10.45,
+      y: 0.22,
+      w: 2.55,
+      h: 0.48,
+      fontSize: 12,
+      bold: true,
+      color: badgeColors.pptColor,
+      align: "center",
+      valign: "middle"
+    });
+
+    // 2. FIVE LAVENDER & GOLD SUMMARY CARDS (Dynamically fits 2, 3, or 4 metric rows)
+    const rowsCount = p.kpiRows.length;
+    const cardY = 1.08;
+    const cardH = rowsCount >= 3 ? 1.38 : 1.25;
+    const cardsSpec = [
+      { x: 0.28, w: 2.38 },
+      { x: 2.78, w: 2.45 },
+      { x: 5.35, w: 2.48 },
+      { x: 7.95, w: 2.48 },
+      { x: 10.55, w: 2.50 }
+    ];
+
+    cardsSpec.forEach((c) => {
+      slide.addShape(pptx.ShapeType.rect, {
+        x: c.x,
+        y: cardY,
+        w: c.w,
+        h: cardH,
+        fill: { color: CBE_LAVENDER }
+      });
+      slide.addShape(pptx.ShapeType.rect, {
+        x: c.x,
+        y: cardY,
+        w: 0.11,
+        h: cardH,
+        fill: { color: CBE_GOLD }
+      });
+    });
+
+    slide.addText("CONTRACT SIGNED", { x: 0.48, y: 1.16, w: 2.1, h: 0.26, fontSize: 9.5, bold: true, color: "555555" });
+    slide.addText(p.contractSigned || "TBD", { x: 0.48, y: 1.54, w: 2.1, h: 0.45, fontSize: 16, bold: true, color: CBE_PURPLE });
+
+    slide.addText("KICK-OFF", { x: 2.98, y: 1.16, w: 2.2, h: 0.26, fontSize: 9.5, bold: true, color: "555555" });
+    slide.addText(p.kickOff || "TBD", { x: 2.98, y: 1.5, w: 2.2, h: 0.42, fontSize: 16, bold: true, color: CBE_PURPLE });
+    slide.addText(p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD", {
+      x: 2.98,
+      y: 1.98,
+      w: 2.2,
+      h: 0.3,
       fontSize: 8.5,
-      border: { pt: 0.5, color: "CCCCCC" },
-      colW: [2.85, 1.0, 1.3, 1.1]
+      bold: true,
+      color: "555555"
     });
 
-    const boxes = [
-      { title: "NEXT WEEK PLAN (INCLUDING BACK-LOG)", items: p.nextWeekPlan, x: 6.7, y: 3.75 },
-      { title: "REASON FOR DEVIATION", items: p.reasonForDeviation, x: 9.9, y: 3.75 },
-      { title: "ESCALATIONS", items: p.escalations, x: 6.7, y: 5.05 },
-      { title: "KEY BLOCKERS / CHALLENGES", items: p.keyBlockers, x: 9.9, y: 5.05 }
-    ];
-    boxes.forEach((b) => {
-      slide.addShape(pptx.ShapeType.rect, { x: b.x, y: b.y, w: 3.05, h: 1.2, fill: { color: "FAFAFA" }, line: { color: CBE_GOLD, width: 0.75 } });
-      slide.addText(b.title, { x: b.x + 0.1, y: b.y + 0.05, w: 2.85, h: 0.25, fontSize: 8, bold: true, color: CBE_PURPLE });
-      slide.addText(b.items.map((it) => `• ${it}`).join("\n"), { x: b.x + 0.1, y: b.y + 0.3, w: 2.85, h: 0.85, fontSize: 8, color: "222222" });
+    const rowStep = cardH / rowsCount;
+    const labelFontSize = rowsCount >= 3 ? 8.2 : 9;
+    const valFontSize = rowsCount >= 3 ? 12.5 : 15;
+    const hasMultiRowDev = p.kpiRows.filter((r) => r.devVal).length > 1;
+
+    p.kpiRows.forEach((r, idx) => {
+      const ry = cardY + idx * rowStep + 0.06;
+      // Plan Card
+      slide.addText(r.planLabel || "", { x: 5.55, y: ry, w: 1.45, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle" });
+      slide.addText(r.planVal || "", { x: 6.95, y: ry, w: 0.82, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle" });
+
+      // Actual Card
+      slide.addText(r.actualLabel || "", { x: 8.15, y: ry, w: 1.5, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle" });
+      slide.addText(r.actualVal || "", { x: 9.55, y: ry, w: 0.82, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle" });
+
+      // Deviation Card (if multi-row numeric)
+      if (hasMultiRowDev) {
+        slide.addText(r.devLabel || "DEVIATION", { x: 10.75, y: ry, w: 1.35, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle" });
+        slide.addText(r.devVal || "", { x: 12.05, y: ry, w: 0.92, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle" });
+      }
     });
 
-    const kpiItems = [
-      { label: "CUMULATIVE PLAN", val: p.kpis.cumPlan },
-      { label: "CUMULATIVE ACTUAL", val: p.kpis.cumActual },
-      { label: "DEVIATION", val: p.kpis.cumDeviation },
-      { label: "WEEKLY PLAN", val: p.kpis.weeklyPlan },
-      { label: "WEEKLY ACTUAL", val: p.kpis.weeklyActual },
-      { label: "WEEKLY DEVIATION", val: p.kpis.weeklyDeviation }
+    if (!hasMultiRowDev) {
+      slide.addText(p.kpiRows[0]?.devLabel || "DEVIATION", { x: 10.75, y: 1.16, w: 2.2, h: 0.26, fontSize: 9.5, bold: true, color: "555555" });
+      slide.addText(p.kpiRows[0]?.devVal || "0%", {
+        x: 10.75,
+        y: 1.48,
+        w: 2.22,
+        h: 0.85,
+        fontSize: 9.5,
+        bold: true,
+        color: "D90000",
+        valign: "top"
+      });
+    }
+
+    // 3. TWO-COLUMN MIDDLE SECTION: WEEKLY ACTIVITIES / PLANNED ACTIVITIES & ISSUE LOG
+    const titleY = cardY + cardH + 0.08;
+    const tableY = titleY + 0.3;
+    slide.addText("WEEKLY ACTIVITIES", { x: 0.28, y: titleY, w: 5.8, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE });
+    slide.addText("ISSUE LOG", { x: 6.38, y: titleY, w: 6.6, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE });
+
+    const paddedPlanned = [...p.plannedActivities];
+    while (paddedPlanned.length < 4) {
+      paddedPlanned.push({ activity: "", weight: "", actual: "", remark: "" });
+    }
+    const planTableRows = [
+      [
+        { text: "PLANNED ACTIVITIES", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "left" } },
+        { text: "WEIGHT", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } },
+        { text: "ACTUAL", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } },
+        { text: "REMARK", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "left" } }
+      ],
+      ...paddedPlanned.slice(0, 6).map((r) => [
+        { text: r.activity || "", options: { align: "left" } },
+        { text: r.weight || "", options: { align: "center" } },
+        { text: r.actual || "", options: { align: "center" } },
+        { text: r.remark || "", options: { align: "left" } }
+      ])
     ];
-    kpiItems.forEach((k, i) => {
-      const kx = 0.35 + i * 2.13;
-      slide.addShape(pptx.ShapeType.rect, { x: kx, y: 6.45, w: 2.0, h: 0.85, fill: { color: CBE_LIGHT }, line: { color: CBE_GOLD, width: 1 } });
-      slide.addText(k.label, { x: kx + 0.05, y: 6.5, w: 1.9, h: 0.25, fontSize: 7.5, bold: true, color: "555555", align: "center" });
-      slide.addText(k.val, { x: kx + 0.05, y: 6.78, w: 1.9, h: 0.4, fontSize: 14, bold: true, color: CBE_PURPLE, align: "center" });
+    slide.addTable(planTableRows, {
+      x: 0.28,
+      y: tableY,
+      w: 5.9,
+      rowH: 0.34,
+      fontSize: 8.8,
+      color: "222222",
+      border: { pt: 0.5, color: "C8B6D0" },
+      colW: [2.75, 0.9, 0.9, 1.35]
+    });
+
+    const paddedIssues = [...p.issueLog];
+    while (paddedIssues.length < 4) {
+      paddedIssues.push({ issue: "", date: "", owner: "", status: "" });
+    }
+    const issueTableRows = [
+      [
+        { text: "LIST OF ISSUE", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } },
+        { text: "DATE REPORTED", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } },
+        { text: "RESPONSIBLE PERSON", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } },
+        { text: "STATUS", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } }
+      ],
+      ...paddedIssues.slice(0, 6).map((iss) => [
+        { text: iss.issue || "", options: { align: "left" } },
+        { text: iss.date || "", options: { align: "center" } },
+        { text: iss.owner || "", options: { align: "center" } },
+        { text: iss.status || "", options: { align: "center" } }
+      ])
+    ];
+    slide.addTable(issueTableRows, {
+      x: 6.38,
+      y: tableY,
+      w: 6.67,
+      rowH: 0.34,
+      fontSize: 8.8,
+      color: "222222",
+      border: { pt: 0.5, color: "C8B6D0" },
+      colW: [2.57, 1.35, 1.55, 1.2]
+    });
+
+    // 4. BOTTOM 4 PASTEL QUADRANT BOXES
+    const cleanBullets = (arr) =>
+      (arr || [])
+        .map((s) => String(s || "").replace(/^[•§▪▸\s]+/, "").trim())
+        .filter(Boolean)
+        .map((s) => `•  ${s}`)
+        .join("
+");
+
+    const quadY = 5.22;
+    const quadH = 1.68;
+    const quads = [
+      { title: "REASON FOR DEVIATION", items: p.reasonForDeviation, x: 0.28, w: 3.12, fill: ROSE_BG, border: ROSE_BORDER },
+      { title: "KEY BLOCKERS /CHALLENGES", items: p.keyBlockers, x: 3.52, w: 3.05, fill: MINT_BG, border: MINT_BORDER },
+      { title: "ESCALATIONS", items: p.escalations, x: 6.69, w: 3.05, fill: ROSE_BG, border: ROSE_BORDER },
+      { title: "NEXT WEEK PLAN(INCLUDING BACK-LOG)", items: p.nextWeekPlan, x: 9.86, w: 3.19, fill: MINT_BG, border: MINT_BORDER }
+    ];
+
+    quads.forEach((q) => {
+      slide.addShape(pptx.ShapeType.rect, {
+        x: q.x,
+        y: quadY,
+        w: q.w,
+        h: quadH,
+        fill: { color: q.fill },
+        line: { color: q.border, width: 1 }
+      });
+      slide.addText(q.title, {
+        x: q.x + 0.12,
+        y: quadY + 0.08,
+        w: q.w - 0.24,
+        h: 0.28,
+        fontSize: 9,
+        bold: true,
+        color: "8C2D7A"
+      });
+      slide.addText(cleanBullets(q.items), {
+        x: q.x + 0.12,
+        y: quadY + 0.38,
+        w: q.w - 0.24,
+        h: quadH - 0.46,
+        fontSize: 8.8,
+        color: "111111",
+        valign: "top"
+      });
+    });
+
+    // 5. BOTTOM PURPLE CONTRACT FOOTER BAR
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 0,
+      y: 7.05,
+      w: 13.333,
+      h: 0.45,
+      fill: { color: CBE_PURPLE }
+    });
+    slide.addText(p.contractDetails || "", {
+      x: 0.28,
+      y: 7.1,
+      w: 12.7,
+      h: 0.34,
+      fontSize: 10.5,
+      bold: true,
+      color: "FFFFFF"
     });
   });
 
