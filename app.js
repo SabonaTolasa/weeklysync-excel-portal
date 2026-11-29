@@ -2799,11 +2799,12 @@ function openUserManagementModal() {
       renderUsersRegistryTable();
       markUnsaved(true);
       try {
-        await syncWorkbookToJavaBackend();
         await publishWorkbookToFirestore(state, state.user?.name || "Sabona Tolasa");
+        await syncWorkbookToJavaBackend();
         markUnsaved(false);
-      } catch (_) {}
-    });
+      } catch (err) {
+        alert("Saved locally, but cloud sync failed. Click 'Publish to Cloud' once the server wakes up.");
+      });
   }
 
   renderUsersRegistryTable();
@@ -3684,6 +3685,7 @@ function bindEvents() {
     let matchedUser = findRegisteredUser(enteredName);
     if (!matchedUser) {
       await fetchLatestFromJavaBackend(true);
+      await new Promise((r) => setTimeout(r, 1500));
       matchedUser = findRegisteredUser(enteredName);
     }
     if (!matchedUser) {
