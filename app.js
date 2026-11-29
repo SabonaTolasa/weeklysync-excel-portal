@@ -382,7 +382,12 @@ let countdownTimer = null;
 async function init() {
   registerServiceWorker();
   evaluateApkBannerVisibility();
-  document.body.innerHTML = document.body.innerHTML.replace(/Core Banking System Modernization/g, "Core Banking System Upgrade");
+  // Update top banner text safely without replacing document.body.innerHTML (which would destroy modal DOM nodes)
+  document.querySelectorAll("header span, .top-utility-bar span").forEach((el) => {
+    if (el.textContent && el.textContent.includes("Modernization")) {
+      el.textContent = el.textContent.replace(/Modernization/g, "Upgrade");
+    }
+  });
   upgradeAuthModalUI();
   injectHeaderRefreshButton();
   injectProjectStatusSlideSection();
@@ -737,7 +742,6 @@ async function parseUploadedPptxSlides(file) {
 
     const allFlatLines = shapeTexts.flat().map((s) => s.replace(/\s+/g, " ").trim());
 
-    // Separate Vendor/PM from Weekly Period even if they share a single shape line
     const rawVendorWeekLine = allFlatLines.find((l) => /vendor:|implementer:|pm:/i.test(l)) || "";
     const weekMatch = rawVendorWeekLine.match(/((?:weekly|week)\s+[a-z0-9\s,-]+202\d)/i)
       || allFlatLines.map((l) => l.match(/^((?:weekly|week)\s+[a-z0-9\s,-]+202\d)$/i)).find(Boolean);
@@ -750,7 +754,6 @@ async function parseUploadedPptxSlides(file) {
     const contractDetails =
       allFlatLines.find((l) => /contract period|value\s*:/i.test(l)) || "Contract Period: TBD | Value: TBD";
 
-    // Filter out structural labels so Slide 6 picks "DataLake House - Hardware" instead of "PROJECT ASSIGNED"
     const ignoreTitleRegex = /^(vendor:|implementer:|pm:|weekly|week\s*\d|contract|project assigned|kick-off|formal|issue log|weekly activities|planned activities|cumulative|weekly plan|weekly actual|ytd|deviation|escalations|key blockers|next week|reason for|on track|delayed|overall:)/i;
     const knownProjectCandidates = allFlatLines.filter(
       (l) => l.length > 2 && l.length < 75 && !ignoreTitleRegex.test(l) && !/^\d+(\.\d+)?\s*%$/.test(l)
@@ -820,7 +823,6 @@ async function parseUploadedPptxSlides(file) {
 
     const nextWeekPlan = extractSectionBullets(/next week plan/i, ["Continue planned milestones"]);
     const rawWeeklyActs = extractSectionBullets(/weekly activities/i, []);
-    // In CBE slide format, the bottom-right NEXT WEEK PLAN box holds the weekly execution activities when no separate list precedes PLANNED ACTIVITIES
     const weeklyActivities =
       rawWeeklyActs.length > 0
         ? rawWeeklyActs
@@ -858,7 +860,6 @@ async function parseUploadedPptxSlides(file) {
     const devShape = shapeTexts.find((paras) => /^deviation/i.test(paras[0] || ""));
     let devPairs = extractMetricPairsFromShape(/^deviation/i);
 
-    // If Deviation box is a single descriptive callout (e.g. "Main bank Environment preparation 1% (Schedule variance...)"), keep it in row 0
     if (devShape && devPairs.length <= 1 && devShape.length > 1) {
       const fullCallout = devShape.slice(1).join(" ").trim();
       devPairs = [{ label: "DEVIATION", val: fullCallout }];
@@ -989,12 +990,10 @@ function renderProjectSlideDeck() {
     paddedIssues.push({ issue: "", date: "", owner: "", status: "", _empty: true });
   }
 
-  // Check if Deviation box has multi-row numbers (like 25% / 25% / 0%) vs single descriptive callout
   const hasMultiRowDev = p.kpiRows.filter((r) => r.devVal).length > 1;
 
   canvasEl.innerHTML = `
     <div class="card shadow border-0 overflow-hidden bg-white">
-      <!-- Top Purple Header (#6f1d6c) with Gold Accent Rule (#a88938) -->
       <div class="px-3 py-2 text-white d-flex flex-wrap align-items-center justify-content-between gap-3"
            style="background-color: #6f1d6c; border-bottom: 4px solid #a88938;">
         <div class="d-flex align-items-center gap-3 flex-grow-1">
@@ -1033,7 +1032,6 @@ function renderProjectSlideDeck() {
         </div>
       </div>
 
-      <!-- 5 Lavender & Gold Top Metric Cards (Supports 2, 3, or 4 aligned rows) -->
       <div class="p-3 bg-white">
         ${
           editable
@@ -1054,7 +1052,6 @@ function renderProjectSlideDeck() {
         }
 
         <div class="row g-2 mb-3 align-items-stretch">
-          <!-- Card 1: CONTRACT SIGNED -->
           <div class="col-6 col-lg">
             <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
               <div class="small text-secondary fw-semibold mb-2">CONTRACT SIGNED</div>
@@ -1062,7 +1059,6 @@ function renderProjectSlideDeck() {
             </div>
           </div>
 
-          <!-- Card 2: KICK-OFF -->
           <div class="col-6 col-lg">
             <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
               <div class="small text-secondary fw-semibold mb-1">KICK-OFF</div>
@@ -1071,7 +1067,6 @@ function renderProjectSlideDeck() {
             </div>
           </div>
 
-          <!-- Card 3: PLAN METRICS (2, 3, or 4 aligned rows) -->
           <div class="col-6 col-lg">
             <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
               ${p.kpiRows
@@ -1086,7 +1081,6 @@ function renderProjectSlideDeck() {
             </div>
           </div>
 
-          <!-- Card 4: ACTUAL METRICS (2, 3, or 4 aligned rows) -->
           <div class="col-6 col-lg">
             <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
               ${p.kpiRows
@@ -1101,7 +1095,6 @@ function renderProjectSlideDeck() {
             </div>
           </div>
 
-          <!-- Card 5: DEVIATION METRICS (Aligned multi-row numbers OR descriptive callout) -->
           <div class="col-12 col-lg">
             <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
               ${
@@ -1124,7 +1117,6 @@ function renderProjectSlideDeck() {
           </div>
         </div>
 
-        <!-- Two-Column Tables: WEEKLY ACTIVITIES / PLANNED ACTIVITIES (Left) & ISSUE LOG (Right) -->
         <div class="row g-3 mb-3">
           <div class="col-lg-6">
             <div class="d-flex justify-content-between align-items-center mb-1">
@@ -1211,7 +1203,6 @@ function renderProjectSlideDeck() {
           </div>
         </div>
 
-        <!-- Bottom 4 Pastel Cards Matching Reference Slide -->
         <div class="row g-2">
           <div class="col-md-6 col-lg-3">
             <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
@@ -1295,7 +1286,6 @@ function renderProjectSlideDeck() {
         </div>
       </div>
 
-      <!-- Bottom Purple Contract Bar Matching Reference Slide -->
       <div class="px-3 py-2 text-white small fw-medium" style="background-color: #6f1d6c;" data-slide-field="contractDetails">
         ${p.contractDetails}
       </div>
@@ -1404,7 +1394,6 @@ function renderProjectSlideDeck() {
         const key = el.dataset.krowKey;
         if (p.kpiRows[idx] && p.kpiRows[idx][key] !== el.textContent.trim()) {
           p.kpiRows[idx][key] = el.textContent.trim();
-          // Keep legacy p.kpis synced as well
           p.kpis = {
             cumPlan: p.kpiRows[0]?.planVal || "0%",
             cumActual: p.kpiRows[0]?.actualVal || "0%",
@@ -1504,7 +1493,7 @@ async function exportOfficialCbeSlidesPptx() {
   const slidesToExport = getVisibleSlidesForCurrentUser();
   const logoData = await getLogoDataUrlForPptx();
   const pptx = new window.PptxGenJS();
-  pptx.layout = "LAYOUT_WIDE"; // 13.333 in x 7.5 in
+  pptx.layout = "LAYOUT_WIDE";
 
   const CBE_PURPLE = "6F1D6C";
   const CBE_GOLD = "A88938";
@@ -1522,7 +1511,6 @@ async function exportOfficialCbeSlidesPptx() {
 
     const badgeColors = getStatusBadgeStyle(p.statusBanner);
 
-    // 1. TOP PURPLE HEADER BANNER + GOLD ACCENT RULE
     slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.92, fill: { color: CBE_PURPLE } });
     slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0.92, w: 13.333, h: 0.06, fill: { color: CBE_GOLD } });
 
@@ -1557,7 +1545,6 @@ async function exportOfficialCbeSlidesPptx() {
       align: "right"
     });
 
-    // Status Pill on Top Right ("On track" / "DELAYED" / "OVERALL: Green")
     slide.addShape(pptx.ShapeType.rect, {
       x: 10.45,
       y: 0.22,
@@ -1577,7 +1564,6 @@ async function exportOfficialCbeSlidesPptx() {
       valign: "middle"
     });
 
-    // 2. FIVE LAVENDER & GOLD SUMMARY CARDS (Dynamically fits 2, 3, or 4 metric rows)
     const rowsCount = p.kpiRows.length;
     const cardY = 1.08;
     const cardH = rowsCount >= 3 ? 1.38 : 1.25;
@@ -1628,15 +1614,12 @@ async function exportOfficialCbeSlidesPptx() {
 
     p.kpiRows.forEach((r, idx) => {
       const ry = cardY + idx * rowStep + 0.06;
-      // Plan Card
       slide.addText(r.planLabel || "", { x: 5.55, y: ry, w: 1.45, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle" });
       slide.addText(r.planVal || "", { x: 6.95, y: ry, w: 0.82, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle" });
 
-      // Actual Card
       slide.addText(r.actualLabel || "", { x: 8.15, y: ry, w: 1.5, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle" });
       slide.addText(r.actualVal || "", { x: 9.55, y: ry, w: 0.82, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle" });
 
-      // Deviation Card (if multi-row numeric)
       if (hasMultiRowDev) {
         slide.addText(r.devLabel || "DEVIATION", { x: 10.75, y: ry, w: 1.35, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle" });
         slide.addText(r.devVal || "", { x: 12.05, y: ry, w: 0.92, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle" });
@@ -1657,7 +1640,6 @@ async function exportOfficialCbeSlidesPptx() {
       });
     }
 
-    // 3. TWO-COLUMN MIDDLE SECTION: WEEKLY ACTIVITIES / PLANNED ACTIVITIES & ISSUE LOG
     const titleY = cardY + cardH + 0.08;
     const tableY = titleY + 0.3;
     slide.addText("WEEKLY ACTIVITIES", { x: 0.28, y: titleY, w: 5.8, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE });
@@ -1721,7 +1703,6 @@ async function exportOfficialCbeSlidesPptx() {
       colW: [2.57, 1.35, 1.55, 1.2]
     });
 
-    // 4. BOTTOM 4 PASTEL QUADRANT BOXES
     const cleanBullets = (arr) =>
       (arr || [])
         .map((s) => String(s || "").replace(/^[•§▪▸\s]+/, "").trim())
@@ -1767,7 +1748,6 @@ async function exportOfficialCbeSlidesPptx() {
       });
     });
 
-    // 5. BOTTOM PURPLE CONTRACT FOOTER BAR
     slide.addShape(pptx.ShapeType.rect, {
       x: 0,
       y: 7.05,
@@ -2804,7 +2784,8 @@ function openUserManagementModal() {
         markUnsaved(false);
       } catch (err) {
         alert("Saved locally, but cloud sync failed. Click 'Publish to Cloud' once the server wakes up.");
-      });
+      }
+    });
   }
 
   renderUsersRegistryTable();
