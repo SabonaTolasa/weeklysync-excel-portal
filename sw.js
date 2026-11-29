@@ -1,5 +1,14 @@
-const CACHE_NAME = "weeklysync-v3";
-const STATIC_ASSETS = ["./", "./index.html", "./styles.css", "./app.js", "./excel-engine.js", "./cbe-logo.png", "./manifest.json"];
+const CACHE_NAME = "weeklysync-v7";
+const STATIC_ASSETS = [
+  "./",
+  "./index.html",
+  "./styles.css",
+  "./app.js",
+  "./excel-engine.js",
+  "./firebase-config.js",
+  "./cbe-logo.png",
+  "./manifest.json"
+];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -8,14 +17,23 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET" || event.request.url.includes("/api/")) return;
+  if (
+    event.request.method !== "GET" ||
+    event.request.url.includes("/api/") ||
+    event.request.url.includes("firestore.googleapis.com")
+  ) {
+    return;
+  }
   event.respondWith(
     fetch(event.request)
       .then((res) => {
