@@ -4,7 +4,7 @@ import {
   getDefaultStarterWorkbook,
   analyzeWbsRows
 } from "./excel-engine.js";
-import { publishWorkbookToFirestore, subscribeToWorkbookUpdates } from "./firebase-config.js";
+import { publishWorkbookToFirestore, subscribeToWorkbookUpdates, fetchPortalStateFromFirestore } from "./firebase-config.js";
 
 const JAVA_API_BASE = "https://cbs-upgrade.onrender.com/api/reports";
 const DEFAULT_TEMP_PASSWORD = "2026";
@@ -408,7 +408,13 @@ async function init() {
     authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
   }
 
-  await fetchLatestFromJavaBackend(true);
+  try {
+    const fbInitial = await fetchPortalStateFromFirestore();
+    if (fbInitial) applyRemoteWorkbook(fbInitial);
+  } catch (e) {
+    console.warn("Initial Firestore fetch skipped:", e);
+  }
+  fetchLatestFromJavaBackend(true);
 
   if (state.user) {
     const matched = findRegisteredUser(state.user.name);
@@ -3029,6 +3035,49 @@ function setSyncStatus(label, variantClass = "text-bg-secondary") {
 }
 
 function applyRemoteWorkbook(remotePayload) {
+  if (Array.isArray(remotePayload.usersRegistry) && remotePayload.usersRegistry.length > 0) {
+    const merged = [...remotePayload.usersRegistry];
+    state.usersRegistry.forEach((localU) => {
+      if (!merged.some((r) => r.username.trim().toLowerCase() === localU.username.trim().toLowerCase())) {
+        merged.push(localU);
+      }
+    });
+    state.usersRegistry = merged;
+    saveUsersRegistryLocal();
+  }
+  if (remotePayload.execBrief) {
+    state.execBrief = remotePayload.execBrief;
+    localStorage.setItem("weeklysync_exec_brief", state.execBrief);
+    renderExecBrief();
+  }
+  if ("meeting" in remotePayload) {
+    state.meeting = remotePayload.meeting;
+    if (state.meeting) {
+      localStorage.setItem("weeklysync_meeting", JSON.stringify(state.meeting));
+    } else {
+      localStorage.removeItem("weeklysync_meeting");
+    }
+    renderMeetingCard();
+  }
+  if (Array.isArray(remotePayload.comments)) {
+    state.comments = remotePayload.comments;
+    localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
+    renderCommentsList();
+  }
+  if (Array.isArray(remotePayload.publishedProjectSlides) && remotePayload.publishedProjectSlides.length > 0) {
+    state.publishedProjectSlides = remotePayload.publishedProjectSlides;
+    localStorage.setItem("weeklysync_published_slides", JSON.stringify(state.publishedProjectSlides));
+    if (remotePayload.slidesApprovalMeta) {
+      state.slidesApprovalMeta = remotePayload.slidesApprovalMeta;
+      localStorage.setItem("weeklysync_slides_approval", JSON.stringify(state.slidesApprovalMeta));
+    }
+    if (!state.hasUnpublishedSlideDraft) {
+      state.draftProjectSlides = cloneData(remotePayload.publishedProjectSlides);
+      localStorage.setItem("weeklysync_draft_slides", JSON.stringify(state.draftProjectSlides));
+    }
+    renderProjectSlideDeck();
+  }
+
   const normalized = normalizeSheetsMap(remotePayload.sheets);
   if (Object.keys(normalized).length === 0) return;
 
@@ -3700,17 +3749,20 @@ function bindEvents() {
     if (!matchedUser) {
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Syncing Users from Cloud...';
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Checking Cloud Users...';
       }
-      const reachable = await fetchLatestFromJavaBackend(true, 2);
+      try {
+        const fbState = await fetchPortalStateFromFirestore();
+        if (fbState) applyRemoteWorkbook(fbState);
+      } catch (_) {}
+      matchedUser = findRegisteredUser(enteredName);
+      if (!matchedUser) {
+        await fetchLatestFromJavaBackend(true, 0);
+        matchedUser = findRegisteredUser(enteredName);
+      }
       if (submitBtn) {
         submitBtn.disabled = false;
         submitBtn.innerHTML = origBtnHtml;
-      }
-      matchedUser = findRegisteredUser(enteredName);
-      if (!matchedUser && !reachable) {
-        alert("Cloud server is waking up from sleep. Please wait 15 seconds and tap Sign In again.");
-        return;
       }
     }
     if (!matchedUser) {
