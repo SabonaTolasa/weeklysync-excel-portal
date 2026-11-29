@@ -382,6 +382,7 @@ let countdownTimer = null;
 async function init() {
   registerServiceWorker();
   evaluateApkBannerVisibility();
+  document.body.innerHTML = document.body.innerHTML.replace(/Core Banking System Modernization/g, "Core Banking System Upgrade");
   upgradeAuthModalUI();
   injectHeaderRefreshButton();
   injectProjectStatusSlideSection();
@@ -2714,26 +2715,9 @@ function upgradeAuthModalUI() {
 
 function injectHeaderRefreshButton() {
   const switchBtn = document.getElementById("switchUserBtn");
-  const container = switchBtn?.parentElement;
-  if (!container || document.getElementById("mobileRefreshBtn")) return;
-
-  switchBtn.innerHTML = '<i class="bi bi-box-arrow-right"></i> Switch User';
-
-  const refreshBtn = document.createElement("button");
-  refreshBtn.type = "button";
-  refreshBtn.id = "mobileRefreshBtn";
-  refreshBtn.className = "btn btn-sm btn-outline-cbe";
-  refreshBtn.title = "Fetch latest published report, meeting & comments from cloud";
-  refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> <span class="d-none d-sm-inline">Refresh</span>';
-  refreshBtn.addEventListener("click", async () => {
-    refreshBtn.disabled = true;
-    refreshBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
-    await fetchLatestFromJavaBackend(true);
-    refreshBtn.disabled = false;
-    refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> <span class="d-none d-sm-inline">Refresh</span>';
-  });
-
-  container.insertBefore(refreshBtn, switchBtn);
+  if (switchBtn) {
+    switchBtn.innerHTML = '<i class="bi bi-box-arrow-right"></i> Switch User';
+  }
 }
 
 function openUserManagementModal() {
@@ -2793,7 +2777,7 @@ function openUserManagementModal() {
     `;
     document.body.appendChild(modal);
 
-    document.getElementById("createUserForm").addEventListener("submit", (e) => {
+    document.getElementById("createUserForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const username = document.getElementById("newUsernameInput").value.trim();
       const role = document.getElementById("newUserRoleSelect").value;
@@ -2811,9 +2795,14 @@ function openUserManagementModal() {
         mustChangePassword: true
       });
       saveUsersRegistryLocal();
-      markUnsaved(true);
       document.getElementById("newUsernameInput").value = "";
       renderUsersRegistryTable();
+      markUnsaved(true);
+      try {
+        await syncWorkbookToJavaBackend();
+        await publishWorkbookToFirestore(state, state.user?.name || "Sabona Tolasa");
+        markUnsaved(false);
+      } catch (_) {}
     });
   }
 
@@ -2980,7 +2969,13 @@ function normalizeSheetsMap(rawSheets) {
     const rows = Array.isArray(sheetVal) ? sheetVal : (sheetVal?.rows || []);
     if (sheetName === USERS_SHEET_KEY) {
       if (rows.length > 0) {
-        state.usersRegistry = rows;
+        const merged = [...rows];
+        state.usersRegistry.forEach((localU) => {
+          if (!merged.some((r) => r.username.trim().toLowerCase() === localU.username.trim().toLowerCase())) {
+            merged.push(localU);
+          }
+        });
+        state.usersRegistry = merged;
         saveUsersRegistryLocal();
       }
       continue;
@@ -3681,12 +3676,16 @@ function bindEvents() {
   });
 
   const loginForm = document.getElementById("loginForm");
-  loginForm?.addEventListener("submit", (e) => {
+  loginForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const enteredName = document.getElementById("loginNameInput").value.trim();
     const enteredPass = document.getElementById("adminPinInput")?.value.trim() || "";
 
-    const matchedUser = findRegisteredUser(enteredName);
+    let matchedUser = findRegisteredUser(enteredName);
+    if (!matchedUser) {
+      await fetchLatestFromJavaBackend(true);
+      matchedUser = findRegisteredUser(enteredName);
+    }
     if (!matchedUser) {
       alert("Access Denied: Your username has not been created by the Admin yet.");
       return;
