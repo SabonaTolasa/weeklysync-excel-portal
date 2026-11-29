@@ -377,6 +377,13 @@ const state = {
 
 let authModalInstance = null;
 
+let deferredInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
+
+
 function forceUnblockPageOverlay() {
   document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
   document.body.classList.remove("modal-open");
@@ -3936,6 +3943,9 @@ function bindEvents() {
 }
 
 function evaluateApkBannerVisibility() {
+  const isStandalone =
+    window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+
   // Hide any floating popup banner so the screen stays clean and buttons are never covered
   const popupBanner = document.getElementById("apkBanner");
   if (popupBanner) {
@@ -3943,7 +3953,7 @@ function evaluateApkBannerVisibility() {
     popupBanner.style.display = "none";
   }
 
-  if (document.getElementById("footerApkDownloadBox")) return;
+  if (isStandalone || document.getElementById("footerApkDownloadBox")) return;
 
   const box = document.createElement("div");
   box.id = "footerApkDownloadBox";
@@ -3953,13 +3963,13 @@ function evaluateApkBannerVisibility() {
     <div class="card-body py-3 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div>
         <div class="fw-bold cbe-purple-text small">
-          <i class="bi bi-android2 me-1"></i> WeeklySync Android App
+          <i class="bi bi-phone-fill me-1"></i> Install WeeklySync App
         </div>
-        <div class="small text-muted">Download the Android app for mobile access to WBS updates and slides.</div>
+        <div class="small text-muted">Install on your phone or desktop home screen for instant full-screen access to WBS updates and slides.</div>
       </div>
-      <a id="footerDownloadApkLink" href="./weeklysync.apk" download="WeeklySync.apk" class="btn btn-sm btn-cbe-primary fw-semibold">
-        <i class="bi bi-download me-1"></i> Download App
-      </a>
+      <button type="button" id="footerInstallAppBtn" class="btn btn-sm btn-cbe-primary fw-semibold">
+        <i class="bi bi-download me-1"></i> Download / Install App
+      </button>
     </div>
   `;
 
@@ -3972,6 +3982,37 @@ function evaluateApkBannerVisibility() {
   } else {
     document.body.appendChild(box);
   }
+
+  document.getElementById("footerInstallAppBtn")?.addEventListener("click", async () => {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice?.outcome === "accepted") {
+        box.remove();
+      }
+      deferredInstallPrompt = null;
+      return;
+    }
+
+    // Fallback: check if weeklysync.apk exists on the server before downloading
+    try {
+      const headRes = await fetch("./weeklysync.apk", { method: "HEAD" });
+      if (headRes.ok) {
+        const a = document.createElement("a");
+        a.href = "./weeklysync.apk";
+        a.download = "WeeklySync.apk";
+        a.click();
+        return;
+      }
+    } catch (_) {}
+
+    alert(
+      "To install WeeklySync on your device:\n\n" +
+      "• Android (Chrome): Tap the 3-dot menu (⋮) at the top-right and select 'Add to Home screen' or 'Install app'.\n" +
+      "• iPhone (Safari): Tap the Share icon and select 'Add to Home Screen'.\n" +
+      "• Desktop (Chrome/Edge): Click the Install icon in the right side of the address bar."
+    );
+  });
 }
 
 function registerServiceWorker() {
