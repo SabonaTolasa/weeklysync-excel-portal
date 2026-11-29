@@ -2817,20 +2817,28 @@ function renderUsersRegistryTable() {
       </td>
     `;
 
-    tr.querySelector("[data-reset-idx]")?.addEventListener("click", () => {
+    tr.querySelector("[data-reset-idx]")?.addEventListener("click", async () => {
       state.usersRegistry[idx].password = DEFAULT_TEMP_PASSWORD;
       state.usersRegistry[idx].mustChangePassword = true;
       saveUsersRegistryLocal();
       markUnsaved(true);
       renderUsersRegistryTable();
+      try {
+        await syncWorkbookToJavaBackend();
+        markUnsaved(false);
+      } catch (_) {}
     });
 
-    tr.querySelector("[data-del-idx]")?.addEventListener("click", () => {
+    tr.querySelector("[data-del-idx]")?.addEventListener("click", async () => {
       if (confirm(`Remove access for ${u.username}?`)) {
         state.usersRegistry.splice(idx, 1);
         saveUsersRegistryLocal();
         markUnsaved(true);
         renderUsersRegistryTable();
+        try {
+          await syncWorkbookToJavaBackend();
+          markUnsaved(false);
+        } catch (_) {}
       }
     });
 
@@ -3036,22 +3044,44 @@ function applyRemoteWorkbook(remotePayload) {
   renderWorkspace();
 }
 
-async function fetchLatestFromJavaBackend(bustCache = false) {
-  try {
-    setSyncStatus("Syncing...", "text-bg-warning");
-    const url = bustCache ? `${JAVA_API_BASE}/latest?t=${Date.now()}` : `${JAVA_API_BASE}/latest`;
-    const res = await fetch(url, { cache: "no-store" });
-    if (res.status === 200) {
-      const data = await res.json();
-      if (data && data.sheets && Object.keys(data.sheets).length > 0) {
-        applyRemoteWorkbook(data);
+async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      setSyncStatus(attempt > 0 ? "Waking Cloud Server..." : "Syncing...", "text-bg-warning");
+      const url = bustCache ? `${JAVA_API_BASE}/latest?t=${Date.now()}` : `${JAVA_API_BASE}/latest`;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 25000);
+      const res = await fetch(url, { cache: "no-store", signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (res.status === 200) {
+        const data = await res.json();
+        if (data) {
+          if (Array.isArray(data.usersRegistry) && data.usersRegistry.length > 0) {
+            const merged = [...data.usersRegistry];
+            state.usersRegistry.forEach((localU) => {
+              if (!merged.some((r) => r.username.trim().toLowerCase() === localU.username.trim().toLowerCase())) {
+                merged.push(localU);
+              }
+            });
+            state.usersRegistry = merged;
+            saveUsersRegistryLocal();
+          }
+          if (data.sheets && Object.keys(data.sheets).length > 0) {
+            applyRemoteWorkbook(data);
+          }
+        }
+        setSyncStatus("Synced", "text-bg-success");
+        return true;
+      }
+    } catch (err) {
+      console.warn(`Java backend attempt ${attempt + 1} waking up...`, err);
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 4000));
       }
     }
-    setSyncStatus("Synced", "text-bg-success");
-  } catch (err) {
-    console.warn("Java backend waking up or unreachable; using local/Firestore state.", err);
-    setSyncStatus("Offline / Local", "text-bg-secondary");
   }
+  setSyncStatus("Offline / Local", "text-bg-secondary");
+  return false;
 }
 
 async function syncWorkbookToJavaBackend(file = null) {
@@ -3100,6 +3130,7 @@ async function syncWorkbookToJavaBackend(file = null) {
     body: JSON.stringify({
       updatedBy: state.user?.name || "Sabona Tolasa",
       updatedAt: new Date().toISOString(),
+      usersRegistry: state.usersRegistry,
       sheets: wrappedSheets
     })
   });
@@ -3660,17 +3691,30 @@ function bindEvents() {
   const loginForm = document.getElementById("loginForm");
   loginForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const submitBtn = loginForm.querySelector('button[type="submit"]');
+    const origBtnHtml = submitBtn?.innerHTML;
     const enteredName = document.getElementById("loginNameInput").value.trim();
     const enteredPass = document.getElementById("adminPinInput")?.value.trim() || "";
 
     let matchedUser = findRegisteredUser(enteredName);
     if (!matchedUser) {
-      await fetchLatestFromJavaBackend(true);
-      await new Promise((r) => setTimeout(r, 1500));
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Syncing Users from Cloud...';
+      }
+      const reachable = await fetchLatestFromJavaBackend(true, 2);
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = origBtnHtml;
+      }
       matchedUser = findRegisteredUser(enteredName);
+      if (!matchedUser && !reachable) {
+        alert("Cloud server is waking up from sleep. Please wait 15 seconds and tap Sign In again.");
+        return;
+      }
     }
     if (!matchedUser) {
-      alert("Access Denied: Your username has not been created by the Admin yet.");
+      alert("Access Denied: Your username has not been created by the Admin yet (or Admin has not clicked 'Publish to Cloud' on desktop).");
       return;
     }
 
