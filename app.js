@@ -1726,8 +1726,7 @@ async function exportOfficialCbeSlidesPptx() {
         .map((s) => String(s || "").replace(/^[•§▪▸\s]+/, "").trim())
         .filter(Boolean)
         .map((s) => `•  ${s}`)
-        .join("
-");
+        .join("\n");
 
     const quadY = 5.22;
     const quadH = 1.68;
