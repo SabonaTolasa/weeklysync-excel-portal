@@ -376,18 +376,85 @@ const state = {
 };
 
 let authModalInstance = null;
+
+function forceUnblockPageOverlay() {
+  document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
+  document.body.classList.remove("modal-open");
+  document.body.style.removeProperty("overflow");
+  document.body.style.removeProperty("padding-right");
+  document.body.style.pointerEvents = "auto";
+  const mainEl = document.querySelector("main");
+  if (mainEl) {
+    mainEl.style.pointerEvents = "auto";
+    mainEl.style.filter = "none";
+    mainEl.style.opacity = "1";
+  }
+}
+
+function injectAlwaysClickableMobileBar() {
+  if (document.getElementById("alwaysClickableMobileBar")) return;
+  const bar = document.createElement("div");
+  bar.id = "alwaysClickableMobileBar";
+  bar.style.cssText =
+    "position: fixed; top: 8px; right: 8px; z-index: 2000; display: flex; gap: 6px; pointer-events: auto;";
+  bar.innerHTML = `
+    <button type="button" id="topUnblockRefreshBtn" class="btn btn-sm btn-warning fw-semibold shadow-sm" style="pointer-events: auto;">
+      <i class="bi bi-arrow-clockwise"></i> Refresh
+    </button>
+    <button type="button" id="topUnblockSwitchBtn" class="btn btn-sm btn-light border fw-semibold shadow-sm" style="pointer-events: auto;">
+      <i class="bi bi-box-arrow-right"></i> Switch User
+    </button>
+  `;
+  document.body.appendChild(bar);
+
+  document.getElementById("topUnblockRefreshBtn")?.addEventListener("click", async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    forceUnblockPageOverlay();
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    try {
+      const fbState = await fetchPortalStateFromFirestore();
+      if (fbState) applyRemoteWorkbook(fbState);
+      await fetchLatestFromJavaBackend(true, 1);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
+  });
+
+  document.getElementById("topUnblockSwitchBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    forceUnblockPageOverlay();
+    state.user = null;
+    localStorage.removeItem("weeklysync_session");
+    const modalEl = document.getElementById("authModal");
+    if (modalEl && window.bootstrap) {
+      authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
+      authModalInstance.show();
+    }
+  });
+}
+
 let autoRefreshTimer = null;
 let countdownTimer = null;
 
 async function init() {
   registerServiceWorker();
   evaluateApkBannerVisibility();
-  // Update top banner text safely without replacing document.body.innerHTML (which would destroy modal DOM nodes)
-  document.querySelectorAll("header span, .top-utility-bar span").forEach((el) => {
-    if (el.textContent && el.textContent.includes("Modernization")) {
-      el.textContent = el.textContent.replace(/Modernization/g, "Upgrade");
+  // Safely replace any "Modernization" text nodes across the DOM without breaking Bootstrap modals
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let textNode;
+  while ((textNode = walker.nextNode())) {
+    if (textNode.nodeValue && textNode.nodeValue.includes("Modernization")) {
+      textNode.nodeValue = textNode.nodeValue.replace(/Modernization/g, "Upgrade");
     }
-  });
+  }
+  forceUnblockPageOverlay();
+  injectAlwaysClickableMobileBar();
   upgradeAuthModalUI();
   injectHeaderRefreshButton();
   injectProjectStatusSlideSection();
@@ -3219,6 +3286,7 @@ function isDeveloperAdmin() {
 
 function applySessionUI() {
   if (authModalInstance) authModalInstance.hide();
+  forceUnblockPageOverlay();
 
   const userBadge = document.getElementById("currentUserBadge");
   if (userBadge) userBadge.textContent = `${state.user.name} (${state.user.role})`;
@@ -3716,16 +3784,11 @@ function updateKpiCards() {
     });
 
     const overallActual = +(weightedActual / totalWeight).toFixed(1);
-    const overallPlan = hasPlan ? +(weightedPlan / totalWeight).toFixed(1) : NaN;
-    const delayedCount = wbsNodes.filter((n) => !n.hasChildren && n.variance !== null && n.variance < 0).length;
 
     if (kpiLabel) {
       kpiLabel.textContent = `Program Progress (${mainTasks.length} Main ${mainTasks.length === 1 ? "Task" : "Tasks"})`;
     }
-    const planPart = !isNaN(overallPlan) ? `<span class="fs-6 text-muted">/ ${overallPlan}%</span>` : "";
-    const behindBadge =
-      delayedCount > 0 ? `<span class="badge text-bg-danger fs-6 ms-1">${delayedCount} Behind</span>` : "";
-    kpiNumericSum.innerHTML = `${overallActual}% ${planPart} ${behindBadge}`;
+    kpiNumericSum.textContent = `${overallActual}%`;
     return;
   }
 
@@ -3915,33 +3978,41 @@ function bindEvents() {
 }
 
 function evaluateApkBannerVisibility() {
-  const isStandalone =
-    window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-  const isDismissed = sessionStorage.getItem("weeklysync_apk_dismissed") === "1";
-
   // Hide any floating popup banner so the screen stays clean and buttons are never covered
-  document.getElementById("apkBanner")?.classList.add("d-none");
+  const popupBanner = document.getElementById("apkBanner");
+  if (popupBanner) {
+    popupBanner.classList.add("d-none");
+    popupBanner.style.display = "none";
+  }
 
-  const mainEl = document.querySelector("main");
-  if (mainEl && !isStandalone && !isDismissed && !document.getElementById("footerApkDownloadBox")) {
-    const box = document.createElement("div");
-    box.id = "footerApkDownloadBox";
-    box.className = "card mt-4 mb-2 border-0 shadow-sm";
-    box.style.backgroundColor = "#f6eef6";
-    box.innerHTML = `
-      <div class="card-body py-3 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
-        <div>
-          <div class="fw-bold cbe-purple-text small">
-            <i class="bi bi-android2 me-1"></i> WeeklySync Android App
-          </div>
-          <div class="small text-muted">Install the Android app for quick mobile access to WBS updates and slides.</div>
+  if (document.getElementById("footerApkDownloadBox")) return;
+
+  const box = document.createElement("div");
+  box.id = "footerApkDownloadBox";
+  box.className = "card my-3 border-0 shadow-sm";
+  box.style.backgroundColor = "#f6eef6";
+  box.innerHTML = `
+    <div class="card-body py-3 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div>
+        <div class="fw-bold cbe-purple-text small">
+          <i class="bi bi-android2 me-1"></i> WeeklySync Android App
         </div>
-        <a id="footerDownloadApkLink" href="./weeklysync.apk" download class="btn btn-sm btn-cbe-primary fw-semibold">
-          <i class="bi bi-download me-1"></i> Download Android App
-        </a>
+        <div class="small text-muted">Download the Android app for mobile access to WBS updates and slides.</div>
       </div>
-    `;
+      <a id="footerDownloadApkLink" href="./weeklysync.apk" download="WeeklySync.apk" class="btn btn-sm btn-cbe-primary fw-semibold">
+        <i class="bi bi-download me-1"></i> Download App
+      </a>
+    </div>
+  `;
+
+  const footerEl = document.querySelector("footer");
+  const mainEl = document.querySelector("main");
+  if (footerEl && footerEl.parentNode) {
+    footerEl.parentNode.insertBefore(box, footerEl);
+  } else if (mainEl) {
     mainEl.appendChild(box);
+  } else {
+    document.body.appendChild(box);
   }
 }
 
