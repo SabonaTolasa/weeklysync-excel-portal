@@ -488,10 +488,10 @@ function renderCustomLoginCardUI() {
           <div class="input-group">
             <span class="input-group-text bg-white text-muted"><i class="bi bi-envelope"></i></span>
             <input type="text" id="loginNameInput" class="form-control"
-                   placeholder="Admin" required autocomplete="username" />
+                   placeholder="Sabona" required autocomplete="username" />
           </div>
           <div class="form-text" style="font-size: 0.73rem;">
-            Authorized users can sign in with their assigned username.
+            Authorized users can sign in with their assigned username (e.g. Sabona).
           </div>
         </div>
 
@@ -529,7 +529,7 @@ function renderCustomLoginCardUI() {
         </div>
         <div class="vstack gap-2">
           <input type="text" id="resetUserTargetInput" class="form-control form-control-sm"
-                 placeholder="Enter username to reset" />
+                 placeholder="Enter username to reset (e.g. Sabona)" />
           <input type="password" id="resetNewPasswordInput" class="form-control form-control-sm"
                  placeholder="New password (or leave blank for default 2026)" />
           <div class="d-flex gap-2">
@@ -673,6 +673,688 @@ function startTenMinuteInactivityWatcher() {
   }, 15000);
 }
 
+
+/* ==================== 10. EXECUTIVE MILESTONE PROGRESS TRACKER (BEFORE WBS REPORT) ==================== */
+
+const MILESTONE_TOTAL_PROJECT_DAYS = 14342;
+const MILESTONE_TRACKER_KEY = "__WEEKLYSYNC_MILESTONE_TRACKER__";
+let milestoneBarChartInstance = null;
+let milestonePieChartInstance = null;
+
+function getDefaultMilestoneTrackerData() {
+  return {
+    totalProjectDays: MILESTONE_TOTAL_PROJECT_DAYS,
+    scopes: [
+      {
+        id: "scope-main-bank",
+        title: "Main Bank",
+        milestones: [
+          { sno: 1, name: "Project Initiation", durationDays: 5, activities: 9, start: "2026-10-16", finish: "2026-10-22", finishSoFar: "2026-10-22", today: "2026-10-22" },
+          { sno: 2, name: "Familiarization Training", durationDays: 12, activities: 4, start: "2026-10-23", finish: "2026-11-09", finishSoFar: "2026-11-09", today: "2026-11-09" },
+          { sno: 3, name: "Test Design", durationDays: 10, activities: 5, start: "2026-10-23", finish: "2026-11-05", finishSoFar: "2026-11-05", today: "2026-11-05" },
+          { sno: 4, name: "Environment Preparation", durationDays: 10, activities: 4, start: "2026-10-23", finish: "2026-11-05", finishSoFar: "2026-11-05", today: "2026-11-05", actualDayOverride: 5 },
+          { sno: 5, name: "Technical Upgrade from T24 version R17 to R26 (Iteration 1)", durationDays: 45, activities: 37, start: "2026-11-06", finish: "2027-01-07", finishSoFar: "2026-11-27", today: "2026-11-27", actualDayOverride: 0 }
+        ]
+      },
+      {
+        id: "scope-subsidiary-bank",
+        title: "Subsidiary Bank",
+        milestones: [
+          { sno: 1, name: "Project Initiation", durationDays: 10, activities: 9, start: "2026-10-16", finish: "2026-10-29", finishSoFar: "2026-10-29", today: "2026-10-29" },
+          { sno: 2, name: "Monthly Program Management", durationDays: 100, activities: 6, start: "2026-10-30", finish: "2027-03-18", finishSoFar: "2026-11-27", today: "2026-11-27" },
+          { sno: 3, name: "Familiarization Training", durationDays: 25, activities: 4, start: "2026-10-30", finish: "2026-12-03", finishSoFar: "2026-11-27", today: "2026-12-03" },
+          { sno: 4, name: "Environment Preparation", durationDays: 15, activities: 1, start: "2026-10-30", finish: "2026-11-19", finishSoFar: "2026-11-19", today: "2026-11-19" },
+          { sno: 5, name: "Test Design", durationDays: 20, activities: 5, start: "2026-10-30", finish: "2026-11-26", finishSoFar: "2026-11-26", today: "2026-11-26" },
+          { sno: 6, name: "Environment Refresh", durationDays: 20, activities: 4, start: "2026-10-16", finish: "2026-11-12", finishSoFar: "2026-11-12", today: "2026-11-12" },
+          { sno: 7, name: "Technical Upgrade from T24 version R16 to R26 (Iteration 1)", durationDays: 30, activities: 37, start: "2026-11-20", finish: "2026-12-31", finishSoFar: "2026-11-27", today: "2026-11-25" }
+        ]
+      }
+    ]
+  };
+}
+
+state.milestoneTracker =
+  JSON.parse(localStorage.getItem("weeklysync_milestone_tracker") || "null") || getDefaultMilestoneTrackerData();
+
+function saveMilestoneTrackerLocal() {
+  localStorage.setItem("weeklysync_milestone_tracker", JSON.stringify(state.milestoneTracker));
+}
+
+function countWorkingDaysMonToFri(startIso, endIso) {
+  if (!startIso || !endIso) return 0;
+  const [sy, sm, sd] = startIso.split("-").map(Number);
+  const [ey, em, ed] = endIso.split("-").map(Number);
+  if (!sy || !ey) return 0;
+  const start = new Date(sy, sm - 1, sd);
+  const end = new Date(ey, em - 1, ed);
+  if (isNaN(start) || isNaN(end) || end < start) return 0;
+
+  let count = 0;
+  const cur = new Date(start);
+  while (cur <= end) {
+    const day = cur.getDay(); // 0 = Sun, 6 = Sat
+    if (day >= 1 && day <= 5) count++;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return count;
+}
+
+function formatUsShortDate(isoStr) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || "";
+  const [y, m, d] = isoStr.split("-").map(Number);
+  return `${m}/${d}/${y}`;
+}
+
+function computeMilestoneRowMetrics(m, denominatorDays) {
+  const denom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const activities = Number(m.activities) || 0;
+  const planDay =
+    typeof m.planDayOverride === "number" && !isNaN(m.planDayOverride)
+      ? m.planDayOverride
+      : countWorkingDaysMonToFri(m.start, m.finishSoFar);
+  const actualDay =
+    typeof m.actualDayOverride === "number" && !isNaN(m.actualDayOverride)
+      ? m.actualDayOverride
+      : countWorkingDaysMonToFri(m.start, m.today);
+
+  const totalPlannedDate = planDay * activities;
+  const totalActualDate = actualDay * activities;
+  const plannedCompletedRaw = ((planDay * activities) / denom) * 100;
+  const actualCompletedRaw = ((actualDay * activities) / denom) * 100;
+  const deviationRaw = plannedCompletedRaw - actualCompletedRaw;
+
+  return {
+    planDay,
+    actualDay,
+    totalPlannedDate,
+    totalActualDate,
+    plannedCompletedRaw,
+    actualCompletedRaw,
+    deviationRaw,
+    plannedCompleted: Number(plannedCompletedRaw.toFixed(2)),
+    actualCompleted: Number(actualCompletedRaw.toFixed(2)),
+    deviation: Number(deviationRaw.toFixed(2))
+  };
+}
+
+function injectMilestoneTrackerSection() {
+  const homeSec = document.getElementById("homeSection");
+  const kpiRow = document.getElementById("kpiRow");
+  if (!homeSec || document.getElementById("milestoneTrackerCard")) return;
+
+  // Rename primary nav tab label to reflect Executive Summary & WBS Report
+  document.querySelectorAll('[data-nav-target="homeSection"]').forEach((el) => {
+    el.innerHTML = '<i class="bi bi-grid-1x2-fill me-1"></i> Executive Summary &amp; WBS Report';
+  });
+
+  const card = document.createElement("div");
+  card.id = "milestoneTrackerCard";
+  card.className = "card mb-3 shadow-sm border-0";
+  card.innerHTML = `
+    <div class="card-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
+         style="background-color: #6f1d6c; border-bottom: 3px solid #a88938;">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-calculator-fill" style="color: #f2c94c;"></i>
+        <span class="fw-bold">CBS Upgrade Scope &amp; Milestone Completion Tracker</span>
+        <span id="milestoneViewModeBadge" class="badge bg-warning text-dark"></span>
+      </div>
+      <div id="milestoneAdminControls" class="d-flex flex-wrap align-items-center gap-2">
+        <div class="input-group input-group-sm" style="width: 195px;" title="Total project sum of days denominator">
+          <span class="input-group-text bg-light fw-semibold">Total Days</span>
+          <input type="number" id="milestoneTotalDaysInput" class="form-control fw-bold" min="1" step="1" />
+        </div>
+        <button type="button" id="addMilestoneScopeBtn" class="btn btn-sm btn-outline-light">
+          <i class="bi bi-folder-plus"></i> + Add Scope
+        </button>
+        <button type="button" id="exportMilestoneExcelBtn" class="btn btn-sm btn-warning fw-semibold text-dark">
+          <i class="bi bi-file-earmark-spreadsheet"></i> Export Scope .xlsx
+        </button>
+      </div>
+    </div>
+
+    <div class="card-body p-3 bg-white">
+      <!-- Top Bar Graph & Pie Chart for Scope & Milestone Completion -->
+      <div class="row g-3 mb-3 align-items-center">
+        <div class="col-lg-7">
+          <div class="p-2 border rounded bg-light" style="height: 265px; position: relative;">
+            <canvas id="milestoneBarChartCanvas"></canvas>
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="p-2 border rounded bg-light" style="height: 265px; position: relative;">
+            <canvas id="milestonePieChartCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scope & Milestone Calculation Grid (Full for Manager/Admin, Filtered for VP/Director/Team) -->
+      <div class="table-responsive">
+        <table id="milestoneTrackerTable" class="table table-bordered table-sm align-middle mb-0 small">
+          <thead id="milestoneTrackerHead"></thead>
+          <tbody id="milestoneTrackerBody"></tbody>
+        </table>
+      </div>
+      <div class="mt-2 d-flex flex-wrap justify-content-between align-items-center gap-2 text-muted" style="font-size: 0.75rem;">
+        <span>Formula: <strong>%Planned = ((Plan Day × Activities) / Total Days) × 100</strong> • <strong>%Actual = ((Actual Day × Activities) / Total Days) × 100</strong> • Working days Mon–Fri counted from Start Date.</span>
+        <span id="milestoneDeviationNote" class="fw-semibold text-danger"></span>
+      </div>
+    </div>
+  `;
+
+  if (kpiRow) {
+    homeSec.insertBefore(card, kpiRow);
+  } else {
+    homeSec.prepend(card);
+  }
+
+  document.getElementById("milestoneTotalDaysInput")?.addEventListener("change", (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (val > 0) {
+      state.milestoneTracker.totalProjectDays = val;
+      saveMilestoneTrackerLocal();
+      markUnsaved(true);
+      renderMilestoneTracker();
+    }
+  });
+
+  document.getElementById("addMilestoneScopeBtn")?.addEventListener("click", () => {
+    if (!canCurrentUserEdit()) return;
+    const title = prompt("Enter new Scope header (e.g. Digital Channels / Interfaces):");
+    if (!title || !title.trim()) return;
+    state.milestoneTracker.scopes.push({
+      id: `scope-${Date.now()}`,
+      title: title.trim(),
+      milestones: [
+        {
+          sno: 1,
+          name: "New Milestone",
+          durationDays: 10,
+          activities: 1,
+          start: "2026-11-01",
+          finish: "2026-11-13",
+          finishSoFar: "2026-11-13",
+          today: "2026-11-13"
+        }
+      ]
+    });
+    saveMilestoneTrackerLocal();
+    markUnsaved(true);
+    renderMilestoneTracker();
+  });
+
+  document.getElementById("exportMilestoneExcelBtn")?.addEventListener("click", exportMilestoneTrackerExcel);
+}
+
+function renderMilestoneTracker() {
+  const headEl = document.getElementById("milestoneTrackerHead");
+  const bodyEl = document.getElementById("milestoneTrackerBody");
+  if (!headEl || !bodyEl) return;
+
+  const editable = canCurrentUserEdit();
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+
+  const modeBadge = document.getElementById("milestoneViewModeBadge");
+  if (modeBadge) {
+    modeBadge.textContent = editable
+      ? "Manager / Developer Calculator View"
+      : `${state.user?.role || "Executive"} Summary View`;
+  }
+
+  const totalDaysInput = document.getElementById("milestoneTotalDaysInput");
+  if (totalDaysInput) {
+    totalDaysInput.value = denom;
+    totalDaysInput.disabled = !editable;
+  }
+  document.getElementById("addMilestoneScopeBtn")?.classList.toggle("d-none", !editable);
+
+  if (editable) {
+    headEl.innerHTML = `
+      <tr style="background-color: #2f2f2f; color: #ffffff;" class="text-center">
+        <th style="background-color: #2f2f2f; color: #fff; width: 46px;">S.No</th>
+        <th class="text-start" style="background-color: #2f2f2f; color: #fff; min-width: 210px;">Task Name</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 82px;">Duration</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 76px;">Activities</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 118px;">Start</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 118px;">Finish</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 118px;">Finish So Far</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 74px;">Plan Day</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 92px;">Total Planned Date</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 118px;">TODAY</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 76px;">Actual Day</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 92px;">Total Actual Date</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 98px;">%Planned Completed</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 98px;">%Actual Completed</th>
+        <th style="background-color: #c00000; color: #fff; width: 86px;">Deviation</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 42px;"></th>
+      </tr>
+    `;
+  } else {
+    // Filtered executive view for VP, Directors, and Team (matches image_626967.jpg)
+    headEl.innerHTML = `
+      <tr style="background-color: #2f2f2f; color: #ffffff;" class="text-center">
+        <th style="background-color: #2f2f2f; color: #fff; width: 52px;">S.No</th>
+        <th class="text-start" style="background-color: #2f2f2f; color: #fff; min-width: 240px;">Task Name</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 95px;">Duration</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 110px;">Start</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 110px;">Finish</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 125px;">%Planned Completed</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 125px;">%Actual Completed</th>
+        <th style="background-color: #c00000; color: #fff; width: 105px;">Deviation</th>
+      </tr>
+    `;
+  }
+
+  bodyEl.innerHTML = "";
+  let grandPlannedRaw = 0;
+  let grandActualRaw = 0;
+  const chartLabels = [];
+  const chartPlannedSeries = [];
+  const chartActualSeries = [];
+
+  (state.milestoneTracker?.scopes || []).forEach((scope, sIdx) => {
+    // Scope Header Row (e.g., Main Bank, Subsidiary Bank)
+    const scopeTr = document.createElement("tr");
+    scopeTr.style.backgroundColor = "#a6a6a6";
+    if (editable) {
+      scopeTr.innerHTML = `
+        <td style="background-color: #a6a6a6;"></td>
+        <td colspan="13" class="fw-bold text-dark" style="background-color: #a6a6a6;" data-scope-title="${sIdx}">${scope.title}</td>
+        <td style="background-color: #ff0000;"></td>
+        <td class="text-center" style="background-color: #a6a6a6;">
+          <button type="button" class="btn btn-sm btn-dark py-0 px-1" style="font-size: 0.7rem;" data-add-ms="${sIdx}" title="Add Milestone under ${scope.title}">+ MS</button>
+        </td>
+      `;
+    } else {
+      scopeTr.innerHTML = `
+        <td style="background-color: #a6a6a6;"></td>
+        <td colspan="6" class="fw-bold text-dark" style="background-color: #a6a6a6;">${scope.title}</td>
+        <td style="background-color: #ff0000;"></td>
+      `;
+    }
+    bodyEl.appendChild(scopeTr);
+
+    (scope.milestones || []).forEach((m, mIdx) => {
+      const calc = computeMilestoneRowMetrics(m, denom);
+      grandPlannedRaw += calc.plannedCompletedRaw;
+      grandActualRaw += calc.actualCompletedRaw;
+
+      const shortScope = scope.title.replace(/\s*Bank\s*/i, "").trim();
+      const shortName = m.name.length > 22 ? m.name.slice(0, 22) + "…" : m.name;
+      chartLabels.push(`${shortScope}: ${shortName}`);
+      chartPlannedSeries.push(calc.plannedCompleted);
+      chartActualSeries.push(calc.actualCompleted);
+
+      const tr = document.createElement("tr");
+      const actualBehind = calc.actualCompleted < calc.plannedCompleted;
+
+      if (editable) {
+        tr.innerHTML = `
+          <td class="text-center fw-semibold">${m.sno || mIdx + 1}</td>
+          <td class="fw-medium" data-s="${sIdx}" data-m="${mIdx}" data-k="name">${m.name}</td>
+          <td class="text-center" data-s="${sIdx}" data-m="${mIdx}" data-k="durationDays">${m.durationDays} days</td>
+          <td class="text-center fw-semibold" data-s="${sIdx}" data-m="${mIdx}" data-k="activities">${m.activities}</td>
+          <td class="p-1" style="background-color: #fce4d6;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.start || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="start" /></td>
+          <td class="p-1" style="background-color: #fce4d6;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.finish || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="finish" /></td>
+          <td class="p-1" style="background-color: #f4b6e6;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.finishSoFar || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="finishSoFar" /></td>
+          <td class="text-center fw-bold" style="background-color: #f4b6e6;" data-s="${sIdx}" data-m="${mIdx}" data-k="planDayOverride" title="Auto-counted Mon–Fri from Start to Finish So Far (click to override)">${calc.planDay}</td>
+          <td class="text-center fw-bold" style="background-color: #f4b6e6;">${calc.totalPlannedDate}</td>
+          <td class="p-1" style="background-color: #9ae5c3;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
+          <td class="text-center fw-bold" style="background-color: #9ae5c3;" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
+          <td class="text-center fw-bold" style="background-color: #9ae5c3;">${calc.totalActualDate}</td>
+          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}%</td>
+          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${calc.actualCompleted.toFixed(2)}%</td>
+          <td style="background-color: #ff0000;"></td>
+          <td class="text-center">
+            <button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-ms-s="${sIdx}" data-del-ms-m="${mIdx}" title="Delete milestone"><i class="bi bi-trash"></i></button>
+          </td>
+        `;
+      } else {
+        tr.innerHTML = `
+          <td class="text-center fw-semibold">${m.sno || mIdx + 1}</td>
+          <td class="fw-medium">${m.name}</td>
+          <td class="text-center">${m.durationDays} days</td>
+          <td class="text-center" style="background-color: #fce4d6;">${formatUsShortDate(m.start)}</td>
+          <td class="text-center" style="background-color: #fce4d6;">${formatUsShortDate(m.finish)}</td>
+          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}%</td>
+          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${calc.actualCompleted.toFixed(2)}%</td>
+          <td style="background-color: #ff0000;"></td>
+        `;
+      }
+
+      bodyEl.appendChild(tr);
+    });
+  });
+
+  const totalPlannedPct = Number(grandPlannedRaw.toFixed(2));
+  const totalActualPct = Number(grandActualRaw.toFixed(2));
+  const totalDeviationPct = Number((grandPlannedRaw - grandActualRaw).toFixed(2));
+
+  // Status Summary Footer Row (matches blue "Status" row in image_62662a.jpg and image_626967.jpg)
+  const statusTr = document.createElement("tr");
+  if (editable) {
+    statusTr.innerHTML = `
+      <td style="background-color: #00b0f0;"></td>
+      <td colspan="11" class="fw-bold text-dark" style="background-color: #00b0f0;">Status</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}%</td>
+      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}%</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}%</td>
+      <td class="bg-white"></td>
+    `;
+  } else {
+    statusTr.innerHTML = `
+      <td style="background-color: #00b0f0;"></td>
+      <td colspan="4" class="fw-bold text-dark" style="background-color: #00b0f0;">Status</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}%</td>
+      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}%</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}%</td>
+    `;
+  }
+  bodyEl.appendChild(statusTr);
+
+  const devNote = document.getElementById("milestoneDeviationNote");
+  if (devNote) {
+    devNote.textContent = `Overall Planned: ${totalPlannedPct.toFixed(2)}% | Actual: ${totalActualPct.toFixed(2)}% | Deviation: ${totalDeviationPct.toFixed(2)}%`;
+  }
+
+  // Bind inline edits for Manager & Developer
+  if (editable) {
+    bodyEl.querySelectorAll("[data-scope-title]").forEach((el) => {
+      el.contentEditable = "true";
+      el.addEventListener("blur", () => {
+        const sIdx = Number(el.dataset.scopeTitle);
+        const txt = el.textContent.trim();
+        if (txt && state.milestoneTracker.scopes[sIdx].title !== txt) {
+          state.milestoneTracker.scopes[sIdx].title = txt;
+          saveMilestoneTrackerLocal();
+          markUnsaved(true);
+          renderMilestoneTracker();
+        }
+      });
+    });
+
+    bodyEl.querySelectorAll("[data-s][data-m][data-k]").forEach((el) => {
+      el.contentEditable = "true";
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          el.blur();
+        }
+      });
+      el.addEventListener("blur", () => {
+        const sIdx = Number(el.dataset.s);
+        const mIdx = Number(el.dataset.m);
+        const key = el.dataset.k;
+        const ms = state.milestoneTracker.scopes[sIdx]?.milestones[mIdx];
+        if (!ms) return;
+        const raw = el.textContent.trim();
+        if (key === "name") {
+          ms.name = raw || ms.name;
+        } else if (key === "durationDays" || key === "activities") {
+          const num = parseFloat(raw.replace(/[^0-9.]/g, ""));
+          if (!isNaN(num)) ms[key] = num;
+        } else if (key === "planDayOverride" || key === "actualDayOverride") {
+          if (raw === "") {
+            delete ms[key];
+          } else {
+            const num = parseFloat(raw.replace(/[^0-9.]/g, ""));
+            if (!isNaN(num)) ms[key] = num;
+          }
+        }
+        saveMilestoneTrackerLocal();
+        markUnsaved(true);
+        renderMilestoneTracker();
+      });
+    });
+
+    bodyEl.querySelectorAll("[data-date-s]").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const sIdx = Number(inp.dataset.dateS);
+        const mIdx = Number(inp.dataset.dateM);
+        const key = inp.dataset.dateK;
+        const ms = state.milestoneTracker.scopes[sIdx]?.milestones[mIdx];
+        if (!ms) return;
+        ms[key] = inp.value;
+        if (key === "start" || key === "finishSoFar") delete ms.planDayOverride;
+        if (key === "start" || key === "today") delete ms.actualDayOverride;
+        saveMilestoneTrackerLocal();
+        markUnsaved(true);
+        renderMilestoneTracker();
+      });
+    });
+
+    bodyEl.querySelectorAll("[data-add-ms]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sIdx = Number(btn.dataset.addMs);
+        const scope = state.milestoneTracker.scopes[sIdx];
+        if (!scope) return;
+        const name = prompt(`Add Milestone under "${scope.title}":`);
+        if (!name || !name.trim()) return;
+        const durationDays = parseInt(prompt("Duration (working days):", "10") || "10", 10) || 10;
+        const activities = parseInt(prompt("Number of Activities:", "1") || "1", 10) || 1;
+        scope.milestones.push({
+          sno: scope.milestones.length + 1,
+          name: name.trim(),
+          durationDays,
+          activities,
+          start: "2026-11-01",
+          finish: "2026-11-13",
+          finishSoFar: "2026-11-13",
+          today: "2026-11-13"
+        });
+        saveMilestoneTrackerLocal();
+        markUnsaved(true);
+        renderMilestoneTracker();
+      });
+    });
+
+    bodyEl.querySelectorAll("[data-del-ms-s]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sIdx = Number(btn.dataset.delMsS);
+        const mIdx = Number(btn.dataset.delMsM);
+        const scope = state.milestoneTracker.scopes[sIdx];
+        if (!scope) return;
+        scope.milestones.splice(mIdx, 1);
+        scope.milestones.forEach((item, idx) => {
+          item.sno = idx + 1;
+        });
+        saveMilestoneTrackerLocal();
+        markUnsaved(true);
+        renderMilestoneTracker();
+      });
+    });
+  }
+
+  renderMilestoneTrackerCharts(chartLabels, chartPlannedSeries, chartActualSeries, totalPlannedPct, totalActualPct, totalDeviationPct);
+}
+
+function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, totalPlannedPct, totalActualPct, totalDeviationPct) {
+  if (!window.Chart) return;
+  const barCanvas = document.getElementById("milestoneBarChartCanvas");
+  const pieCanvas = document.getElementById("milestonePieChartCanvas");
+  if (!barCanvas || !pieCanvas) return;
+
+  if (milestoneBarChartInstance) milestoneBarChartInstance.destroy();
+  milestoneBarChartInstance = new window.Chart(barCanvas, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: "%Planned Completed",
+          data: plannedSeries,
+          backgroundColor: "#d946ef",
+          borderRadius: 4
+        },
+        {
+          label: "%Actual Completed",
+          data: actualSeries,
+          backgroundColor: "#10b981",
+          borderRadius: 4
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        title: {
+          display: true,
+          text: "Scope Milestones — %Planned vs. %Actual Completed",
+          color: "#6f1d6c",
+          font: { weight: "bold", size: 12 }
+        },
+        legend: { position: "bottom" }
+      },
+      scales: {
+        y: { beginAtZero: true, ticks: { callback: (v) => `${v}%` } }
+      }
+    }
+  });
+
+  const remainingPct = Math.max(0, Number((100 - totalPlannedPct).toFixed(2)));
+  const absDev = Math.max(0, Number(Math.abs(totalDeviationPct).toFixed(2)));
+
+  if (milestonePieChartInstance) milestonePieChartInstance.destroy();
+  milestonePieChartInstance = new window.Chart(pieCanvas, {
+    type: "pie",
+    data: {
+      labels: [
+        `Actual Completed (${totalActualPct.toFixed(2)}%)`,
+        `Deviation Gap (${absDev.toFixed(2)}%)`,
+        `Remaining Scope (${remainingPct.toFixed(2)}%)`
+      ],
+      datasets: [
+        {
+          data: [totalActualPct, absDev, remainingPct],
+          backgroundColor: ["#10b981", "#ef4444", "#6f1d6c"],
+          borderWidth: 2,
+          borderColor: "#ffffff"
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        title: {
+          display: true,
+          text: `Overall Program Completion & Deviation (${totalPlannedPct.toFixed(2)}% Plan)`,
+          color: "#6f1d6c",
+          font: { weight: "bold", size: 12 }
+        },
+        legend: { position: "bottom" }
+      }
+    }
+  });
+}
+
+async function exportMilestoneTrackerExcel() {
+  const filename = `CBS_Scope_Milestone_Status_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+
+  if (!window.ExcelJS) {
+    alert("Excel formatter is still loading. Please try again in 2 seconds.");
+    return;
+  }
+
+  const wb = new window.ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Scope & Milestone Status");
+
+  const headers = [
+    "S.No", "Task Name", "Duration", "Activities", "Start", "Finish",
+    "Finish So Far", "Plan Day", "Total Planned Date", "TODAY",
+    "Actual Day", "Total Actual Date", "%Planned Completed", "%Actual Completed", "Deviation"
+  ];
+  const hRow = ws.getRow(1);
+  hRow.height = 26;
+  headers.forEach((h, i) => {
+    const cell = hRow.getCell(i + 1);
+    cell.value = h;
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: i === 14 ? "FFFF0000" : "FF2F2F2F" } };
+    cell.alignment = { vertical: "middle", horizontal: i === 1 ? "left" : "center", wrapText: true };
+  });
+
+  let rowCursor = 2;
+  const pctPlanCells = [];
+  const pctActualCells = [];
+
+  (state.milestoneTracker?.scopes || []).forEach((scope) => {
+    const sRow = ws.getRow(rowCursor++);
+    sRow.getCell(2).value = scope.title;
+    sRow.getCell(2).font = { bold: true };
+    for (let c = 1; c <= 14; c++) {
+      sRow.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFA6A6A6" } };
+    }
+    sRow.getCell(15).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF0000" } };
+
+    (scope.milestones || []).forEach((m) => {
+      const rIdx = rowCursor++;
+      const r = ws.getRow(rIdx);
+      const calc = computeMilestoneRowMetrics(m, denom);
+
+      r.getCell(1).value = m.sno;
+      r.getCell(2).value = m.name;
+      r.getCell(3).value = `${m.durationDays} days`;
+      r.getCell(4).value = m.activities;
+      r.getCell(5).value = formatUsShortDate(m.start);
+      r.getCell(6).value = formatUsShortDate(m.finish);
+      r.getCell(7).value = formatUsShortDate(m.finishSoFar);
+      r.getCell(8).value = calc.planDay;
+      r.getCell(9).value = { formula: `H${rIdx}*D${rIdx}`, result: calc.totalPlannedDate };
+      r.getCell(10).value = formatUsShortDate(m.today);
+      r.getCell(11).value = calc.actualDay;
+      r.getCell(12).value = { formula: `K${rIdx}*D${rIdx}`, result: calc.totalActualDate };
+      r.getCell(13).value = { formula: `((H${rIdx}*D${rIdx})/${denom})*100`, result: calc.plannedCompleted };
+      r.getCell(14).value = { formula: `((K${rIdx}*D${rIdx})/${denom})*100`, result: calc.actualCompleted };
+
+      r.getCell(13).numFmt = "0.00";
+      r.getCell(14).numFmt = "0.00";
+
+      [5, 6].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE4D6" } }));
+      [7, 8, 9, 13].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF4B6E6" } }));
+      [10, 11, 12, 14].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF9AE5C3" } }));
+      r.getCell(15).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF0000" } };
+
+      pctPlanCells.push(`M${rIdx}`);
+      pctActualCells.push(`N${rIdx}`);
+    });
+  });
+
+  const statusRowIdx = rowCursor;
+  const stRow = ws.getRow(statusRowIdx);
+  stRow.getCell(2).value = "Status";
+  stRow.getCell(2).font = { bold: true };
+  for (let c = 1; c <= 12; c++) {
+    stRow.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF00B0F0" } };
+  }
+  const planSumFormula = pctPlanCells.length ? `SUM(${pctPlanCells.join(",")})` : "0";
+  const actualSumFormula = pctActualCells.length ? `SUM(${pctActualCells.join(",")})` : "0";
+
+  stRow.getCell(13).value = { formula: planSumFormula };
+  stRow.getCell(14).value = { formula: actualSumFormula };
+  stRow.getCell(15).value = { formula: `M${statusRowIdx}-N${statusRowIdx}` };
+  [13, 14, 15].forEach((c) => {
+    stRow.getCell(c).numFmt = "0.00";
+    stRow.getCell(c).font = { bold: true, color: { argb: c === 14 ? "FF008000" : "FFFF0000" } };
+  });
+
+  ws.columns = [
+    { width: 7 }, { width: 42 }, { width: 12 }, { width: 10 }, { width: 13 }, { width: 13 },
+    { width: 14 }, { width: 10 }, { width: 16 }, { width: 13 }, { width: 11 }, { width: 16 },
+    { width: 18 }, { width: 18 }, { width: 14 }
+  ];
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 async function init() {
   ensureInitialUsersPresent();
   enforceStrictLoginGate();
@@ -697,6 +1379,7 @@ async function init() {
   injectPreparePowerPointButton();
   ensureExternalVisualLibraries();
   injectCommentsSection();
+  injectMilestoneTrackerSection();
   injectDashboardStatusCharts();
   applyCbeLogoAcrossPortal();
   renderExecBrief();
@@ -3340,6 +4023,11 @@ function normalizeSheetsMap(rawSheets) {
           state.slidesApprovalMeta = rows[0].slidesApprovalMeta;
           localStorage.setItem("weeklysync_slides_approval", JSON.stringify(state.slidesApprovalMeta));
         }
+        if (rows[0].milestoneTracker) {
+          state.milestoneTracker = rows[0].milestoneTracker;
+          saveMilestoneTrackerLocal();
+          renderMilestoneTracker();
+        }
         if (rows[0].cbeLogoDataUrl) {
           state.cbeLogoDataUrl = rows[0].cbeLogoDataUrl;
           localStorage.setItem("weeklysync_cbe_logo", state.cbeLogoDataUrl);
@@ -3526,6 +4214,7 @@ async function syncWorkbookToJavaBackend(file = null) {
         execBrief: state.execBrief,
         meeting: state.meeting,
         slidesApprovalMeta: state.slidesApprovalMeta,
+        milestoneTracker: state.milestoneTracker,
         cbeLogoDataUrl: state.cbeLogoDataUrl.startsWith("data:image") ? state.cbeLogoDataUrl : ""
       }
     ]
@@ -3611,6 +4300,7 @@ function renderWorkspace() {
   renderActiveTable();
   updateKpiCards();
   populateCommentWbsDropdown();
+  renderMilestoneTracker();
   renderDashboardStatusCharts();
 }
 
@@ -4373,6 +5063,7 @@ function ensureExternalVisualLibraries() {
     c.id = "chartjsCdnScript";
     c.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js";
     c.onload = () => {
+      renderMilestoneTracker();
       renderDashboardStatusCharts();
       renderSlideDeckComparisonChart();
     };
