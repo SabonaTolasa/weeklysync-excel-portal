@@ -3,12 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#842580" />
+  <meta name="theme-color" content="#6f1d6c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="CBS Portal" />
+  <meta name="application-name" content="CBS Portal" />
   <meta name="description" content="Commercial Bank of Ethiopia — Core Banking System (CBS) Upgrade & Weekly WBS Reporting Portal." />
-  <title>Commercial Bank of Ethiopia — CBS Upgrade Portal</title>
+  <title>CBS Portal</title>
 
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./cbe-logo.png" />
+  <link rel="shortcut icon" type="image/png" href="./cbe-logo.png" />
   <link rel="apple-touch-icon" href="./cbe-logo.png" />
 
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
@@ -17,11 +22,11 @@
 </head>
 <body>
 
-  <!-- Top CBE Purple Utility Bar (matches combanketh.et) -->
+  <!-- Top CBE Purple Utility Bar -->
   <div class="cbe-top-strip py-1 px-3">
     <div class="container-fluid d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div>
-        <span>Core Banking System Modernization</span>
+        <span>Core Banking System Upgrade</span>
         <span class="mx-2">•</span>
         <span class="gold-highlight">Transact R16/R17 TAFC → R26 TAFJ</span>
       </div>
@@ -36,9 +41,9 @@
   <nav class="navbar navbar-expand-lg sticky-top cbe-main-navbar px-3 py-2">
     <div class="container-fluid">
       <a class="navbar-brand d-flex align-items-center gap-2" href="#home" data-nav-target="homeSection">
-       <span class="cbe-logo-badge" aria-hidden="true">
-         <img src="./cbe-logo.png" alt="CBE Logo" style="width: 32px; height: 32px; object-fit: contain; border-radius: 50%;" />
-       </span>
+        <span class="cbe-logo-badge" aria-hidden="true">
+          <img src="./cbe-logo.png" alt="CBE Logo" style="width: 32px; height: 32px; object-fit: contain; border-radius: 50%;" />
+        </span>
         <div class="lh-sm">
           <div class="cbe-brand-amharic">የኢትዮጵያ ንግድ ባንክ</div>
           <div class="cbe-brand-english">Commercial Bank of Ethiopia</div>
@@ -110,8 +115,8 @@
         <div class="col-6 col-md-3">
           <div class="card kpi-card h-100">
             <div class="card-body py-2 px-3">
-              <div class="text-muted small">Program Progress (Actual / Plan)</div>
-              <div id="kpiNumericSum" class="fs-4 fw-bold cbe-purple-text">0</div>
+              <div class="text-muted small">Program Progress</div>
+              <div id="kpiNumericSum" class="fs-4 fw-bold cbe-purple-text">0%</div>
             </div>
           </div>
         </div>
@@ -202,12 +207,12 @@
     <!-- ==================== SECTION 2: ABOUT CBS UPGRADE ==================== -->
     <section id="aboutCbsSection" class="portal-view d-none">
       <div class="hero-banner-cbe p-4 mb-4">
-        <span class="badge bg-warning text-dark mb-2 fw-semibold">Strategic Core Modernization</span>
+        <span class="badge bg-warning text-dark mb-2 fw-semibold">Strategic Core Upgrade</span>
         <h2 class="fw-bold mb-2">
           Temenos Transact <span style="color: #f2c94c;">R16 to R26</span> Core Banking Upgrade
         </h2>
         <p class="mb-0 col-lg-9 opacity-75">
-          Commercial Bank of Ethiopia is modernizing its core banking infrastructure from legacy TAFC (R16) to cloud-ready Java architecture on <strong>TAFJ (R26)</strong> and <strong>JDK 21</strong>, enhancing transaction throughput, digital channel resilience, and real-time integration across CBE SuperApp, CBE Birr, and CBE Next.
+          Commercial Bank of Ethiopia is upgrading its core banking infrastructure from legacy TAFC (R16) to cloud-ready Java architecture on <strong>TAFJ (R26)</strong> and <strong>JDK 21</strong>, enhancing transaction throughput, digital channel resilience, and real-time integration across CBE SuperApp, CBE Birr, and CBE Next.
         </p>
       </div>
 
@@ -242,7 +247,7 @@
       </div>
 
       <div class="card p-3 p-md-4">
-        <h5 class="fw-bold cbe-purple-text mb-3"><i class="bi bi-milestone me-2"></i>Key Program Phases Tracked in WeeklySync</h5>
+        <h5 class="fw-bold cbe-purple-text mb-3"><i class="bi bi-milestone me-2"></i>Key Program Phases Tracked in CBS Portal</h5>
         <div class="row g-2 small text-muted">
           <div class="col-md-6"><strong class="text-dark">Phase 1 — Foundation:</strong> Project Initiation, Familiarization Training, Test Design, and Environment Preparation.</div>
           <div class="col-md-6"><strong class="text-dark">Phase 2 — Core Iterations:</strong> Technical Upgrade Iterations 1–3 (R17/R16 to R26) and Issue Resolution.</div>
@@ -272,7 +277,7 @@
               <li><strong class="text-dark">Program Manager:</strong> Uploads weekly MS Project WBS exports, updates milestone completion percentages, and publishes status updates.</li>
               <li><strong class="text-dark">VPs &amp; Directors:</strong> Monitor executive program progress, inspect workstream summaries, and review behind-plan variances in real time.</li>
               <li><strong class="text-dark">Engineering &amp; QA Teams:</strong> Track active sprint activities, expand milestone details, and export schedule snapshots.</li>
-              <li><strong class="text-dark">Platform Developer:</strong> Administers user access, security credentials, cloud API synchronization, and Android APK distribution.</li>
+              <li><strong class="text-dark">Platform Developer:</strong> Administers user access, security credentials, cloud API synchronization, and mobile app distribution.</li>
             </ul>
           </div>
         </div>
@@ -311,23 +316,8 @@
     </div>
   </footer>
 
-  <!-- Fixed Bottom APK Download Banner -->
-  <div id="apkBanner" class="apk-download-bar px-3 py-2">
-    <div class="container-fluid d-flex align-items-center justify-content-between gap-2">
-      <div class="d-flex align-items-center gap-2 small">
-        <i class="bi bi-android2 cbe-purple-text fs-5"></i>
-        <span>Install <strong>CBE CBS Upgrade</strong> Android APK for mobile executive &amp; team access.</span>
-      </div>
-      <div class="d-flex align-items-center gap-2">
-        <a id="apkDownloadLink" href="./cbsreport.apk" download="cbsreport.apk" class="btn btn-sm btn-cbe-primary fw-semibold text-nowrap">
-          Download APK
-        </a>
-        <button id="dismissApkBannerBtn" class="btn btn-sm btn-link text-muted p-0 px-1" aria-label="Dismiss">
-          <i class="bi bi-x-lg"></i>
-        </button>
-      </div>
-    </div>
-  </div>
+  <!-- Hidden legacy banner placeholder (app.js renders the bottom card above footer) -->
+  <div id="apkBanner" class="d-none"></div>
 
   <!-- Authorized User Login Modal -->
   <div class="modal fade" id="authModal" data-bs-backdrop="static" tabindex="-1" aria-hidden="true">
@@ -358,15 +348,13 @@
               <label class="form-label small text-muted fw-semibold">Password (Default initial password: 2026)</label>
               <input type="password" id="adminPinInput" class="form-control" placeholder="Enter your password" required />
             </div>
-            <button type="submit" class="btn btn-cbe-primary w-100 fw-semibold">Sign In to CBE Portal</button>
+            <button type="submit" class="btn btn-cbe-primary w-100 fw-semibold">Sign In to CBS Portal</button>
           </form>
         </div>
       </div>
     </div>
   </div>
 
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
