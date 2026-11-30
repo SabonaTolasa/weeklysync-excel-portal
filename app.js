@@ -425,7 +425,9 @@ async function init() {
   injectMeetingCountdownCard();
   injectWbsFilterBar();
   injectPreparePowerPointButton();
+  ensureExternalVisualLibraries();
   injectCommentsSection();
+  injectDashboardStatusCharts();
   applyCbeLogoAcrossPortal();
   renderExecBrief();
   renderMeetingCard();
@@ -1328,6 +1330,8 @@ function renderProjectSlideDeck() {
     </div>
   `;
 
+  renderSlideDeckComparisonChart();
+
   if (editable) {
     const markDraftModified = () => {
       saveSlideDraftLocally(true);
@@ -1820,6 +1824,8 @@ function updateRolePowerPointButtons() {
   const pptBtn = document.getElementById("exportPptBtn");
   if (!pptBtn) return;
   const editable = canCurrentUserEdit();
+  renderSlideDeckComparisonChart();
+
   if (editable) {
     pptBtn.className = "btn btn-sm btn-warning fw-semibold text-dark";
     pptBtn.title = "Open Draft Slide Editor to modify and approve weekly PowerPoint report";
@@ -3299,6 +3305,7 @@ function renderWorkspace() {
   renderActiveTable();
   updateKpiCards();
   populateCommentWbsDropdown();
+  renderDashboardStatusCharts();
 }
 
 function renderSheetTabs() {
@@ -3417,6 +3424,8 @@ function renderActiveTable() {
     varTh.textContent = "Status / Variance";
     headRow.appendChild(varTh);
   }
+  renderSlideDeckComparisonChart();
+
   if (editable) {
     const actionTh = document.createElement("th");
     actionTh.textContent = "Actions";
@@ -3479,7 +3488,9 @@ function renderActiveTable() {
 
         const textSpan = document.createElement("span");
         textSpan.textContent = String(cellText).trim();
-        if (editable) {
+        renderSlideDeckComparisonChart();
+
+  if (editable) {
           textSpan.contentEditable = "true";
           textSpan.addEventListener("blur", () => {
             const updatedText = textSpan.textContent.trim();
@@ -3540,7 +3551,9 @@ function renderActiveTable() {
         pctSpan.className = `fw-semibold ${node.actualNum === 100 ? "text-success" : ""}`;
         pctSpan.textContent = cellText;
 
-        if (editable) {
+        renderSlideDeckComparisonChart();
+
+  if (editable) {
           pctSpan.contentEditable = "true";
           pctSpan.style.minWidth = "38px";
           pctSpan.style.cursor = "text";
@@ -3609,7 +3622,9 @@ function renderActiveTable() {
       } else if (col === durCol) {
         const cleanDays = formatDurationNumber(cellText);
         td.textContent = cleanDays;
-        if (editable) {
+        renderSlideDeckComparisonChart();
+
+  if (editable) {
           td.contentEditable = "true";
           attachZeroAutoClear(td);
           td.addEventListener("keydown", (e) => {
@@ -3635,7 +3650,9 @@ function renderActiveTable() {
           if (node.variance !== null && node.variance < 0) td.classList.add("text-danger");
         }
 
-        if (editable) {
+        renderSlideDeckComparisonChart();
+
+  if (editable) {
           td.contentEditable = "true";
           attachZeroAutoClear(td);
           td.addEventListener("keydown", (e) => {
@@ -3678,7 +3695,9 @@ function renderActiveTable() {
       tr.appendChild(statusTd);
     }
 
-    if (editable) {
+    renderSlideDeckComparisonChart();
+
+  if (editable) {
       const actionTd = document.createElement("td");
       actionTd.className = "text-nowrap";
 
@@ -3916,9 +3935,7 @@ function bindEvents() {
     renderActiveTable();
   });
 
-  document.getElementById("exportExcelBtn")?.addEventListener("click", () => {
-    exportWorkbookToXlsx(state.sheets, `CBE_CBS_Report_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  });
+  document.getElementById("exportExcelBtn")?.addEventListener("click", exportExactCbsWorkbookWithDropdowns);
 
   document.getElementById("switchUserBtn")?.addEventListener("click", () => {
     forceUnblockPageOverlay();
@@ -4019,6 +4036,499 @@ function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").then((reg) => reg.update()).catch(console.error);
   }
+}
+
+
+/* ==================== 9. EXACT CBS EXCEL EXPORT (OUTLINE GROUPING + DROPDOWNS) & CHARTS ==================== */
+
+let statusBarChartInstance = null;
+let statusPieChartInstance = null;
+let slidesCompareChartInstance = null;
+
+function ensureExternalVisualLibraries() {
+  if (!window.Chart && !document.getElementById("chartjsCdnScript")) {
+    const c = document.createElement("script");
+    c.id = "chartjsCdnScript";
+    c.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js";
+    c.onload = () => {
+      renderDashboardStatusCharts();
+      renderSlideDeckComparisonChart();
+    };
+    document.head.appendChild(c);
+  }
+  if (!window.JSZip && !document.getElementById("jszipCdnScript")) {
+    const z = document.createElement("script");
+    z.id = "jszipCdnScript";
+    z.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+    document.head.appendChild(z);
+  }
+  if (!window.ExcelJS && !document.getElementById("exceljsCdnScript")) {
+    const e = document.createElement("script");
+    e.id = "exceljsCdnScript";
+    e.src = "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js";
+    document.head.appendChild(e);
+  }
+}
+
+function colIndexToExcelLetter(colIdxZeroBased) {
+  let n = colIdxZeroBased + 1;
+  let s = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    s = String.fromCharCode(65 + rem) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+
+async function exportExactCbsWorkbookWithDropdowns() {
+  const filename = `CBE_CBS_Upgrade_Report_${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+  // Use ExcelJS if loaded so we get exact CBE purple/gold styling, WBS outline (+/-) collapse groups, AND native Excel Data Validation dropdowns
+  if (window.ExcelJS) {
+    try {
+      const wb = new window.ExcelJS.Workbook();
+      wb.creator = "Commercial Bank of Ethiopia - CBS Portal";
+      wb.created = new Date();
+
+      for (const [sheetName, rawRows] of Object.entries(state.sheets)) {
+        const safeSheetName = sheetName.replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Sheet1";
+        const ws = wb.addWorksheet(safeSheetName, {
+          views: [{ state: "frozen", ySplit: 4 }],
+          properties: { outlineLevelRow: 7 }
+        });
+
+        const wbsNodes = recalculateMainTaskRollups(rawRows);
+        const baseCols = rawRows.length > 0 ? Object.keys(rawRows[0]) : ["Task Name", "Duration", "Start", "Finish", "% Compl", "%Plan complete"];
+        const hasStatusCol = baseCols.some((c) => /status|variance/i.test(c));
+        const exportCols = hasStatusCol ? [...baseCols] : [...baseCols, "Status / Variance"];
+        const totalCols = exportCols.length;
+        const lastColLetter = colIndexToExcelLetter(totalCols - 1);
+
+        // Title Banner Row 1 & Row 2
+        ws.mergeCells(`A1:${lastColLetter}1`);
+        const r1 = ws.getCell("A1");
+        r1.value = "COMMERCIAL BANK OF ETHIOPIA — CORE BANKING SYSTEM (CBS) R26 UPGRADE";
+        r1.font = { name: "Calibri", size: 13, bold: true, color: { argb: "FFFFFFFF" } };
+        r1.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF6F1D6C" } };
+        r1.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+        ws.getRow(1).height = 26;
+
+        ws.mergeCells(`A2:${lastColLetter}2`);
+        const r2 = ws.getCell("A2");
+        r2.value = `Sheet: ${sheetName}   |   Exported: ${new Date().toLocaleString()}   |   Use left outline (+/-) to expand/collapse WBS tasks`;
+        r2.font = { name: "Calibri", size: 9.5, italic: true, color: { argb: "FF3B0D39" } };
+        r2.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF2C94C" } };
+        r2.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+        ws.getRow(2).height = 20;
+
+        ws.getRow(3).height = 8;
+
+        // Header Row 4
+        const headerRow = ws.getRow(4);
+        headerRow.height = 24;
+        exportCols.forEach((colName, cIdx) => {
+          const cell = headerRow.getCell(cIdx + 1);
+          cell.value = colName;
+          cell.font = { name: "Calibri", size: 10.5, bold: true, color: { argb: "FFFFFFFF" } };
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF842580" } };
+          cell.alignment = {
+            vertical: "middle",
+            horizontal: cIdx === 0 ? "left" : "center",
+            wrapText: true
+          };
+          cell.border = {
+            top: { style: "thin", color: { argb: "FFA88938" } },
+            bottom: { style: "medium", color: { argb: "FFA88938" } },
+            left: { style: "thin", color: { argb: "FFD9C6D8" } },
+            right: { style: "thin", color: { argb: "FFD9C6D8" } }
+          };
+        });
+
+        // AutoFilter on header row
+        ws.autoFilter = `A4:${lastColLetter}4`;
+
+        const statusColIdx = exportCols.findIndex((c) => /status|variance/i.test(c));
+        const actualColIdx = exportCols.findIndex((c) => /%\s*compl|actual/i.test(c));
+        const planColIdx = exportCols.findIndex((c) => /%\s*plan/i.test(c));
+        const ownerColIdx = exportCols.findIndex((c) => /owner|responsible|assigned/i.test(c));
+
+        const uniqueOwners = [
+          ...new Set(
+            rawRows
+              .map((r) => (ownerColIdx !== -1 ? String(r[exportCols[ownerColIdx]] || "").trim() : ""))
+              .filter(Boolean)
+          )
+        ];
+
+        // Data Rows starting at Row 5
+        wbsNodes.forEach((node, rIdx) => {
+          const excelRowNum = rIdx + 5;
+          const row = ws.getRow(excelRowNum);
+          row.height = 21;
+          // Native Excel outline grouping (+/-) matching WBS hierarchy level
+          row.outlineLevel = Math.min(7, Math.max(0, node.level || 0));
+
+          const derivedStatus =
+            node.actualNum === 100 && (isNaN(node.planNum) || node.planNum === 100)
+              ? "Completed"
+              : node.variance !== null && node.variance < 0
+              ? "Behind Plan"
+              : node.variance !== null && node.variance > 0
+              ? "Ahead of Plan"
+              : node.actualNum > 0
+              ? "In Progress"
+              : "Scheduled";
+
+          exportCols.forEach((colName, cIdx) => {
+            const cell = row.getCell(cIdx + 1);
+            let val = colName === "Status / Variance" && !hasStatusCol ? derivedStatus : (node.row[colName] ?? "");
+
+            if (cIdx === 0) {
+              val = `${"   ".repeat(node.level || 0)}${String(val).trim()}`;
+              cell.alignment = { vertical: "middle", horizontal: "left" };
+            } else {
+              cell.alignment = { vertical: "middle", horizontal: "center" };
+            }
+
+            cell.value = val;
+            cell.font = {
+              name: "Calibri",
+              size: 10,
+              bold: Boolean(node.hasChildren),
+              color: { argb: node.hasChildren ? "FF4A1047" : "FF1F2937" }
+            };
+
+            if (node.hasChildren) {
+              cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3E8F3" } };
+            } else if (derivedStatus === "Behind Plan") {
+              cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFDECEC" } };
+            }
+
+            cell.border = {
+              top: { style: "thin", color: { argb: "FFE5E7EB" } },
+              bottom: { style: "thin", color: { argb: "FFE5E7EB" } },
+              left: { style: "thin", color: { argb: "FFE5E7EB" } },
+              right: { style: "thin", color: { argb: "FFE5E7EB" } }
+            };
+          });
+
+          // Native Excel Dropdown on Status column
+          if (statusColIdx !== -1) {
+            const statusCell = row.getCell(statusColIdx + 1);
+            statusCell.dataValidation = {
+              type: "list",
+              allowBlank: true,
+              formulae: ['"Completed,In Progress,Scheduled,Behind Plan,Ahead of Plan,Blocked"'],
+              showErrorMessage: true,
+              errorTitle: "Invalid Status",
+              error: "Select a valid status from the dropdown list."
+            };
+          }
+
+          // Native Excel Dropdown on % Compl & %Plan complete columns
+          [actualColIdx, planColIdx].forEach((pIdx) => {
+            if (pIdx !== -1) {
+              row.getCell(pIdx + 1).dataValidation = {
+                type: "list",
+                allowBlank: true,
+                formulae: ['"0%,10%,20%,25%,30%,40%,50%,60%,70%,75%,80%,90%,100%"']
+              };
+            }
+          });
+
+          // Native Excel Dropdown on Owner / Responsible column if present
+          if (ownerColIdx !== -1 && uniqueOwners.length > 0) {
+            const ownerList = uniqueOwners.join(",").slice(0, 240);
+            row.getCell(ownerColIdx + 1).dataValidation = {
+              type: "list",
+              allowBlank: true,
+              formulae: [`"${ownerList}"`]
+            };
+          }
+        });
+
+        // Auto-fit column widths
+        exportCols.forEach((colName, cIdx) => {
+          const col = ws.getColumn(cIdx + 1);
+          if (cIdx === 0) {
+            col.width = 56;
+          } else if (/start|finish/i.test(colName)) {
+            col.width = 16;
+          } else if (/status/i.test(colName)) {
+            col.width = 18;
+          } else {
+            col.width = Math.max(14, colName.length + 4);
+          }
+        });
+      }
+
+      // Also include Executive Project Status Slides summary tab with Status dropdown
+      const slidesSheet = wb.addWorksheet("Executive Project Slides");
+      const slideHeaders = ["Project Name", "Vendor / PM", "Period", "Status", "Cumulative Plan", "Cumulative Actual", "Deviation", "Contract Details"];
+      const sHead = slidesSheet.getRow(1);
+      sHead.height = 24;
+      slideHeaders.forEach((h, i) => {
+        const c = sHead.getCell(i + 1);
+        c.value = h;
+        c.font = { bold: true, color: { argb: "FFFFFFFF" } };
+        c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF6F1D6C" } };
+        c.alignment = { vertical: "middle", horizontal: i === 0 ? "left" : "center" };
+      });
+
+      getVisibleSlidesForCurrentUser().forEach((rawProj, idx) => {
+        const p = normalizeProjectSlide(rawProj);
+        const r = slidesSheet.getRow(idx + 2);
+        r.values = [
+          p.projectName,
+          p.vendorLine,
+          p.weekPeriod,
+          p.statusBanner,
+          p.kpiRows[0]?.planVal || "",
+          p.kpiRows[0]?.actualVal || "",
+          p.kpiRows[0]?.devVal || "",
+          p.contractDetails
+        ];
+        r.getCell(4).dataValidation = {
+          type: "list",
+          allowBlank: true,
+          formulae: ['"On track,OVERALL: Green,IN PROGRESS,DELAYED,FORMAL PROJECT KICK-OFF HELD"']
+        };
+      });
+      slidesSheet.columns = [
+        { width: 34 }, { width: 42 }, { width: 24 }, { width: 24 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 48 }
+      ];
+
+      const buffer = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      return;
+    } catch (err) {
+      console.warn("ExcelJS formatted export fallback to SheetJS:", err);
+    }
+  }
+
+  // Fallback to SheetJS if ExcelJS hasn't finished loading
+  exportWorkbookToXlsx(state.sheets, filename);
+}
+
+function injectDashboardStatusCharts() {
+  const homeSec = document.getElementById("homeSection");
+  const commentsCard = document.getElementById("stakeholderCommentsCard");
+  if (!homeSec || document.getElementById("wbsVisualChartsCard")) return;
+
+  const card = document.createElement("div");
+  card.id = "wbsVisualChartsCard";
+  card.className = "card mt-3 shadow-sm";
+  card.innerHTML = `
+    <div class="card-header bg-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="fw-bold cbe-purple-text">
+        <i class="bi bi-bar-chart-line-fill me-2"></i>Project &amp; WBS Status Analytics
+      </div>
+      <span class="small text-muted">Live visual breakdown of actual vs. planned progress and milestone status</span>
+    </div>
+    <div class="card-body p-3">
+      <div class="row g-3 align-items-center">
+        <div class="col-lg-7">
+          <div class="p-2 border rounded bg-light" style="height: 270px; position: relative;">
+            <canvas id="wbsBarChartCanvas"></canvas>
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="p-2 border rounded bg-light" style="height: 270px; position: relative;">
+            <canvas id="wbsPieChartCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  if (commentsCard) {
+    homeSec.insertBefore(card, commentsCard);
+  } else {
+    homeSec.appendChild(card);
+  }
+}
+
+function renderDashboardStatusCharts() {
+  if (!window.Chart) return;
+  const barCanvas = document.getElementById("wbsBarChartCanvas");
+  const pieCanvas = document.getElementById("wbsPieChartCanvas");
+  if (!barCanvas || !pieCanvas) return;
+
+  const rawRows = state.sheets[state.activeSheet] || [];
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
+
+  // Choose top-level or level-1 summary workstreams for clean bar chart labels
+  let chartNodes = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
+  if (chartNodes.length <= 1) {
+    const subNodes = wbsNodes.filter((n) => n.level === 1 && !isNaN(n.actualNum));
+    if (subNodes.length > 0) chartNodes = subNodes;
+  }
+
+  const labels = chartNodes.map((n) => {
+    const t = String(n.row[n.taskCol] || "").trim();
+    return t.length > 26 ? t.slice(0, 26) + "…" : t;
+  });
+  const actualData = chartNodes.map((n) => (!isNaN(n.actualNum) ? n.actualNum : 0));
+  const planData = chartNodes.map((n) => (!isNaN(n.planNum) ? n.planNum : 0));
+
+  if (statusBarChartInstance) statusBarChartInstance.destroy();
+  statusBarChartInstance = new window.Chart(barCanvas, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: "Actual %",
+          data: actualData,
+          backgroundColor: "#6f1d6c",
+          borderRadius: 4
+        },
+        {
+          label: "Planned %",
+          data: planData,
+          backgroundColor: "#d4af37",
+          borderRadius: 4
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        title: {
+          display: true,
+          text: `${state.activeSheet} — Workstream Progress (Actual vs. Plan %)`,
+          color: "#6f1d6c",
+          font: { weight: "bold", size: 12 }
+        },
+        legend: { position: "bottom" }
+      },
+      scales: {
+        y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `${v}%` } }
+      }
+    }
+  });
+
+  // Pie / Doughnut Chart of leaf milestone statuses
+  const leafNodes = wbsNodes.filter((n) => !n.hasChildren);
+  let completed = 0;
+  let behind = 0;
+  let ahead = 0;
+  let scheduled = 0;
+
+  leafNodes.forEach((n) => {
+    if (n.actualNum === 100 && (isNaN(n.planNum) || n.planNum === 100)) completed++;
+    else if (n.variance !== null && n.variance < 0) behind++;
+    else if (n.variance !== null && n.variance > 0) ahead++;
+    else scheduled++;
+  });
+
+  if (statusPieChartInstance) statusPieChartInstance.destroy();
+  statusPieChartInstance = new window.Chart(pieCanvas, {
+    type: "doughnut",
+    data: {
+      labels: ["Completed", "Behind Plan", "Ahead / Active", "Scheduled"],
+      datasets: [
+        {
+          data: [completed, behind, ahead, scheduled],
+          backgroundColor: ["#198754", "#dc3545", "#0dcaf0", "#842580"],
+          borderWidth: 2,
+          borderColor: "#ffffff"
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        title: {
+          display: true,
+          text: `Milestone Status Breakdown (${leafNodes.length} Activities)`,
+          color: "#6f1d6c",
+          font: { weight: "bold", size: 12 }
+        },
+        legend: { position: "bottom" }
+      }
+    }
+  });
+}
+
+function renderSlideDeckComparisonChart() {
+  const slidesSec = document.getElementById("projectSlidesSection");
+  if (!slidesSec) return;
+
+  let chartCard = document.getElementById("slidesPortfolioChartCard");
+  if (!chartCard) {
+    chartCard = document.createElement("div");
+    chartCard.id = "slidesPortfolioChartCard";
+    chartCard.className = "card mt-3 shadow-sm border-0";
+    chartCard.innerHTML = `
+      <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center">
+        <span class="fw-bold cbe-purple-text"><i class="bi bi-bar-chart-steps me-2"></i>All Projects Cumulative Progress Comparison</span>
+        <span class="small text-muted">Cumulative Plan % vs. Cumulative Actual % across CBE Projects</span>
+      </div>
+      <div class="card-body p-3">
+        <div style="height: 250px; position: relative;">
+          <canvas id="slidesPortfolioChartCanvas"></canvas>
+        </div>
+      </div>
+    `;
+    slidesSec.appendChild(chartCard);
+  }
+
+  if (!window.Chart) return;
+  const canvas = document.getElementById("slidesPortfolioChartCanvas");
+  if (!canvas) return;
+
+  const slidesList = getVisibleSlidesForCurrentUser().map(normalizeProjectSlide);
+  const labels = slidesList.map((s) =>
+    s.projectName.length > 24 ? s.projectName.slice(0, 24) + "…" : s.projectName
+  );
+  const parsePct = (v) => {
+    const n = parseFloat(String(v || "0").replace(/[^0-9.-]/g, ""));
+    return isNaN(n) ? 0 : n;
+  };
+  const planVals = slidesList.map((s) => parsePct(s.kpiRows[0]?.planVal));
+  const actualVals = slidesList.map((s) => parsePct(s.kpiRows[0]?.actualVal));
+
+  if (slidesCompareChartInstance) slidesCompareChartInstance.destroy();
+  slidesCompareChartInstance = new window.Chart(canvas, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: "Cumulative Plan %",
+          data: planVals,
+          backgroundColor: "#a88938",
+          borderRadius: 4
+        },
+        {
+          label: "Cumulative Actual %",
+          data: actualVals,
+          backgroundColor: "#6f1d6c",
+          borderRadius: 4
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: "bottom" } },
+      scales: {
+        y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `${v}%` } }
+      }
+    }
+  });
 }
 
 init();
