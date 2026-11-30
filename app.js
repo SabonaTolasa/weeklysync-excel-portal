@@ -386,10 +386,23 @@ window.addEventListener("beforeinstallprompt", (e) => {
 
 function forceUnblockPageOverlay() {
   document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
+  const authEl = document.getElementById("authModal");
+  if (authEl && (!state.user || authEl.classList.contains("show"))) {
+    if (state.user && state.user.name) {
+      authEl.classList.remove("show", "fade");
+      authEl.style.display = "none";
+      authEl.setAttribute("aria-hidden", "true");
+    }
+  }
   document.body.classList.remove("modal-open");
   document.body.style.removeProperty("overflow");
   document.body.style.removeProperty("padding-right");
   document.body.style.pointerEvents = "auto";
+  const navEl = document.querySelector("nav.cbe-main-navbar");
+  if (navEl) {
+    navEl.style.pointerEvents = "auto";
+    navEl.style.zIndex = "1030";
+  }
   const mainEl = document.querySelector("main");
   if (mainEl) {
     mainEl.style.pointerEvents = "auto";
@@ -439,6 +452,7 @@ function renderCustomLoginCardUI() {
   const modalEl = document.getElementById("authModal");
   if (!modalEl) return;
 
+  modalEl.classList.remove("fade");
   modalEl.setAttribute("data-bs-backdrop", "static");
   modalEl.setAttribute("data-bs-keyboard", "false");
 
@@ -4348,12 +4362,17 @@ function isDeveloperAdmin() {
 }
 
 function applySessionUI() {
-  if (authModalInstance) authModalInstance.hide();
+  if (authModalInstance) {
+    try { authModalInstance.hide(); } catch (_) {}
+  }
   forceUnblockPageOverlay();
+  setTimeout(forceUnblockPageOverlay, 150);
   enforceStrictLoginGate();
 
   const userBadge = document.getElementById("currentUserBadge");
-  if (userBadge) userBadge.textContent = `${state.user.name} (${state.user.role})`;
+  if (userBadge && state.user) {
+    userBadge.textContent = `${state.user.name} (${state.user.role})`;
+  }
 
   const editable = canCurrentUserEdit();
   document.getElementById("adminToolbar")?.classList.toggle("d-none", !editable);
@@ -4409,6 +4428,10 @@ function ensureDefaultCollapsedForSheet(sheetName) {
 }
 
 function renderWorkspace() {
+  const userBadge = document.getElementById("currentUserBadge");
+  if (userBadge && state.user && state.user.name) {
+    userBadge.textContent = `${state.user.name} (${state.user.role})`;
+  }
   ensureDefaultCollapsedForSheet(state.activeSheet);
   renderSheetTabs();
   renderActiveTable();
