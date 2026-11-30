@@ -3312,10 +3312,6 @@ function addTopLevelTaskRow() {
   rows.push(newRow);
   markUnsaved(true);
   renderWorkspace();
-  } catch (initErr) {
-    console.error("Portal init error:", initErr);
-    enforceStrictLoginGate();
-  }
 }
 
 function addSubActivityUnderNode(parentNode, allNodes) {
@@ -3373,10 +3369,6 @@ function addSubActivityUnderNode(parentNode, allNodes) {
   state.collapsedNodes.delete(parentNode.index);
   markUnsaved(true);
   renderWorkspace();
-  } catch (initErr) {
-    console.error("Portal init error:", initErr);
-    enforceStrictLoginGate();
-  }
 }
 
 /* ==================== 6. MEETING SCHEDULER, COUNTDOWN, ZOOM & DELETE ==================== */
@@ -4274,10 +4266,6 @@ function applyRemoteWorkbook(remotePayload) {
   }
   markUnsaved(false);
   renderWorkspace();
-  } catch (initErr) {
-    console.error("Portal init error:", initErr);
-    enforceStrictLoginGate();
-  }
 }
 
 async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
@@ -4433,10 +4421,6 @@ function applySessionUI() {
   showPasswordWarningBanner();
   renderProjectSlideDeck();
   renderWorkspace();
-  } catch (initErr) {
-    console.error("Portal init error:", initErr);
-    enforceStrictLoginGate();
-  }
 }
 
 function markUnsaved(flag) {
