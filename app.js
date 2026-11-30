@@ -604,6 +604,7 @@ function renderCustomLoginCardUI() {
 
     account.password = nextPass;
     account.mustChangePassword = nextPass === DEFAULT_TEMP_PASSWORD;
+    account.passwordUpdatedAt = Date.now();
     saveUsersRegistryLocal();
 
     const loginNameEl = document.getElementById("loginNameInput");
@@ -620,6 +621,56 @@ function renderCustomLoginCardUI() {
 
     alert(`Password for "${account.username}" has been reset to "${nextPass}". You can now sign in.`);
   });
+}
+
+
+let inactivityCheckTimer = null;
+const SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+
+function recordUserActivityTimestamp() {
+  if (state.user && state.user.name) {
+    localStorage.setItem("weeklysync_last_active", String(Date.now()));
+  }
+}
+
+function triggerAutoLogoutDueToInactivity() {
+  state.user = null;
+  localStorage.removeItem("weeklysync_session");
+  localStorage.removeItem("weeklysync_last_active");
+  enforceStrictLoginGate();
+  renderCustomLoginCardUI();
+  const notice = document.getElementById("loginSessionNotice");
+  if (notice) {
+    notice.innerHTML = `
+      <i class="bi bi-clock-history fs-5 mt-0.5 flex-shrink-0" style="color: #d97706;"></i>
+      <div class="small lh-sm">
+        <div class="fw-bold mb-1">Security Session Expired</div>
+        <div>You were automatically signed out after 10 minutes of inactivity to protect your account. Please sign in again.</div>
+      </div>
+    `;
+  }
+  bindEvents();
+  forceUnblockPageOverlay();
+  const modalEl = document.getElementById("authModal");
+  if (modalEl && window.bootstrap) {
+    authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
+    authModalInstance.show();
+  }
+}
+
+function startTenMinuteInactivityWatcher() {
+  ["pointerdown", "keydown", "scroll", "touchstart", "mousemove"].forEach((evtName) => {
+    window.addEventListener(evtName, recordUserActivityTimestamp, { passive: true });
+  });
+
+  if (inactivityCheckTimer) clearInterval(inactivityCheckTimer);
+  inactivityCheckTimer = setInterval(() => {
+    if (!state.user || !state.user.name) return;
+    const lastActive = Number(localStorage.getItem("weeklysync_last_active") || "0");
+    if (lastActive && (Date.now() - lastActive >= SESSION_IDLE_TIMEOUT_MS)) {
+      triggerAutoLogoutDueToInactivity();
+    }
+  }, 15000);
 }
 
 async function init() {
@@ -667,15 +718,35 @@ async function init() {
   }
   fetchLatestFromJavaBackend(true);
 
-  // Require authentication whenever opening the portal link or app
-  state.user = null;
-  localStorage.removeItem("weeklysync_session");
-  enforceStrictLoginGate();
-  if (authModalInstance) {
-    authModalInstance.show();
+  // Keep session across page refresh/reload unless inactive for 10 minutes (600,000 ms)
+  const INACTIVITY_LIMIT_MS = 10 * 60 * 1000;
+  const savedSession = JSON.parse(localStorage.getItem("weeklysync_session") || "null");
+  const lastActiveMs = Number(localStorage.getItem("weeklysync_last_active") || "0");
+  const isExpiredByInactivity = Boolean(savedSession && lastActiveMs && (Date.now() - lastActiveMs > INACTIVITY_LIMIT_MS));
+
+  if (isExpiredByInactivity) {
+    state.user = null;
+    localStorage.removeItem("weeklysync_session");
+    localStorage.removeItem("weeklysync_last_active");
+    enforceStrictLoginGate();
+    if (authModalInstance) {
+      authModalInstance.show();
+    }
+  } else if (savedSession && savedSession.name) {
+    const matched = findRegisteredUser(savedSession.name) || savedSession;
+    state.user = { name: matched.username || savedSession.name, role: matched.role || savedSession.role };
+    localStorage.setItem("weeklysync_last_active", String(Date.now()));
+    applySessionUI();
+  } else {
+    state.user = null;
+    enforceStrictLoginGate();
+    if (authModalInstance) {
+      authModalInstance.show();
+    }
   }
 
   startMobileAutoRefresh();
+  startTenMinuteInactivityWatcher();
   startMeetingCountdownLoop();
 
   subscribeToWorkbookUpdates((remotePayload) => {
@@ -3215,15 +3286,20 @@ function showPasswordWarningBanner() {
       alert("New password must be different from the default password.");
       return;
     }
-    account.password = newPass.trim();
+    const cleanNewPass = newPass.trim();
+    account.password = cleanNewPass;
     account.mustChangePassword = false;
+    account.passwordUpdatedAt = Date.now();
     saveUsersRegistryLocal();
     banner.remove();
 
     try {
+      await publishWorkbookToFirestore(state, account.username);
+    } catch (_) {}
+    try {
       await syncWorkbookToJavaBackend();
     } catch (_) {}
-    alert("Your password has been updated and synced.");
+    alert("Your password has been updated and synced to cloud.");
   });
 }
 
@@ -3304,9 +3380,17 @@ function setSyncStatus(label, variantClass = "text-bg-secondary") {
 
 function applyRemoteWorkbook(remotePayload) {
   if (Array.isArray(remotePayload.usersRegistry) && remotePayload.usersRegistry.length > 0) {
-    const merged = [...remotePayload.usersRegistry];
+    const merged = remotePayload.usersRegistry.map((remU) => {
+      const localU = state.usersRegistry.find(
+        (l) => l.username.trim().toLowerCase() === String(remU.username || "").trim().toLowerCase()
+      );
+      if (localU && (localU.passwordUpdatedAt || 0) > (remU.passwordUpdatedAt || 0)) {
+        return { ...remU, password: localU.password, mustChangePassword: localU.mustChangePassword, passwordUpdatedAt: localU.passwordUpdatedAt };
+      }
+      return { ...remU };
+    });
     state.usersRegistry.forEach((localU) => {
-      if (!merged.some((r) => r.username.trim().toLowerCase() === localU.username.trim().toLowerCase())) {
+      if (!merged.some((r) => String(r.username || "").trim().toLowerCase() === localU.username.trim().toLowerCase())) {
         merged.push(localU);
       }
     });
@@ -4025,25 +4109,22 @@ function bindEvents() {
     const enteredName = document.getElementById("loginNameInput").value.trim();
     const enteredPass = document.getElementById("adminPinInput")?.value.trim() || "";
 
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Syncing Cloud Credentials...';
+    }
+    try {
+      const fbState = await fetchPortalStateFromFirestore();
+      if (fbState) applyRemoteWorkbook(fbState);
+    } catch (_) {}
     let matchedUser = findRegisteredUser(enteredName);
     if (!matchedUser) {
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Checking Cloud Users...';
-      }
-      try {
-        const fbState = await fetchPortalStateFromFirestore();
-        if (fbState) applyRemoteWorkbook(fbState);
-      } catch (_) {}
+      await fetchLatestFromJavaBackend(true, 0);
       matchedUser = findRegisteredUser(enteredName);
-      if (!matchedUser) {
-        await fetchLatestFromJavaBackend(true, 0);
-        matchedUser = findRegisteredUser(enteredName);
-      }
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.innerHTML = origBtnHtml;
-      }
+    }
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = origBtnHtml;
     }
     if (!matchedUser) {
       alert("Access Denied: Your username has not been created by the Admin yet (or Admin has not clicked 'Publish to Cloud' on desktop).");
@@ -4057,6 +4138,7 @@ function bindEvents() {
 
     state.user = { name: matchedUser.username, role: matchedUser.role };
     localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
+    localStorage.setItem("weeklysync_last_active", String(Date.now()));
     applySessionUI();
     });
   }
