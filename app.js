@@ -15,7 +15,7 @@ const PROJECT_SLIDES_KEY = "__WEEKLYSYNC_PROJECT_SLIDES__";
 
 const INITIAL_USERS = [
   {
-    username: "Sabona Tolasa",
+    username: "Sabona",
     role: "Developer",
     password: DEFAULT_TEMP_PASSWORD,
     mustChangePassword: true
@@ -2713,7 +2713,7 @@ function upgradeAuthModalUI() {
 
   if (nameInput) {
     nameInput.value = "";
-    nameInput.placeholder = "Enter your Admin-assigned username (e.g. Sabona Tolasa)";
+    nameInput.placeholder = "Enter your Admin-assigned username";
   }
 
   if (pinGroup) {
@@ -2837,7 +2837,7 @@ function openUserManagementModal() {
       renderUsersRegistryTable();
       markUnsaved(true);
       try {
-        await publishWorkbookToFirestore(state, state.user?.name || "Sabona Tolasa");
+        await publishWorkbookToFirestore(state, state.user?.name || "Sabona");
         await syncWorkbookToJavaBackend();
         markUnsaved(false);
       } catch (err) {
@@ -2868,7 +2868,7 @@ function renderUsersRegistryTable() {
       <td class="d-flex gap-1">
         <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-reset-idx="${idx}" title="Reset to ${DEFAULT_TEMP_PASSWORD}">Reset</button>
         ${
-          u.username.toLowerCase() !== "sabona tolasa"
+          u.username.toLowerCase() !== "sabona"
             ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-del-idx="${idx}" title="Remove User"><i class="bi bi-trash"></i></button>`
             : ""
         }
@@ -3188,7 +3188,7 @@ async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
 async function syncWorkbookToJavaBackend(file = null) {
   const headers = {
     "X-User-Role": state.user?.role || "Developer",
-    "X-User-Name": state.user?.name || "Sabona Tolasa"
+    "X-User-Name": state.user?.name || "Sabona"
   };
 
   if (file) {
@@ -3229,7 +3229,7 @@ async function syncWorkbookToJavaBackend(file = null) {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      updatedBy: state.user?.name || "Sabona Tolasa",
+      updatedBy: state.user?.name || "Sabona",
       updatedAt: new Date().toISOString(),
       usersRegistry: state.usersRegistry,
       sheets: wrappedSheets
