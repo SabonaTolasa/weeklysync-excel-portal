@@ -78,9 +78,9 @@
             <i class="bi bi-cloud-check"></i> <span id="syncStatusText">Synced</span>
           </span>
           <span id="currentUserBadge" class="badge cbe-user-pill px-2 py-1">
-            Signed Out
+            Guest
           </span>
-          <button id="switchUserBtn" type="button" class="btn btn-sm btn-outline-cbe">
+          <button id="switchUserBtn" class="btn btn-sm btn-outline-cbe" data-bs-toggle="modal" data-bs-target="#authModal">
             <i class="bi bi-person-badge"></i> Logout
           </button>
         </div>
@@ -320,7 +320,7 @@
   <div id="apkBanner" class="d-none"></div>
 
   <!-- Authorized User Login Modal -->
-  <div class="modal" id="authModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+  <div class="modal fade" id="authModal" data-bs-backdrop="static" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
         <div class="modal-header" style="background-color: #842580; color: #ffffff;">
