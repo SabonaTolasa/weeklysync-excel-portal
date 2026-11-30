@@ -1249,19 +1249,23 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
   milestoneBarChartInstance = new window.Chart(barCanvas, {
     type: "bar",
     data: {
-      labels,
+      labels: ["Program Progress"],
       datasets: [
         {
           label: "%Planned Completed",
-          data: plannedSeries,
+          data: [totalPlannedPct],
           backgroundColor: "#d946ef",
-          borderRadius: 4
+          borderRadius: 6,
+          barPercentage: 0.45,
+          categoryPercentage: 0.55
         },
         {
           label: "%Actual Completed",
-          data: actualSeries,
+          data: [totalActualPct],
           backgroundColor: "#10b981",
-          borderRadius: 4
+          borderRadius: 6,
+          barPercentage: 0.45,
+          categoryPercentage: 0.55
         }
       ]
     },
@@ -1271,14 +1275,21 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
       plugins: {
         title: {
           display: true,
-          text: "Scope Milestones — %Planned vs. %Actual Completed",
+          text: "%Planned Completed vs. %Actual Completed",
           color: "#6f1d6c",
-          font: { weight: "bold", size: 12 }
+          font: { weight: "bold", size: 13 }
         },
         legend: { position: "bottom" }
       },
       scales: {
-        y: { beginAtZero: true, ticks: { callback: (v) => `${v}%` } }
+        x: {
+          ticks: { display: false },
+          grid: { display: false }
+        },
+        y: {
+          beginAtZero: true,
+          ticks: { callback: (v) => `${v}%` }
+        }
       }
     }
   });
@@ -1468,14 +1479,6 @@ async function init() {
     authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
   }
 
-  try {
-    const fbInitial = await fetchPortalStateFromFirestore();
-    if (fbInitial) applyRemoteWorkbook(fbInitial);
-  } catch (e) {
-    console.warn("Initial Firestore fetch skipped:", e);
-  }
-  fetchLatestFromJavaBackend(true);
-
   // Keep session across page refresh/reload unless inactive for 10 minutes (600,000 ms)
   const INACTIVITY_LIMIT_MS = 10 * 60 * 1000;
   const savedSession = JSON.parse(localStorage.getItem("weeklysync_session") || "null");
@@ -1502,6 +1505,14 @@ async function init() {
       authModalInstance.show();
     }
   }
+
+  // Sync Firestore & Java backend in background without blocking initial UI/login modal
+  fetchPortalStateFromFirestore()
+    .then((fbInitial) => {
+      if (fbInitial) applyRemoteWorkbook(fbInitial);
+    })
+    .catch((e) => console.warn("Initial Firestore fetch skipped:", e));
+  fetchLatestFromJavaBackend(true);
 
   startMobileAutoRefresh();
   startTenMinuteInactivityWatcher();
@@ -2854,12 +2865,24 @@ async function exportOfficialCbeSlidesPptx() {
 /* ==================== 2. POWERPOINT BUTTON BESIDE EXCEL ==================== */
 
 function switchToPortalTab(targetId) {
+  const targetSec = document.getElementById(targetId);
+  if (!targetSec) return;
   document.querySelectorAll(".portal-view").forEach((sec) => {
     sec.classList.toggle("d-none", sec.id !== targetId);
   });
-  document.querySelectorAll(".cbe-nav-link").forEach((link) => {
-    link.classList.toggle("active", link.getAttribute("data-nav-target") === targetId);
+  document.querySelectorAll("[data-nav-target]").forEach((link) => {
+    if (link.classList.contains("cbe-nav-link")) {
+      link.classList.toggle("active", link.getAttribute("data-nav-target") === targetId);
+    }
   });
+  if (targetId === "projectSlidesSection") {
+    renderProjectSlideDeck();
+  } else if (targetId === "wbsReportSection") {
+    renderActiveTable();
+    renderDashboardStatusCharts();
+  } else if (targetId === "homeSection") {
+    renderMilestoneTracker();
+  }
 }
 
 function updateRolePowerPointButtons() {
@@ -3776,6 +3799,8 @@ function upgradeAuthModalUI() {
 function injectHeaderRefreshButton() {
   const switchBtn = document.getElementById("switchUserBtn");
   if (switchBtn) {
+    switchBtn.removeAttribute("data-bs-toggle");
+    switchBtn.removeAttribute("data-bs-target");
     switchBtn.innerHTML = '<i class="bi bi-box-arrow-right"></i> Logout';
     if (!document.getElementById("mobileQuickRefreshBtn")) {
       const refBtn = document.createElement("button");
@@ -4872,12 +4897,23 @@ function updateKpiCards() {
 }
 
 function bindEvents() {
-  document.querySelectorAll("[data-nav-target]").forEach((navEl) => {
-    navEl.addEventListener("click", (e) => {
+  if (!document.body.dataset.navDelegated) {
+    document.body.dataset.navDelegated = "1";
+    document.addEventListener("click", (e) => {
+      const navEl = e.target.closest("[data-nav-target]");
+      if (!navEl) return;
       e.preventDefault();
-      switchToPortalTab(navEl.getAttribute("data-nav-target"));
+      const targetId = navEl.getAttribute("data-nav-target");
+      if (targetId) {
+        switchToPortalTab(targetId);
+        const navCollapse = document.getElementById("cbeNavbarMenu");
+        if (navCollapse && navCollapse.classList.contains("show") && window.bootstrap) {
+          bootstrap.Collapse.getOrCreateInstance(navCollapse).hide();
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     });
-  });
+  }
 
   document.getElementById("editBriefBtn")?.addEventListener("click", () => {
     const updated = prompt("Enter weekly executive summary / blocker note for VPs & Directors:", state.execBrief);
@@ -4899,42 +4935,49 @@ function bindEvents() {
     const enteredName = document.getElementById("loginNameInput").value.trim();
     const enteredPass = document.getElementById("adminPinInput")?.value.trim() || "";
 
-    if (submitBtn) {
-      submitBtn.disabled = true;
-      submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Syncing Cloud Credentials...';
-    }
-    try {
-      const fbState = await fetchPortalStateFromFirestore();
-      if (fbState) applyRemoteWorkbook(fbState);
-    } catch (_) {}
+    const withTimeout = (promise, ms) =>
+      Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
+
     let matchedUser = findRegisteredUser(enteredName);
-    if (!matchedUser) {
-      await fetchLatestFromJavaBackend(true, 0);
+
+    // If not in local registry yet or password differs from local cache, fetch latest from cloud (max 4s wait)
+    if (!matchedUser || enteredPass !== matchedUser.password) {
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Verifying Account...';
+      }
+      try {
+        const fbState = await withTimeout(fetchPortalStateFromFirestore(), 4000);
+        if (fbState) applyRemoteWorkbook(fbState);
+      } catch (_) {}
       matchedUser = findRegisteredUser(enteredName);
+
+      if (!matchedUser || enteredPass !== matchedUser.password) {
+        try {
+          await withTimeout(fetchLatestFromJavaBackend(true, 0), 4000);
+        } catch (_) {}
+        matchedUser = findRegisteredUser(enteredName) || matchedUser;
+      }
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = origBtnHtml;
+      }
+    } else {
+      // Already matched locally — refresh cloud state in background without blocking sign-in
+      fetchPortalStateFromFirestore()
+        .then((fbState) => {
+          if (fbState) applyRemoteWorkbook(fbState);
+        })
+        .catch(() => {});
     }
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.innerHTML = origBtnHtml;
-    }
+
     if (!matchedUser) {
       alert("Access Denied: Your username has not been created by the Admin yet (or Admin has not clicked 'Publish to Cloud' on desktop).");
       return;
     }
 
     if (enteredPass !== matchedUser.password) {
-      // Double-check backend / Firestore in case password was updated on another device just moments ago
-      try {
-        const fbLatest = await fetchPortalStateFromFirestore();
-        if (fbLatest) applyRemoteWorkbook(fbLatest);
-      } catch (_) {}
-      try {
-        await fetchLatestFromJavaBackend(true, 0);
-      } catch (_) {}
-      matchedUser = findRegisteredUser(enteredName) || matchedUser;
-    }
-
-    if (enteredPass !== matchedUser.password) {
-      alert(`Incorrect password for ${matchedUser.username}. Make sure the updated password was published to Cloud from the other device, or use default password: ${DEFAULT_TEMP_PASSWORD}`);
+      alert(`Incorrect password for ${matchedUser.username}. Use your updated password or default password: ${DEFAULT_TEMP_PASSWORD}`);
       return;
     }
 
@@ -5035,23 +5078,27 @@ function bindEvents() {
 
   document.getElementById("exportExcelBtn")?.addEventListener("click", exportExactCbsWorkbookWithDropdowns);
 
-  document.getElementById("switchUserBtn")?.addEventListener("click", () => {
-    forceUnblockPageOverlay();
-    state.user = null;
-    localStorage.removeItem("weeklysync_session");
-    enforceStrictLoginGate();
-    renderCustomLoginCardUI();
-    bindEvents();
-    document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
-    document.body.classList.remove("modal-open");
-    document.body.style.removeProperty("overflow");
-    document.body.style.removeProperty("padding-right");
-    const modalEl = document.getElementById("authModal");
-    if (modalEl && window.bootstrap) {
-      authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
-      authModalInstance.show();
-    }
-  });
+  const switchUserBtn = document.getElementById("switchUserBtn");
+  if (switchUserBtn && !switchUserBtn.dataset.bound) {
+    switchUserBtn.dataset.bound = "1";
+    switchUserBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      forceUnblockPageOverlay();
+      state.user = null;
+      localStorage.removeItem("weeklysync_session");
+      localStorage.removeItem("weeklysync_last_active");
+      const userBadge = document.getElementById("currentUserBadge");
+      if (userBadge) userBadge.textContent = "Signed Out";
+      enforceStrictLoginGate();
+      renderCustomLoginCardUI();
+      bindEvents();
+      const modalEl = document.getElementById("authModal");
+      if (modalEl && window.bootstrap) {
+        authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
+        authModalInstance.show();
+      }
+    });
+  }
 
   document.getElementById("dismissApkBannerBtn")?.addEventListener("click", () => {
     sessionStorage.setItem("weeklysync_apk_dismissed", "1");
