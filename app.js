@@ -439,6 +439,8 @@ function enforceStrictLoginGate() {
       renderCustomLoginCardUI();
       authEl.classList.add("show");
       authEl.style.display = "block";
+      authEl.style.pointerEvents = "auto";
+      authEl.style.zIndex = "1060";
       authEl.style.backgroundColor = "rgba(15, 23, 42, 0.72)";
       authEl.removeAttribute("aria-hidden");
     }
@@ -4967,66 +4969,66 @@ function bindEvents() {
     }
   });
 
-  const loginForm = document.getElementById("loginForm");
-  if (loginForm && !loginForm.dataset.bound) {
-    loginForm.dataset.bound = "1";
-    loginForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const submitBtn = loginForm.querySelector('button[type="submit"]');
-    const origBtnHtml = submitBtn?.innerHTML;
-    const enteredName = document.getElementById("loginNameInput").value.trim();
-    const enteredPass = document.getElementById("adminPinInput")?.value.trim() || "";
+  if (!document.body.dataset.loginSubmitDelegated) {
+    document.body.dataset.loginSubmitDelegated = "1";
+    document.addEventListener("submit", async (e) => {
+      const formEl = e.target;
+      if (!formEl || formEl.id !== "loginForm") return;
+      e.preventDefault();
 
-    const withTimeout = (promise, ms) =>
-      Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
+      const submitBtn = formEl.querySelector('button[type="submit"]');
+      const origBtnHtml = submitBtn?.innerHTML;
+      const enteredName = (document.getElementById("loginNameInput")?.value || "").trim();
+      const enteredPass = (document.getElementById("adminPinInput")?.value || "").trim();
 
-    let matchedUser = findRegisteredUser(enteredName);
+      const withTimeout = (promise, ms) =>
+        Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
 
-    // If not in local registry yet or password differs from local cache, fetch latest from cloud (max 4s wait)
-    if (!matchedUser || enteredPass !== matchedUser.password) {
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Verifying Account...';
-      }
-      try {
-        const fbState = await withTimeout(fetchPortalStateFromFirestore(), 4000);
-        if (fbState) applyRemoteWorkbook(fbState);
-      } catch (_) {}
-      matchedUser = findRegisteredUser(enteredName);
+      let matchedUser = findRegisteredUser(enteredName);
 
       if (!matchedUser || enteredPass !== matchedUser.password) {
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Verifying Account...';
+        }
         try {
-          await withTimeout(fetchLatestFromJavaBackend(true, 0), 4000);
-        } catch (_) {}
-        matchedUser = findRegisteredUser(enteredName) || matchedUser;
-      }
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.innerHTML = origBtnHtml;
-      }
-    } else {
-      // Already matched locally — refresh cloud state in background without blocking sign-in
-      fetchPortalStateFromFirestore()
-        .then((fbState) => {
+          const fbState = await withTimeout(fetchPortalStateFromFirestore(), 4000);
           if (fbState) applyRemoteWorkbook(fbState);
-        })
-        .catch(() => {});
-    }
+        } catch (_) {}
+        matchedUser = findRegisteredUser(enteredName);
 
-    if (!matchedUser) {
-      alert("Access Denied: Your username has not been created by the Admin yet (or Admin has not clicked 'Publish to Cloud' on desktop).");
-      return;
-    }
+        if (!matchedUser || enteredPass !== matchedUser.password) {
+          try {
+            await withTimeout(fetchLatestFromJavaBackend(true, 0), 4000);
+          } catch (_) {}
+          matchedUser = findRegisteredUser(enteredName) || matchedUser;
+        }
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = origBtnHtml;
+        }
+      } else {
+        fetchPortalStateFromFirestore()
+          .then((fbState) => {
+            if (fbState) applyRemoteWorkbook(fbState);
+          })
+          .catch(() => {});
+      }
 
-    if (enteredPass !== matchedUser.password) {
-      alert(`Incorrect password for ${matchedUser.username}. Use your updated password or default password: ${DEFAULT_TEMP_PASSWORD}`);
-      return;
-    }
+      if (!matchedUser) {
+        alert("Access Denied: Your username has not been created by the Admin yet (or Admin has not clicked 'Publish to Cloud' on desktop).");
+        return;
+      }
 
-    state.user = { name: matchedUser.username, role: matchedUser.role };
-    localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
-    localStorage.setItem("weeklysync_last_active", String(Date.now()));
-    applySessionUI();
+      if (enteredPass !== matchedUser.password) {
+        alert(`Incorrect password for ${matchedUser.username}. Use your updated password or default password: ${DEFAULT_TEMP_PASSWORD}`);
+        return;
+      }
+
+      state.user = { name: matchedUser.username, role: matchedUser.role };
+      localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
+      localStorage.setItem("weeklysync_last_active", String(Date.now()));
+      applySessionUI();
     });
   }
 
