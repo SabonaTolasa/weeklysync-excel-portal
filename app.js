@@ -488,10 +488,10 @@ function renderCustomLoginCardUI() {
           <div class="input-group">
             <span class="input-group-text bg-white text-muted"><i class="bi bi-envelope"></i></span>
             <input type="text" id="loginNameInput" class="form-control"
-                   placeholder="Sabona" required autocomplete="username" />
+                   placeholder="Admin" required autocomplete="username" />
           </div>
           <div class="form-text" style="font-size: 0.73rem;">
-            Authorized users can sign in with their assigned username (e.g. Sabona).
+            Authorized users can sign in with their assigned username.
           </div>
         </div>
 
@@ -529,7 +529,7 @@ function renderCustomLoginCardUI() {
         </div>
         <div class="vstack gap-2">
           <input type="text" id="resetUserTargetInput" class="form-control form-control-sm"
-                 placeholder="Enter username to reset (e.g. Sabona)" />
+                 placeholder="Enter username to reset" />
           <input type="password" id="resetNewPasswordInput" class="form-control form-control-sm"
                  placeholder="New password (or leave blank for default 2026)" />
           <div class="d-flex gap-2">
