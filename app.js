@@ -361,7 +361,7 @@ const state = {
   publishedProjectSlides: initialPublishedSlides,
   draftProjectSlides: initialDraftSlides,
   slidesApprovalMeta: JSON.parse(localStorage.getItem("weeklysync_slides_approval") || "null") || {
-    approvedBy: "Habtamu Tassew / Sabona Tolasa",
+    approvedBy: "Habtamu Tassew / Sabona",
     approvedAt: new Date().toISOString()
   },
   cbeLogoDataUrl: localStorage.getItem("weeklysync_cbe_logo") || "./cbe-logo.png",
@@ -405,7 +405,226 @@ function injectAlwaysClickableMobileBar() {
 let autoRefreshTimer = null;
 let countdownTimer = null;
 
+
+function enforceStrictLoginGate() {
+  ensureInitialUsersPresent();
+  const authenticated = Boolean(state.user && state.user.name);
+  const topStrip = document.querySelector(".cbe-top-strip");
+  const navEl = document.querySelector("nav.cbe-main-navbar");
+  const mainEl = document.querySelector("main");
+  const footerEl = document.querySelector("footer");
+  const apkBox = document.getElementById("footerApkDownloadBox");
+
+  if (!authenticated) {
+    if (topStrip) topStrip.style.display = "none";
+    if (navEl) navEl.style.display = "none";
+    if (mainEl) mainEl.style.display = "none";
+    if (footerEl) footerEl.style.display = "none";
+    if (apkBox) apkBox.style.display = "none";
+  } else {
+    if (topStrip) topStrip.style.display = "";
+    if (navEl) navEl.style.display = "";
+    if (mainEl) {
+      mainEl.style.display = "";
+      mainEl.style.pointerEvents = "auto";
+      mainEl.style.filter = "none";
+      mainEl.style.opacity = "1";
+    }
+    if (footerEl) footerEl.style.display = "";
+    if (apkBox) apkBox.style.display = "";
+  }
+}
+
+function renderCustomLoginCardUI() {
+  const modalEl = document.getElementById("authModal");
+  if (!modalEl) return;
+
+  modalEl.setAttribute("data-bs-backdrop", "static");
+  modalEl.setAttribute("data-bs-keyboard", "false");
+
+  const dialog = modalEl.querySelector(".modal-dialog");
+  if (dialog) {
+    dialog.className = "modal-dialog modal-dialog-centered";
+    dialog.style.maxWidth = "440px";
+  }
+
+  const content = modalEl.querySelector(".modal-content");
+  if (!content) return;
+
+  content.className = "modal-content border-0 shadow-lg rounded-4 overflow-hidden";
+  content.style.backgroundColor = "#ffffff";
+
+  content.innerHTML = `
+    <div class="p-4 p-sm-4">
+      <div class="text-center mb-3">
+        <div class="mx-auto mb-2 d-flex align-items-center justify-content-center rounded-3 shadow-sm border"
+             style="width: 56px; height: 56px; background: #f6eef6;">
+          <img src="${state.cbeLogoDataUrl || "./cbe-logo.png"}" alt="CBE Logo"
+               style="width: 44px; height: 44px; object-fit: contain; border-radius: 50%;"
+               onerror="this.style.display='none'" />
+        </div>
+        <h4 class="fw-bold mb-1" style="color: #0f172a; letter-spacing: -0.02em;">CBS Portal</h4>
+        <div class="small text-secondary mb-2">Core Banking Upgrade &amp; WBS Execution</div>
+        <span class="badge rounded-pill px-3 py-1 fw-semibold"
+              style="background-color: #eef4ff; color: #2563eb; border: 1px solid #bfdbfe; font-size: 0.75rem;">
+          <i class="bi bi-shield-check me-1"></i> Enterprise Access Control
+        </span>
+      </div>
+
+      <div id="loginSessionNotice" class="p-3 rounded-3 mb-3 d-flex align-items-start gap-2"
+           style="background-color: #fffbeb; border: 1px solid #fde68a; color: #78350f;">
+        <i class="bi bi-clock-history fs-5 mt-0.5 flex-shrink-0" style="color: #d97706;"></i>
+        <div class="small lh-sm">
+          <div class="fw-bold mb-1">Authentication Required</div>
+          <div>Sign in with your assigned account to access WBS schedules, status slides, and analytics.</div>
+        </div>
+      </div>
+
+      <form id="loginForm" class="vstack gap-3">
+        <div>
+          <label for="loginNameInput" class="form-label fw-semibold small mb-1" style="color: #1e293b;">
+            Username, Corporate Email or Employee Code
+          </label>
+          <div class="input-group">
+            <span class="input-group-text bg-white text-muted"><i class="bi bi-envelope"></i></span>
+            <input type="text" id="loginNameInput" class="form-control"
+                   placeholder="Sabona" required autocomplete="username" />
+          </div>
+          <div class="form-text" style="font-size: 0.73rem;">
+            Authorized users can sign in with their assigned username (e.g. Sabona).
+          </div>
+        </div>
+
+        <div id="adminPinGroup">
+          <label for="adminPinInput" class="form-label fw-semibold small mb-1" style="color: #1e293b;">
+            Account Password
+          </label>
+          <div class="input-group">
+            <span class="input-group-text bg-white text-muted"><i class="bi bi-lock"></i></span>
+            <input type="password" id="adminPinInput" class="form-control"
+                   placeholder="••••••••••••" required autocomplete="current-password" />
+            <button type="button" id="toggleLoginPasswordBtn" class="btn btn-outline-secondary bg-white text-muted"
+                    title="Show or hide password" tabindex="-1">
+              <i class="bi bi-eye"></i>
+            </button>
+          </div>
+          <div class="d-flex align-items-center justify-content-between mt-1 gap-2">
+            <span class="text-muted" style="font-size: 0.74rem;">Default: ${DEFAULT_TEMP_PASSWORD}</span>
+            <button type="button" id="forgotPasswordBtn" class="btn btn-link p-0 fw-semibold text-decoration-none"
+                    style="font-size: 0.78rem; color: #2563eb;">
+              <i class="bi bi-key me-1"></i>Forgot / Reset Password
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-100 py-2.5 fw-semibold rounded-3 shadow-sm mt-1"
+                style="background-color: #2563eb; border-color: #2563eb;">
+          <i class="bi bi-person-check me-1"></i> Sign In to My Account
+        </button>
+      </form>
+
+      <div id="resetPasswordPanel" class="mt-3 p-3 rounded-3 border bg-light d-none">
+        <div class="fw-bold small mb-2" style="color: #6f1d6c;">
+          <i class="bi bi-arrow-repeat me-1"></i> Reset Account Password
+        </div>
+        <div class="vstack gap-2">
+          <input type="text" id="resetUserTargetInput" class="form-control form-control-sm"
+                 placeholder="Enter username to reset (e.g. Sabona)" />
+          <input type="password" id="resetNewPasswordInput" class="form-control form-control-sm"
+                 placeholder="New password (or leave blank for default 2026)" />
+          <div class="d-flex gap-2">
+            <button type="button" id="confirmResetPasswordBtn" class="btn btn-sm btn-success fw-semibold flex-grow-1">
+              Save New Password
+            </button>
+            <button type="button" id="cancelResetPasswordBtn" class="btn btn-sm btn-outline-secondary">
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("toggleLoginPasswordBtn")?.addEventListener("click", () => {
+    const passInput = document.getElementById("adminPinInput");
+    const icon = document.querySelector("#toggleLoginPasswordBtn i");
+    if (!passInput) return;
+    const nextType = passInput.type === "password" ? "text" : "password";
+    passInput.type = nextType;
+    if (icon) {
+      icon.className = nextType === "password" ? "bi bi-eye" : "bi bi-eye-slash";
+    }
+  });
+
+  document.getElementById("forgotPasswordBtn")?.addEventListener("click", () => {
+    const panel = document.getElementById("resetPasswordPanel");
+    const currentTypedName = document.getElementById("loginNameInput")?.value.trim() || "Sabona";
+    const targetInput = document.getElementById("resetUserTargetInput");
+    if (targetInput && !targetInput.value.trim()) {
+      targetInput.value = currentTypedName;
+    }
+    panel?.classList.toggle("d-none");
+  });
+
+  document.getElementById("cancelResetPasswordBtn")?.addEventListener("click", () => {
+    document.getElementById("resetPasswordPanel")?.classList.add("d-none");
+  });
+
+  document.getElementById("confirmResetPasswordBtn")?.addEventListener("click", async () => {
+    const targetName = (document.getElementById("resetUserTargetInput")?.value || "").trim();
+    const customPass = (document.getElementById("resetNewPasswordInput")?.value || "").trim();
+    if (!targetName) {
+      alert("Please enter a username to reset.");
+      return;
+    }
+
+    ensureInitialUsersPresent();
+    let account = state.usersRegistry.find(
+      (u) => u.username.trim().toLowerCase() === targetName.toLowerCase()
+    );
+
+    if (!account) {
+      const initMatch = INITIAL_USERS.find(
+        (u) => u.username.trim().toLowerCase() === targetName.toLowerCase()
+      );
+      if (initMatch) {
+        account = { ...initMatch };
+        state.usersRegistry.unshift(account);
+      } else {
+        alert(`No user account found matching "${targetName}".`);
+        return;
+      }
+    }
+
+    const nextPass = customPass || DEFAULT_TEMP_PASSWORD;
+    if (nextPass.length < 4) {
+      alert("Password must be at least 4 characters.");
+      return;
+    }
+
+    account.password = nextPass;
+    account.mustChangePassword = nextPass === DEFAULT_TEMP_PASSWORD;
+    saveUsersRegistryLocal();
+
+    const loginNameEl = document.getElementById("loginNameInput");
+    const loginPassEl = document.getElementById("adminPinInput");
+    if (loginNameEl) loginNameEl.value = account.username;
+    if (loginPassEl) loginPassEl.value = nextPass;
+
+    document.getElementById("resetPasswordPanel")?.classList.add("d-none");
+    document.getElementById("resetNewPasswordInput").value = "";
+
+    try {
+      await publishWorkbookToFirestore(state, account.username);
+    } catch (_) {}
+
+    alert(`Password for "${account.username}" has been reset to "${nextPass}". You can now sign in.`);
+  });
+}
+
 async function init() {
+  ensureInitialUsersPresent();
+  enforceStrictLoginGate();
   registerServiceWorker();
   evaluateApkBannerVisibility();
   // Safely replace any "Modernization" text nodes across the DOM without breaking Bootstrap modals
@@ -448,9 +667,10 @@ async function init() {
   }
   fetchLatestFromJavaBackend(true);
 
-  // Always require login when opening the portal link or app
+  // Require authentication whenever opening the portal link or app
   state.user = null;
   localStorage.removeItem("weeklysync_session");
+  enforceStrictLoginGate();
   if (authModalInstance) {
     authModalInstance.show();
   }
@@ -2692,9 +2912,29 @@ function renderExecBrief() {
   if (briefEl) briefEl.textContent = state.execBrief;
 }
 
+function ensureInitialUsersPresent() {
+  if (!Array.isArray(state.usersRegistry)) {
+    state.usersRegistry = [...INITIAL_USERS];
+  }
+  INITIAL_USERS.forEach((initUser) => {
+    const exists = state.usersRegistry.some(
+      (u) => u.username.trim().toLowerCase() === initUser.username.trim().toLowerCase()
+    );
+    if (!exists) {
+      state.usersRegistry.unshift({ ...initUser });
+    }
+  });
+}
+
 function findRegisteredUser(usernameInput) {
+  ensureInitialUsersPresent();
   const clean = String(usernameInput || "").trim().toLowerCase();
-  return state.usersRegistry.find((u) => u.username.trim().toLowerCase() === clean);
+  if (!clean) return null;
+  const fromRegistry = state.usersRegistry.find(
+    (u) => u.username.trim().toLowerCase() === clean
+  );
+  if (fromRegistry) return fromRegistry;
+  return INITIAL_USERS.find((u) => u.username.trim().toLowerCase() === clean) || null;
 }
 
 function saveUsersRegistryLocal() {
@@ -2702,30 +2942,7 @@ function saveUsersRegistryLocal() {
 }
 
 function upgradeAuthModalUI() {
-  const roleSelect = document.getElementById("loginRoleSelect");
-  const pinGroup = document.getElementById("adminPinGroup");
-  const nameInput = document.getElementById("loginNameInput");
-  const pinInput = document.getElementById("adminPinInput");
-
-  const roleWrapper = roleSelect?.closest("div");
-  if (roleWrapper) roleWrapper.classList.add("d-none");
-
-  if (nameInput) {
-    nameInput.value = "";
-    nameInput.placeholder = "Enter your Admin-assigned username";
-  }
-
-  if (pinGroup) {
-    pinGroup.classList.remove("d-none");
-    const label = pinGroup.querySelector("label");
-    if (label) label.textContent = `Password (Default initial password: ${DEFAULT_TEMP_PASSWORD})`;
-  }
-
-  if (pinInput) {
-    pinInput.value = "";
-    pinInput.placeholder = "Enter your password...";
-    pinInput.required = true;
-  }
+  renderCustomLoginCardUI();
 }
 
 function injectHeaderRefreshButton() {
@@ -3250,6 +3467,7 @@ function isDeveloperAdmin() {
 function applySessionUI() {
   if (authModalInstance) authModalInstance.hide();
   forceUnblockPageOverlay();
+  enforceStrictLoginGate();
 
   const userBadge = document.getElementById("currentUserBadge");
   if (userBadge) userBadge.textContent = `${state.user.name} (${state.user.role})`;
@@ -3798,7 +4016,9 @@ function bindEvents() {
   });
 
   const loginForm = document.getElementById("loginForm");
-  loginForm?.addEventListener("submit", async (e) => {
+  if (loginForm && !loginForm.dataset.bound) {
+    loginForm.dataset.bound = "1";
+    loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const submitBtn = loginForm.querySelector('button[type="submit"]');
     const origBtnHtml = submitBtn?.innerHTML;
@@ -3838,7 +4058,8 @@ function bindEvents() {
     state.user = { name: matchedUser.username, role: matchedUser.role };
     localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
     applySessionUI();
-  });
+    });
+  }
 
   document.getElementById("excelFileInput")?.addEventListener("change", async (e) => {
     const file = e.target.files[0];
@@ -3934,6 +4155,9 @@ function bindEvents() {
     forceUnblockPageOverlay();
     state.user = null;
     localStorage.removeItem("weeklysync_session");
+    enforceStrictLoginGate();
+    renderCustomLoginCardUI();
+    bindEvents();
     document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
     document.body.classList.remove("modal-open");
     document.body.style.removeProperty("overflow");
