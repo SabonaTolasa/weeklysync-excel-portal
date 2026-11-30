@@ -683,11 +683,13 @@ let milestonePieChartInstance = null;
 
 function getDefaultMilestoneTrackerData() {
   return {
+    programTitle: "CBE Implementation Program Plan",
     totalProjectDays: MILESTONE_TOTAL_PROJECT_DAYS,
     scopes: [
       {
-        id: "scope-main-bank",
-        title: "Main Bank",
+        id: "scope-transact-main",
+        taskName: "1.1 Transact Upgrade Plan R17 & R16 TAFC- R24 TAFJ",
+        title: "Transact Main",
         milestones: [
           { sno: 1, name: "Project Initiation", durationDays: 5, activities: 9, start: "2026-10-16", finish: "2026-10-22", finishSoFar: "2026-10-22", today: "2026-10-22" },
           { sno: 2, name: "Familiarization Training", durationDays: 12, activities: 4, start: "2026-10-23", finish: "2026-11-09", finishSoFar: "2026-11-09", today: "2026-11-09" },
@@ -697,8 +699,9 @@ function getDefaultMilestoneTrackerData() {
         ]
       },
       {
-        id: "scope-subsidiary-bank",
-        title: "Subsidiary Bank",
+        id: "scope-transact-subsidiaries",
+        taskName: "1.1 Transact Upgrade Plan R17 & R16 TAFC- R24 TAFJ",
+        title: "Transact Subsidiaries",
         milestones: [
           { sno: 1, name: "Project Initiation", durationDays: 10, activities: 9, start: "2026-10-16", finish: "2026-10-29", finishSoFar: "2026-10-29", today: "2026-10-29" },
           { sno: 2, name: "Monthly Program Management", durationDays: 100, activities: 6, start: "2026-10-30", finish: "2027-03-18", finishSoFar: "2026-11-27", today: "2026-11-27" },
@@ -748,6 +751,7 @@ function formatUsShortDate(isoStr) {
 function computeMilestoneRowMetrics(m, denominatorDays) {
   const denom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const activities = Number(m.activities) || 0;
+  const durationDays = Number(m.durationDays) || 0;
   const planDay =
     typeof m.planDayOverride === "number" && !isNaN(m.planDayOverride)
       ? m.planDayOverride
@@ -760,7 +764,9 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
   const totalPlannedDate = planDay * activities;
   const totalActualDate = actualDay * activities;
   const plannedCompletedRaw = ((planDay * activities) / denom) * 100;
-  const actualCompletedRaw = ((actualDay * activities) / denom) * 100;
+  // Only fill %Actual Completed when actualDay has reached the milestone's duration (not less than duration)
+  const isActualFilled = durationDays > 0 ? actualDay >= durationDays : actualDay > 0;
+  const actualCompletedRaw = isActualFilled ? ((actualDay * activities) / denom) * 100 : 0;
   const deviationRaw = plannedCompletedRaw - actualCompletedRaw;
 
   return {
@@ -768,11 +774,12 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
     actualDay,
     totalPlannedDate,
     totalActualDate,
+    isActualFilled,
     plannedCompletedRaw,
     actualCompletedRaw,
     deviationRaw,
     plannedCompleted: Number(plannedCompletedRaw.toFixed(2)),
-    actualCompleted: Number(actualCompletedRaw.toFixed(2)),
+    actualCompleted: isActualFilled ? Number(actualCompletedRaw.toFixed(2)) : null,
     deviation: Number(deviationRaw.toFixed(2))
   };
 }
@@ -782,10 +789,48 @@ function injectMilestoneTrackerSection() {
   const kpiRow = document.getElementById("kpiRow");
   if (!homeSec || document.getElementById("milestoneTrackerCard")) return;
 
-  // Rename primary nav tab label to reflect Executive Summary & WBS Report
+  // Primary tab = Executive Summary (Scope & Milestone Tracker), Second tab = Main WBS Excel Report (separated like Slides)
   document.querySelectorAll('[data-nav-target="homeSection"]').forEach((el) => {
-    el.innerHTML = '<i class="bi bi-grid-1x2-fill me-1"></i> Executive Summary &amp; WBS Report';
+    el.innerHTML = '<i class="bi bi-speedometer2 me-1"></i> Executive Summary';
   });
+
+  const navUl = document.querySelector("#cbeNavbarMenu .navbar-nav");
+  const mainEl = document.querySelector("main");
+  if (navUl && mainEl && !document.getElementById("wbsReportSection")) {
+    const wbsLi = document.createElement("li");
+    wbsLi.className = "nav-item";
+    wbsLi.innerHTML = `
+      <a class="nav-link cbe-nav-link" data-nav-target="wbsReportSection">
+        <i class="bi bi-table me-1"></i> Main WBS Excel Report
+      </a>
+    `;
+    navUl.insertBefore(wbsLi, navUl.children[1] || null);
+
+    const wbsSec = document.createElement("section");
+    wbsSec.id = "wbsReportSection";
+    wbsSec.className = "portal-view d-none";
+    wbsSec.innerHTML = `
+      <div class="card mb-3 border-0 shadow-sm">
+        <div class="card-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
+             style="background-color: #4a1047; border-bottom: 3px solid #a88938;">
+          <div class="fw-bold text-uppercase" style="letter-spacing: 0.03em;">
+            <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #f2c94c;"></i>
+            MAIN WBS EXCEL REPORT — CBE IMPLEMENTATION PROGRAM PLAN
+          </div>
+          <span class="badge bg-warning text-dark fw-semibold">Program Plan → Tasks → Scopes → Milestones → Activities</span>
+        </div>
+      </div>
+    `;
+    mainEl.insertBefore(wbsSec, document.getElementById("projectSlidesSection") || null);
+
+    // Move WBS controls & WBS grid card into wbsReportSection so the first page stays focused on Scope & Milestone Tracker
+    const adminToolbar = document.getElementById("adminToolbar");
+    const gridCard = document.getElementById("dataGridTable")?.closest(".card");
+    const wbsChartsCard = document.getElementById("wbsVisualChartsCard");
+    if (adminToolbar) wbsSec.appendChild(adminToolbar);
+    if (gridCard) wbsSec.appendChild(gridCard);
+    if (wbsChartsCard) wbsSec.appendChild(wbsChartsCard);
+  }
 
   const card = document.createElement("div");
   card.id = "milestoneTrackerCard";
@@ -859,10 +904,16 @@ function injectMilestoneTrackerSection() {
 
   document.getElementById("addMilestoneScopeBtn")?.addEventListener("click", () => {
     if (!canCurrentUserEdit()) return;
-    const title = prompt("Enter new Scope header (e.g. Digital Channels / Interfaces):");
+    const taskName = prompt(
+      "Enter parent Program Plan Task (e.g. 1.2 Conversion and Migration of AC to AA & MM to AD, 1.3 Temenos Payment Hub (TPH) Implementation, or 1.4 Migration to Microservices on OCP):",
+      "1.1 Transact Upgrade Plan R17 & R16 TAFC- R24 TAFJ"
+    );
+    if (!taskName || !taskName.trim()) return;
+    const title = prompt("Enter Scope header inside this Task (e.g. Transact Main, OCP Main, AC to AA Conversion & Migration):");
     if (!title || !title.trim()) return;
     state.milestoneTracker.scopes.push({
       id: `scope-${Date.now()}`,
+      taskName: taskName.trim(),
       title: title.trim(),
       milestones: [
         {
@@ -951,8 +1002,27 @@ function renderMilestoneTracker() {
   const chartPlannedSeries = [];
   const chartActualSeries = [];
 
+  let lastTaskHeader = "";
   (state.milestoneTracker?.scopes || []).forEach((scope, sIdx) => {
-    // Scope Header Row (e.g., Main Bank, Subsidiary Bank)
+    if (scope.taskName && scope.taskName !== lastTaskHeader) {
+      lastTaskHeader = scope.taskName;
+      const taskTr = document.createElement("tr");
+      taskTr.innerHTML = editable
+        ? `<td style="background-color: #6f1d6c; color: #fff;"></td>
+           <td colspan="13" class="fw-bold text-white" style="background-color: #6f1d6c;">
+             <i class="bi bi-diagram-2-fill me-1" style="color: #f2c94c;"></i> Task: ${scope.taskName}
+           </td>
+           <td style="background-color: #ff0000;"></td>
+           <td style="background-color: #6f1d6c;"></td>`
+        : `<td style="background-color: #6f1d6c; color: #fff;"></td>
+           <td colspan="6" class="fw-bold text-white" style="background-color: #6f1d6c;">
+             <i class="bi bi-diagram-2-fill me-1" style="color: #f2c94c;"></i> Task: ${scope.taskName}
+           </td>
+           <td style="background-color: #ff0000;"></td>`;
+      bodyEl.appendChild(taskTr);
+    }
+
+    // Scope Header Row (e.g., Transact Main, Transact Subsidiaries)
     const scopeTr = document.createElement("tr");
     scopeTr.style.backgroundColor = "#a6a6a6";
     if (editable) {
@@ -976,16 +1046,18 @@ function renderMilestoneTracker() {
     (scope.milestones || []).forEach((m, mIdx) => {
       const calc = computeMilestoneRowMetrics(m, denom);
       grandPlannedRaw += calc.plannedCompletedRaw;
-      grandActualRaw += calc.actualCompletedRaw;
+      if (calc.isActualFilled) {
+        grandActualRaw += calc.actualCompletedRaw;
+      }
 
-      const shortScope = scope.title.replace(/\s*Bank\s*/i, "").trim();
-      const shortName = m.name.length > 22 ? m.name.slice(0, 22) + "…" : m.name;
-      chartLabels.push(`${shortScope}: ${shortName}`);
+      const shortName = m.name.length > 24 ? m.name.slice(0, 24) + "…" : m.name;
+      chartLabels.push(shortName);
       chartPlannedSeries.push(calc.plannedCompleted);
-      chartActualSeries.push(calc.actualCompleted);
+      chartActualSeries.push(calc.isActualFilled ? calc.actualCompleted : 0);
 
       const tr = document.createElement("tr");
-      const actualBehind = calc.actualCompleted < calc.plannedCompleted;
+      const actualBehind = calc.isActualFilled && calc.actualCompleted < calc.plannedCompleted;
+      const actualDisplayStr = calc.isActualFilled ? calc.actualCompleted.toFixed(2) : "";
 
       if (editable) {
         tr.innerHTML = `
@@ -1001,8 +1073,8 @@ function renderMilestoneTracker() {
           <td class="p-1" style="background-color: #9ae5c3;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
           <td class="text-center fw-bold" style="background-color: #9ae5c3;" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
           <td class="text-center fw-bold" style="background-color: #9ae5c3;">${calc.totalActualDate}</td>
-          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}%</td>
-          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${calc.actualCompleted.toFixed(2)}%</td>
+          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;" title="${calc.isActualFilled ? "" : "Hidden until Actual Day reaches Duration"}">${actualDisplayStr}</td>
           <td style="background-color: #ff0000;"></td>
           <td class="text-center">
             <button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-ms-s="${sIdx}" data-del-ms-m="${mIdx}" title="Delete milestone"><i class="bi bi-trash"></i></button>
@@ -1015,8 +1087,8 @@ function renderMilestoneTracker() {
           <td class="text-center">${m.durationDays} days</td>
           <td class="text-center" style="background-color: #fce4d6;">${formatUsShortDate(m.start)}</td>
           <td class="text-center" style="background-color: #fce4d6;">${formatUsShortDate(m.finish)}</td>
-          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}%</td>
-          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${calc.actualCompleted.toFixed(2)}%</td>
+          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${actualDisplayStr}</td>
           <td style="background-color: #ff0000;"></td>
         `;
       }
@@ -1029,31 +1101,31 @@ function renderMilestoneTracker() {
   const totalActualPct = Number(grandActualRaw.toFixed(2));
   const totalDeviationPct = Number((grandPlannedRaw - grandActualRaw).toFixed(2));
 
-  // Status Summary Footer Row (matches blue "Status" row in image_62662a.jpg and image_626967.jpg)
+  // Status Summary Footer Row (sums only filled %Actual Completed cells; omits % sign since header already shows %)
   const statusTr = document.createElement("tr");
   if (editable) {
     statusTr.innerHTML = `
       <td style="background-color: #00b0f0;"></td>
       <td colspan="11" class="fw-bold text-dark" style="background-color: #00b0f0;">Status</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}%</td>
-      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}%</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}%</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}</td>
       <td class="bg-white"></td>
     `;
   } else {
     statusTr.innerHTML = `
       <td style="background-color: #00b0f0;"></td>
       <td colspan="4" class="fw-bold text-dark" style="background-color: #00b0f0;">Status</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}%</td>
-      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}%</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}%</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}</td>
     `;
   }
   bodyEl.appendChild(statusTr);
 
   const devNote = document.getElementById("milestoneDeviationNote");
   if (devNote) {
-    devNote.textContent = `Overall Planned: ${totalPlannedPct.toFixed(2)}% | Actual: ${totalActualPct.toFixed(2)}% | Deviation: ${totalDeviationPct.toFixed(2)}%`;
+    devNote.textContent = `Overall Planned: ${totalPlannedPct.toFixed(2)} | Actual (Completed Milestones): ${totalActualPct.toFixed(2)} | Deviation: ${totalDeviationPct.toFixed(2)}`;
   }
 
   // Bind inline edits for Manager & Developer
@@ -1306,7 +1378,10 @@ async function exportMilestoneTrackerExcel() {
       r.getCell(11).value = calc.actualDay;
       r.getCell(12).value = { formula: `K${rIdx}*D${rIdx}`, result: calc.totalActualDate };
       r.getCell(13).value = { formula: `((H${rIdx}*D${rIdx})/${denom})*100`, result: calc.plannedCompleted };
-      r.getCell(14).value = { formula: `((K${rIdx}*D${rIdx})/${denom})*100`, result: calc.actualCompleted };
+      r.getCell(14).value = {
+        formula: `IF(K${rIdx}>=${Number(m.durationDays) || 0},((K${rIdx}*D${rIdx})/${denom})*100,"")`,
+        result: calc.isActualFilled ? calc.actualCompleted : ""
+      };
 
       r.getCell(13).numFmt = "0.00";
       r.getCell(14).numFmt = "0.00";
@@ -2885,8 +2960,7 @@ function injectAdminStructureButtons() {
   if (!leftControls || document.getElementById("manualExcelBtn")) return;
 
   if (addRowBtn) {
-    addRowBtn.innerHTML = '<i class="bi bi-plus-circle"></i> + Add Main Task';
-    addRowBtn.title = "Add a new top-level WBS task (e.g. 2 TAFJ)";
+    addRowBtn.classList.add("d-none");
   }
 
   const manualExcelBtn = document.createElement("button");
@@ -4295,7 +4369,22 @@ function markUnsaved(flag) {
   }
 }
 
+let initializedDefaultCollapseSheets = new Set();
+
+function ensureDefaultCollapsedForSheet(sheetName) {
+  if (initializedDefaultCollapseSheets.has(sheetName)) return;
+  const rawRows = state.sheets[sheetName] || [];
+  const wbsNodes = analyzeWbsRows(rawRows);
+  wbsNodes.forEach((n) => {
+    if (n.hasChildren) {
+      state.collapsedNodes.add(n.index);
+    }
+  });
+  initializedDefaultCollapseSheets.add(sheetName);
+}
+
 function renderWorkspace() {
+  ensureDefaultCollapsedForSheet(state.activeSheet);
   renderSheetTabs();
   renderActiveTable();
   updateKpiCards();
@@ -5336,7 +5425,7 @@ async function exportExactCbsWorkbookWithDropdowns() {
 }
 
 function injectDashboardStatusCharts() {
-  const homeSec = document.getElementById("homeSection");
+  const homeSec = document.getElementById("wbsReportSection") || document.getElementById("homeSection");
   const kpiRow = document.getElementById("kpiRow");
   if (!homeSec || document.getElementById("wbsVisualChartsCard")) return;
 
