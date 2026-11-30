@@ -39,8 +39,7 @@ export async function publishWorkbookToFirestore(workbookState, publisherName) {
     meeting: workbookState.meeting || null,
     comments: workbookState.comments || [],
     publishedProjectSlides: workbookState.publishedProjectSlides || [],
-    slidesApprovalMeta: workbookState.slidesApprovalMeta || null,
-    milestoneTracker: workbookState.milestoneTracker || null
+    slidesApprovalMeta: workbookState.slidesApprovalMeta || null
   };
 
   if (!db) {
@@ -85,8 +84,7 @@ export async function publishWorkbookToFirestore(workbookState, publisherName) {
     meetingJson: JSON.stringify(portalMeta.meeting),
     commentsJson: JSON.stringify(portalMeta.comments),
     publishedProjectSlidesJson: JSON.stringify(portalMeta.publishedProjectSlides),
-    slidesApprovalMetaJson: JSON.stringify(portalMeta.slidesApprovalMeta),
-    milestoneTrackerJson: JSON.stringify(portalMeta.milestoneTracker)
+    slidesApprovalMetaJson: JSON.stringify(portalMeta.slidesApprovalMeta)
   });
 
   return { updatedAt: timestamp, mode: "cloud" };
@@ -106,9 +104,6 @@ function parseMetaPayload(meta, orderedSheets) {
       : [],
     slidesApprovalMeta: meta.slidesApprovalMetaJson
       ? JSON.parse(meta.slidesApprovalMetaJson)
-      : null,
-    milestoneTracker: meta.milestoneTrackerJson
-      ? JSON.parse(meta.milestoneTrackerJson)
       : null
   };
 }
