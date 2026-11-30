@@ -1,4 +1,4 @@
-const CACHE_NAME = "weeklysync-v27";
+const CACHE_NAME = "weeklysync-v28";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
