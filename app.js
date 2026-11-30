@@ -448,17 +448,10 @@ async function init() {
   }
   fetchLatestFromJavaBackend(true);
 
-  if (state.user) {
-    const matched = findRegisteredUser(state.user.name);
-    if (!matched) {
-      state.user = null;
-      localStorage.removeItem("weeklysync_session");
-      authModalInstance?.show();
-    } else {
-      state.user = { name: matched.username, role: matched.role };
-      applySessionUI();
-    }
-  } else if (authModalInstance) {
+  // Always require login when opening the portal link or app
+  state.user = null;
+  localStorage.removeItem("weeklysync_session");
+  if (authModalInstance) {
     authModalInstance.show();
   }
 
@@ -2738,7 +2731,7 @@ function upgradeAuthModalUI() {
 function injectHeaderRefreshButton() {
   const switchBtn = document.getElementById("switchUserBtn");
   if (switchBtn) {
-    switchBtn.innerHTML = '<i class="bi bi-box-arrow-right"></i> Switch User';
+    switchBtn.innerHTML = '<i class="bi bi-box-arrow-right"></i> Logout';
     if (!document.getElementById("mobileQuickRefreshBtn")) {
       const refBtn = document.createElement("button");
       refBtn.type = "button";
@@ -4161,13 +4154,16 @@ async function exportExactCbsWorkbookWithDropdowns() {
           )
         ];
 
+        // In Excel outline view, child rows under a parent have outlineLevel >= 1 and summaryBelow = false puts +/- on the parent row
+        ws.properties.outlineProperties = { summaryBelow: false, summaryRight: false };
+
         // Data Rows starting at Row 5
         wbsNodes.forEach((node, rIdx) => {
           const excelRowNum = rIdx + 5;
           const row = ws.getRow(excelRowNum);
           row.height = 21;
-          // Native Excel outline grouping (+/-) matching WBS hierarchy level
-          row.outlineLevel = Math.min(7, Math.max(0, node.level || 0));
+          const effectiveLevel = node.hasChildren ? Math.max(0, (node.level || 0)) : Math.max(1, (node.level || 0) + 1);
+          row.outlineLevel = Math.min(7, effectiveLevel);
 
           const derivedStatus =
             node.actualNum === 100 && (isNaN(node.planNum) || node.planNum === 100)
@@ -4321,7 +4317,7 @@ async function exportExactCbsWorkbookWithDropdowns() {
 
 function injectDashboardStatusCharts() {
   const homeSec = document.getElementById("homeSection");
-  const commentsCard = document.getElementById("stakeholderCommentsCard");
+  const kpiRow = document.getElementById("kpiRow");
   if (!homeSec || document.getElementById("wbsVisualChartsCard")) return;
 
   const card = document.createElement("div");
@@ -4350,10 +4346,10 @@ function injectDashboardStatusCharts() {
     </div>
   `;
 
-  if (commentsCard) {
-    homeSec.insertBefore(card, commentsCard);
+  if (kpiRow && kpiRow.nextSibling) {
+    homeSec.insertBefore(card, kpiRow.nextSibling);
   } else {
-    homeSec.appendChild(card);
+    homeSec.prepend(card);
   }
 }
 
@@ -4366,11 +4362,14 @@ function renderDashboardStatusCharts() {
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
 
-  // Choose top-level or level-1 summary workstreams for clean bar chart labels
+  // Pick the richest workstream level so the bar graph shows multiple workstreams/milestones clearly
   let chartNodes = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
   if (chartNodes.length <= 1) {
-    const subNodes = wbsNodes.filter((n) => n.level === 1 && !isNaN(n.actualNum));
-    if (subNodes.length > 0) chartNodes = subNodes;
+    const l1 = wbsNodes.filter((n) => n.level === 1 && !isNaN(n.actualNum));
+    const l2 = wbsNodes.filter((n) => n.level === 2 && !isNaN(n.actualNum));
+    if (l2.length >= 2) chartNodes = l2;
+    else if (l1.length >= 2) chartNodes = l1;
+    else if (l1.length > 0) chartNodes = l1;
   }
 
   const labels = chartNodes.map((n) => {
