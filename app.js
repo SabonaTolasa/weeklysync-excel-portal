@@ -427,6 +427,7 @@ function enforceStrictLoginGate() {
   const mainEl = document.querySelector("main");
   const footerEl = document.querySelector("footer");
   const apkBox = document.getElementById("footerApkDownloadBox");
+  const authEl = document.getElementById("authModal");
 
   if (!authenticated) {
     if (topStrip) topStrip.style.display = "none";
@@ -434,6 +435,13 @@ function enforceStrictLoginGate() {
     if (mainEl) mainEl.style.display = "none";
     if (footerEl) footerEl.style.display = "none";
     if (apkBox) apkBox.style.display = "none";
+    if (authEl) {
+      renderCustomLoginCardUI();
+      authEl.classList.add("show");
+      authEl.style.display = "block";
+      authEl.style.backgroundColor = "rgba(15, 23, 42, 0.72)";
+      authEl.removeAttribute("aria-hidden");
+    }
   } else {
     if (topStrip) topStrip.style.display = "";
     if (navEl) navEl.style.display = "";
@@ -445,6 +453,12 @@ function enforceStrictLoginGate() {
     }
     if (footerEl) footerEl.style.display = "";
     if (apkBox) apkBox.style.display = "";
+    if (authEl) {
+      authEl.classList.remove("show");
+      authEl.style.display = "none";
+      authEl.style.backgroundColor = "";
+      authEl.setAttribute("aria-hidden", "true");
+    }
   }
 }
 
@@ -1456,6 +1470,7 @@ async function exportMilestoneTrackerExcel() {
 }
 
 async function init() {
+  try {
   ensureInitialUsersPresent();
   enforceStrictLoginGate();
   registerServiceWorker();
@@ -1539,6 +1554,10 @@ async function init() {
   });
 
   renderWorkspace();
+  } catch (initErr) {
+    console.error("Portal init error:", initErr);
+    enforceStrictLoginGate();
+  }
 }
 
 /* ==================== 1. CBE LOGO + DRAFT -> APPROVE & PUBLISH WORKFLOW ==================== */
@@ -3293,6 +3312,10 @@ function addTopLevelTaskRow() {
   rows.push(newRow);
   markUnsaved(true);
   renderWorkspace();
+  } catch (initErr) {
+    console.error("Portal init error:", initErr);
+    enforceStrictLoginGate();
+  }
 }
 
 function addSubActivityUnderNode(parentNode, allNodes) {
@@ -3350,6 +3373,10 @@ function addSubActivityUnderNode(parentNode, allNodes) {
   state.collapsedNodes.delete(parentNode.index);
   markUnsaved(true);
   renderWorkspace();
+  } catch (initErr) {
+    console.error("Portal init error:", initErr);
+    enforceStrictLoginGate();
+  }
 }
 
 /* ==================== 6. MEETING SCHEDULER, COUNTDOWN, ZOOM & DELETE ==================== */
@@ -4247,6 +4274,10 @@ function applyRemoteWorkbook(remotePayload) {
   }
   markUnsaved(false);
   renderWorkspace();
+  } catch (initErr) {
+    console.error("Portal init error:", initErr);
+    enforceStrictLoginGate();
+  }
 }
 
 async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
@@ -4402,6 +4433,10 @@ function applySessionUI() {
   showPasswordWarningBanner();
   renderProjectSlideDeck();
   renderWorkspace();
+  } catch (initErr) {
+    console.error("Portal init error:", initErr);
+    enforceStrictLoginGate();
+  }
 }
 
 function markUnsaved(flag) {
