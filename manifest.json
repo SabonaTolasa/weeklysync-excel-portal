@@ -1,22 +1,20 @@
 {
-  "name": "WeeklySync Excel Portal",
-  "short_name": "WeeklySync",
-  "description": "Role-based multi-sheet Excel reporting portal with real-time cloud sync.",
+  "name": "CBS Portal",
+  "short_name": "CBS Portal",
+  "description": "Commercial Bank of Ethiopia Core Banking System Upgrade & WBS Portal",
   "start_url": "./index.html",
-  "scope": "./",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#0a0a0c",
-  "theme_color": "#0a0a0c",
+  "background_color": "#ffffff",
+  "theme_color": "#6f1d6c",
   "icons": [
     {
-      "src": "./icon-192.png",
+      "src": "./cbe-logo.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "./icon-512.png",
+      "src": "./cbe-logo.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
