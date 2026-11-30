@@ -3387,6 +3387,9 @@ function applyRemoteWorkbook(remotePayload) {
       if (localU && (localU.passwordUpdatedAt || 0) > (remU.passwordUpdatedAt || 0)) {
         return { ...remU, password: localU.password, mustChangePassword: localU.mustChangePassword, passwordUpdatedAt: localU.passwordUpdatedAt };
       }
+      if (remU.password && remU.password !== DEFAULT_TEMP_PASSWORD) {
+        return { ...remU, mustChangePassword: false };
+      }
       return { ...remU };
     });
     state.usersRegistry.forEach((localU) => {
@@ -3458,9 +3461,17 @@ async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
         const data = await res.json();
         if (data) {
           if (Array.isArray(data.usersRegistry) && data.usersRegistry.length > 0) {
-            const merged = [...data.usersRegistry];
+            const merged = data.usersRegistry.map((remU) => {
+              const localU = state.usersRegistry.find(
+                (l) => String(l.username || "").trim().toLowerCase() === String(remU.username || "").trim().toLowerCase()
+              );
+              if (localU && (localU.passwordUpdatedAt || 0) > (remU.passwordUpdatedAt || 0)) {
+                return { ...remU, password: localU.password, mustChangePassword: localU.mustChangePassword, passwordUpdatedAt: localU.passwordUpdatedAt };
+              }
+              return { ...remU };
+            });
             state.usersRegistry.forEach((localU) => {
-              if (!merged.some((r) => r.username.trim().toLowerCase() === localU.username.trim().toLowerCase())) {
+              if (!merged.some((r) => String(r.username || "").trim().toLowerCase() === localU.username.trim().toLowerCase())) {
                 merged.push(localU);
               }
             });
@@ -4132,7 +4143,19 @@ function bindEvents() {
     }
 
     if (enteredPass !== matchedUser.password) {
-      alert(`Incorrect password. If this is your first login, use the default password: ${DEFAULT_TEMP_PASSWORD}`);
+      // Double-check backend / Firestore in case password was updated on another device just moments ago
+      try {
+        const fbLatest = await fetchPortalStateFromFirestore();
+        if (fbLatest) applyRemoteWorkbook(fbLatest);
+      } catch (_) {}
+      try {
+        await fetchLatestFromJavaBackend(true, 0);
+      } catch (_) {}
+      matchedUser = findRegisteredUser(enteredName) || matchedUser;
+    }
+
+    if (enteredPass !== matchedUser.password) {
+      alert(`Incorrect password for ${matchedUser.username}. Make sure the updated password was published to Cloud from the other device, or use default password: ${DEFAULT_TEMP_PASSWORD}`);
       return;
     }
 
