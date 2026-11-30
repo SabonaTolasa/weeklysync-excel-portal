@@ -419,7 +419,11 @@ let autoRefreshTimer = null;
 let countdownTimer = null;
 
 
+let _enforcingLoginGate = false;
 function enforceStrictLoginGate() {
+  if (_enforcingLoginGate) return;
+  _enforcingLoginGate = true;
+  try {
   ensureInitialUsersPresent();
   const authenticated = Boolean(state.user && state.user.name);
   const topStrip = document.querySelector(".cbe-top-strip");
@@ -461,6 +465,9 @@ function enforceStrictLoginGate() {
       authEl.style.backgroundColor = "";
       authEl.setAttribute("aria-hidden", "true");
     }
+  }
+  } finally {
+    _enforcingLoginGate = false;
   }
 }
 
@@ -4578,7 +4585,6 @@ function renderActiveTable() {
     varTh.textContent = "Status / Variance";
     headRow.appendChild(varTh);
   }
-  renderSlideDeckComparisonChart();
 
   if (editable) {
     const actionTh = document.createElement("th");
@@ -4642,7 +4648,6 @@ function renderActiveTable() {
 
         const textSpan = document.createElement("span");
         textSpan.textContent = String(cellText).trim();
-        renderSlideDeckComparisonChart();
 
   if (editable) {
           textSpan.contentEditable = "true";
@@ -4705,7 +4710,6 @@ function renderActiveTable() {
         pctSpan.className = `fw-semibold ${node.actualNum === 100 ? "text-success" : ""}`;
         pctSpan.textContent = cellText;
 
-        renderSlideDeckComparisonChart();
 
   if (editable) {
           pctSpan.contentEditable = "true";
@@ -4776,7 +4780,6 @@ function renderActiveTable() {
       } else if (col === durCol) {
         const cleanDays = formatDurationNumber(cellText);
         td.textContent = cleanDays;
-        renderSlideDeckComparisonChart();
 
   if (editable) {
           td.contentEditable = "true";
@@ -4804,7 +4807,6 @@ function renderActiveTable() {
           if (node.variance !== null && node.variance < 0) td.classList.add("text-danger");
         }
 
-        renderSlideDeckComparisonChart();
 
   if (editable) {
           td.contentEditable = "true";
@@ -4849,7 +4851,6 @@ function renderActiveTable() {
       tr.appendChild(statusTd);
     }
 
-    renderSlideDeckComparisonChart();
 
   if (editable) {
       const actionTd = document.createElement("td");
@@ -5025,10 +5026,14 @@ function bindEvents() {
         return;
       }
 
-      state.user = { name: matchedUser.username, role: matchedUser.role };
-      localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
-      localStorage.setItem("weeklysync_last_active", String(Date.now()));
-      applySessionUI();
+      try {
+        state.user = { name: matchedUser.username, role: matchedUser.role };
+        localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
+        localStorage.setItem("weeklysync_last_active", String(Date.now()));
+        applySessionUI();
+      } catch (err) {
+        console.error("Session apply error:", err);
+      }
     });
   }
 
