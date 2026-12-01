@@ -4583,7 +4583,6 @@ function recalculateMainTaskRollups(rawRows) {
 
   let overallActivityDays = 0;
 
-  // Leaf activities keep their Start/Finish, working-day Duration, auto %Plan, and manual %Compl
   wbsNodes.forEach((node) => {
     if (node.hasChildren) return;
 
@@ -4620,7 +4619,6 @@ function recalculateMainTaskRollups(rawRows) {
 
   state.overallProjectActivityDays = overallActivityDays;
 
-  // Parent rollups: preserve existing/non-overlapping duration without overriding parent dates/duration with smaller span counts
   for (let i = wbsNodes.length - 1; i >= 0; i--) {
     const node = wbsNodes[i];
     if (!node.hasChildren) continue;
@@ -4663,7 +4661,6 @@ function recalculateMainTaskRollups(rawRows) {
 
     node.totalActivityDays = totalActDaysUnderParent;
 
-    // Only fill parent Start/Finish if currently empty
     if (minStart && startCol && !String(node.row[startCol] || "").trim()) {
       node.row[startCol] = formatIsoToMsProjectDate(toLocalIsoDate(minStart));
     }
@@ -4671,41 +4668,50 @@ function recalculateMainTaskRollups(rawRows) {
       node.row[finishCol] = formatIsoToMsProjectDate(toLocalIsoDate(maxFinish));
     }
 
-    // Preserve explicit parent duration (e.g. 475 days in MS Project) unless missing/zero; otherwise use non-overlapping cycle sum or span
-    const existingParentDur = durCol ? parseFloat(String(node.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
-    if (durCol && (isNaN(existingParentDur) || existingParentDur <= 0)) {
-      const childRanges = directChildren
-        .map((dc) => {
-          const dVal = parseFloat(String(dc.row[durCol] || "0").replace(/[^0-9.]/g, ""));
-          const sD = startCol ? parseMainExcelDate(dc.row[startCol]) : null;
-          const fD = finishCol ? parseMainExcelDate(dc.row[finishCol]) : null;
-          return { dVal, sD, fD };
-        })
-        .filter((r) => !isNaN(r.dVal) && r.dVal > 0 && r.sD && r.fD);
+    // If direct children do not overlap, sum their durations; if they overlap, take the working-day range span
+    const childRanges = directChildren
+      .map((dc) => {
+        const dVal = durCol ? parseFloat(String(dc.row[durCol] || "0").replace(/[^0-9.]/g, "")) : NaN;
+        const sD = startCol ? parseMainExcelDate(dc.row[startCol]) : null;
+        const fD = finishCol ? parseMainExcelDate(dc.row[finishCol]) : null;
+        return { dVal, sD, fD };
+      })
+      .filter((r) => !isNaN(r.dVal) && r.dVal > 0 && r.sD && r.fD);
 
-      let nonOverlappingChildSum = 0;
-      let childrenAreNonOverlapping = childRanges.length >= 2;
-      if (childrenAreNonOverlapping) {
-        const sortedRanges = [...childRanges].sort((a, b) => a.sD - b.sD);
-        for (let r = 1; r < sortedRanges.length; r++) {
-          if (sortedRanges[r].sD <= sortedRanges[r - 1].fD) {
-            childrenAreNonOverlapping = false;
-            break;
-          }
-        }
-        if (childrenAreNonOverlapping) {
-          nonOverlappingChildSum = sortedRanges.reduce((acc, r) => acc + r.dVal, 0);
+    let nonOverlappingChildSum = 0;
+    let childrenAreNonOverlapping = childRanges.length >= 2;
+    if (childrenAreNonOverlapping) {
+      const sortedRanges = [...childRanges].sort((a, b) => a.sD - b.sD);
+      for (let r = 1; r < sortedRanges.length; r++) {
+        if (sortedRanges[r].sD <= sortedRanges[r - 1].fD) {
+          childrenAreNonOverlapping = false;
+          break;
         }
       }
+      if (childrenAreNonOverlapping) {
+        nonOverlappingChildSum = sortedRanges.reduce((acc, r) => acc + r.dVal, 0);
+      }
+    }
 
+    const existingParentDur = durCol ? parseFloat(String(node.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
+    if (durCol) {
       if (childrenAreNonOverlapping && nonOverlappingChildSum > 0) {
         node.row[durCol] = String(nonOverlappingChildSum);
-      } else if (minStart && maxFinish) {
+      } else if (!childrenAreNonOverlapping && childRanges.length >= 2) {
+        let rangeMinStart = childRanges[0].sD;
+        let rangeMaxFinish = childRanges[0].fD;
+        childRanges.forEach((cr) => {
+          if (cr.sD < rangeMinStart) rangeMinStart = cr.sD;
+          if (cr.fD > rangeMaxFinish) rangeMaxFinish = cr.fD;
+        });
+        const rangeDays = Math.max(1, countMainExcelWorkDays(rangeMinStart, rangeMaxFinish));
+        if (isNaN(existingParentDur) || existingParentDur <= 0) {
+          node.row[durCol] = String(rangeDays);
+        }
+      } else if ((isNaN(existingParentDur) || existingParentDur <= 0) && minStart && maxFinish) {
         const spanDays = Math.max(1, countMainExcelWorkDays(minStart, maxFinish));
         node.row[durCol] = String(spanDays);
       }
-    } else if (durCol && !isNaN(existingParentDur) && existingParentDur > 0) {
-      node.row[durCol] = String(existingParentDur);
     }
 
     const planShare = overallActivityDays > 0 ? Number(((sumPlannedDays / overallActivityDays) * 100).toFixed(2)) : 0;
