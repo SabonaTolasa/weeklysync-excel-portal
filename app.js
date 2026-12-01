@@ -5228,10 +5228,58 @@ function bindEvents() {
   document.getElementById("excelFileInput")?.addEventListener("change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+
+    const isMppOrXml = /\.(mpp|xml)$/i.test(file.name);
+    if (isMppOrXml) {
+      setSyncStatus("Parsing MS Project (.mpp)...", "text-bg-warning");
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        const res = await fetch(`${JAVA_API_BASE}/upload-mpp`, {
+          method: "POST",
+          headers: {
+            "X-User-Role": state.user?.role || "Developer",
+            "X-User-Name": state.user?.name || "Sabona"
+          },
+          body: formData
+        });
+        if (!res.ok) {
+          throw new Error(`Server returned status ${res.status}`);
+        }
+        const apiRes = await res.json();
+        const normalizedNew = normalizeSheetsMap(apiRes?.sheets || {});
+        const newTabNames = Object.keys(normalizedNew);
+        if (newTabNames.length === 0) {
+          throw new Error("No tasks were extracted from the MS Project file.");
+        }
+
+        // Preserve existing tabs and add/activate the new sheet tab from the .mpp file
+        const targetTab =
+          newTabNames.find((name) => !state.sheets[name]) ||
+          newTabNames[newTabNames.length - 1];
+        state.sheets = { ...state.sheets, ...normalizedNew };
+        state.activeSheet = targetTab;
+        state.collapsedNodes.clear();
+        _defaultCollapsedSheets.delete(state.activeSheet);
+
+        markUnsaved(true);
+        renderWorkspace();
+        setSyncStatus("Synced", "text-bg-success");
+      } catch (err) {
+        console.error("MS Project (.mpp) upload failed:", err);
+        setSyncStatus("Upload Failed", "text-bg-danger");
+        alert("Could not parse .mpp file on server: " + err.message);
+      } finally {
+        e.target.value = "";
+      }
+      return;
+    }
+
     const uploadedSheets = await parseExcelFile(file);
     state.sheets = { ...state.sheets, ...uploadedSheets };
     state.activeSheet = Object.keys(uploadedSheets)[0];
-    state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
+    state.collapsedNodes.clear();
+    _defaultCollapsedSheets.delete(state.activeSheet);
     markUnsaved(true);
     renderWorkspace();
 
