@@ -835,7 +835,7 @@ function injectMilestoneTrackerSection() {
         </table>
       </div>
       <div class="mt-2 d-flex flex-wrap justify-content-between align-items-center gap-2 text-muted" style="font-size: 0.75rem;">
-        <span>Formula: <strong>%Planned = ((Plan Day × Activities) / Total Days) × 100</strong> • <strong>%Actual = ((Actual Day × Activities) / Total Days) × 100</strong> • Working days Mon–Fri counted from Start Date.</span>
+        <span id="milestoneFormulaNote">Formula: <strong>%Planned = ((Plan Day × Activities) / Total Days) × 100</strong> • <strong>%Actual = ((Actual Day × Activities) / Total Days) × 100</strong> • Working days Mon–Fri counted from Start Date.</span>
         <span id="milestoneDeviationNote" class="fw-semibold text-danger"></span>
       </div>
     </div>
@@ -1055,6 +1055,10 @@ function renderMilestoneTracker() {
   }
   bodyEl.appendChild(statusTr);
 
+  const formulaNote = document.getElementById("milestoneFormulaNote");
+  if (formulaNote) {
+    formulaNote.classList.toggle("d-none", !editable);
+  }
   const devNote = document.getElementById("milestoneDeviationNote");
   if (devNote) {
     devNote.textContent = `Overall Planned: ${totalPlannedPct.toFixed(2)}% | Actual: ${totalActualPct.toFixed(2)}% | Deviation: ${totalDeviationPct.toFixed(2)}%`;
@@ -1226,7 +1230,7 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
     }
   });
 
-  const remainingPct = Math.max(0, Number((100 - totalPlannedPct).toFixed(2)));
+  const remainingPct = Math.max(0, Number((100 - totalActualPct).toFixed(2)));
   const absDev = Math.max(0, Number(Math.abs(totalDeviationPct).toFixed(2)));
 
   if (milestonePieChartInstance) milestonePieChartInstance.destroy();
@@ -1236,7 +1240,7 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
       labels: [
         `Actual Completed (${totalActualPct.toFixed(2)}%)`,
         `Deviation Gap (${absDev.toFixed(2)}%)`,
-        `Remaining Scope (${remainingPct.toFixed(2)}%)`
+        `Remaining (${remainingPct.toFixed(2)}%)`
       ],
       datasets: [
         {
@@ -3532,6 +3536,13 @@ async function persistCommentsToCloud() {
   } catch (_) {}
 }
 
+function canDeleteCommentOrReply(authorName) {
+  if (isDeveloperAdmin() || state.user?.role === "Manager") return true;
+  const cur = String(state.user?.name || "").trim().toLowerCase();
+  const aut = String(authorName || "").trim().toLowerCase();
+  return Boolean(cur && aut && cur === aut);
+}
+
 function injectCommentsSection() {
   const homeSec = document.getElementById("homeSection");
   if (!homeSec || document.getElementById("stakeholderCommentsCard")) return;
@@ -3652,7 +3663,7 @@ function renderCommentsList() {
 
     const item = document.createElement("div");
     item.className = "p-2 px-3 rounded border bg-light";
-    const canDelete = isDeveloperAdmin() || state.user?.name === c.author;
+    const canDelete = canDeleteCommentOrReply(c.author);
 
     const reactionsHtml = reactionEmojis
       .map((emoji) => {
@@ -3664,7 +3675,7 @@ function renderCommentsList() {
 
     const repliesHtml = c.replies
       .map((rep, rIdx) => {
-        const canDelReply = isDeveloperAdmin() || state.user?.name === rep.author;
+        const canDelReply = canDeleteCommentOrReply(rep.author);
         return `
           <div class="ps-3 py-1 mt-1 border-start border-2 border-secondary-subtle bg-white rounded-end px-2">
             <div class="d-flex align-items-center justify-content-between gap-1">
@@ -3673,7 +3684,7 @@ function renderCommentsList() {
                 <span class="badge text-bg-light border text-dark" style="font-size: 0.65rem;">${rep.role || "Member"}</span>
                 <span class="text-muted" style="font-size: 0.68rem;">${new Date(rep.createdAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
               </div>
-              ${canDelReply ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-reply-c="${idx}" data-del-reply-r="${rIdx}" title="Delete reply"><i class="bi bi-x"></i></button>` : ""}
+              ${canDelReply ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-reply-c="${idx}" data-del-reply-r="${rIdx}" title="Delete your reply"><i class="bi bi-trash"></i></button>` : ""}
             </div>
             <div class="small text-dark">${rep.text}</div>
           </div>
@@ -3692,7 +3703,7 @@ function renderCommentsList() {
           <span class="text-muted" style="font-size: 0.72rem;">${new Date(c.createdAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
           ${
             canDelete
-              ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-comment="${idx}" title="Delete comment"><i class="bi bi-x-circle"></i></button>`
+              ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-comment="${idx}" title="Delete comment"><i class="bi bi-trash"></i></button>`
               : ""
           }
         </div>
@@ -4450,12 +4461,26 @@ function renderWorkspace() {
       col.classList.add("col-md-4");
     });
   }
+  const prevWinX = window.scrollX;
+  const prevWinY = window.scrollY;
+  const gridContainer = document.getElementById("gridBody")?.closest(".table-responsive");
+  const prevGridTop = gridContainer ? gridContainer.scrollTop : 0;
+  const prevGridLeft = gridContainer ? gridContainer.scrollLeft : 0;
+
   renderSheetTabs();
   renderActiveTable();
   updateKpiCards();
   populateCommentWbsDropdown();
   renderMilestoneTracker();
   renderDashboardStatusCharts();
+
+  requestAnimationFrame(() => {
+    if (gridContainer) {
+      gridContainer.scrollTop = prevGridTop;
+      gridContainer.scrollLeft = prevGridLeft;
+    }
+    window.scrollTo({ left: prevWinX, top: prevWinY, behavior: "instant" });
+  });
 }
 
 function renderSheetTabs() {
@@ -4671,6 +4696,11 @@ function renderActiveTable() {
   const gridHead = document.getElementById("gridHead");
   const gridBody = document.getElementById("gridBody");
   if (!gridHead || !gridBody) return;
+  const _winX = window.scrollX;
+  const _winY = window.scrollY;
+  const _tableWrap = gridBody.closest(".table-responsive");
+  const _tblTop = _tableWrap ? _tableWrap.scrollTop : 0;
+  const _tblLeft = _tableWrap ? _tableWrap.scrollLeft : 0;
 
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
@@ -5043,6 +5073,11 @@ function renderActiveTable() {
   if (metaEl) {
     metaEl.textContent = `Showing ${visibleCount} of ${rawRows.length} WBS items`;
   }
+  if (_tableWrap) {
+    _tableWrap.scrollTop = _tblTop;
+    _tableWrap.scrollLeft = _tblLeft;
+  }
+  window.scrollTo({ left: _winX, top: _winY, behavior: "instant" });
 }
 
 function updateKpiCards() {
@@ -5698,7 +5733,6 @@ function renderDashboardStatusCharts() {
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
 
-  // Use overall 1 CBE Implementation Program Plan (level === 0 root node)
   const rootNode = wbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum)) || wbsNodes.find((n) => n.level === 0);
   const programTitle = rootNode ? String(rootNode.row[rootNode.taskCol] || "1 CBE Implementation Program Plan").trim() : "1 CBE Implementation Program Plan";
   const actualPct = rootNode && !isNaN(rootNode.actualNum) ? Number(rootNode.actualNum.toFixed(2)) : 0;
