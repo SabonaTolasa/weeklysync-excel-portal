@@ -1,3 +1,4 @@
+let _defaultCollapsedSheets = new Set();
 import {
   parseExcelFile,
   exportWorkbookToXlsx,
@@ -367,7 +368,7 @@ const state = {
   cbeLogoDataUrl: localStorage.getItem("weeklysync_cbe_logo") || "./cbe-logo.png",
   hasUnpublishedSlideDraft: localStorage.getItem("weeklysync_slides_dirty") === "1",
   activeProjectIndex: 0,
-  sheets: { "Program Plan": getFullCbeProgramPlanRows() },
+  sheets: getDefaultStarterWorkbook(),
   activeSheet: "Program Plan",
   searchQuery: "",
   viewFilter: "all", // "all" | "summary" | "delayed"
@@ -1181,23 +1182,19 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
   milestoneBarChartInstance = new window.Chart(barCanvas, {
     type: "bar",
     data: {
-      labels: ["Program Completion"],
+      labels,
       datasets: [
         {
           label: "%Planned Completed",
-          data: [totalPlannedPct],
+          data: plannedSeries,
           backgroundColor: "#d946ef",
-          borderRadius: 6,
-          barPercentage: 0.45,
-          categoryPercentage: 0.55
+          borderRadius: 4
         },
         {
           label: "%Actual Completed",
-          data: [totalActualPct],
+          data: actualSeries,
           backgroundColor: "#10b981",
-          borderRadius: 6,
-          barPercentage: 0.45,
-          categoryPercentage: 0.55
+          borderRadius: 4
         }
       ]
     },
@@ -1207,21 +1204,14 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
       plugins: {
         title: {
           display: true,
-          text: "%Planned Completed vs. %Actual Completed",
+          text: "Scope Milestones — %Planned vs. %Actual Completed",
           color: "#6f1d6c",
-          font: { weight: "bold", size: 13 }
+          font: { weight: "bold", size: 12 }
         },
         legend: { position: "bottom" }
       },
       scales: {
-        x: {
-          ticks: { display: false },
-          grid: { display: false }
-        },
-        y: {
-          beginAtZero: true,
-          ticks: { callback: (v) => `${v}%` }
-        }
+        y: { beginAtZero: true, ticks: { callback: (v) => `${v}%` } }
       }
     }
   });
@@ -3943,7 +3933,7 @@ function injectWbsFilterBar() {
   loadSampleBtn.className = "btn btn-sm btn-outline-secondary";
   loadSampleBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Load Sample Plan';
   loadSampleBtn.addEventListener("click", () => {
-    state.sheets["Program Plan"] = getFullCbeProgramPlanRows();
+    state.sheets["Program Plan"] = getDefaultStarterWorkbook()["Program Plan"];
     state.activeSheet = "Program Plan";
     state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
     markUnsaved(true);
@@ -4335,7 +4325,7 @@ function renderWorkspace() {
           MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-          ${canCurrentUserEdit() ? `<span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold">Overall Activity Days: ${state.overallProjectActivityDays || 0}</span>` : ""}
+          <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Activity Days: 0</span>
           <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
         </div>
       </div>
@@ -4406,159 +4396,6 @@ function parseDurationDays(durText) {
 }
 
 
-function getFullCbeProgramPlanRows() {
-  const mk = (taskName, duration, start, finish, compl, planCompl) => ({
-    "Task Name": taskName,
-    "Duration": String(duration),
-    "Start": start,
-    "Finish": finish,
-    "% Compl": String(compl),
-    "%Plan complete": String(planCompl)
-  });
-
-  const rows = [
-    mk("1 CBE Implementation Program Plan", 475, "Fri 10/16/26", "Thu 8/10/28", 0, 0),
-
-    // Task 1: Transact Upgrade Plan R17 & R16 TAFC- R24 TAFJ
-    mk("1.1 Transact Upgrade Plan R17 & R16 TAFC- R24 TAFJ", 342, "Fri 10/16/26", "Mon 2/7/28", 0, 0),
-    mk("1.1.1 Transact Main", 342, "Fri 10/16/26", "Mon 2/7/28", 0, 0),
-    mk("1.1.1.1 Project Initiation", 5, "Fri 10/16/26", "Thu 10/22/26", 0, 0),
-    ...Array.from({ length: 9 }, (_, i) =>
-      mk(`1.1.1.1.${i + 1} Initiation Activity ${i + 1}`, 5, "Fri 10/16/26", "Thu 10/22/26", i < 5 ? 100 : 0, 0)
-    ),
-    mk("1.1.1.2 Familiarization Training", 12, "Fri 10/23/26", "Mon 11/9/26", 0, 0),
-    ...Array.from({ length: 4 }, (_, i) =>
-      mk(`1.1.1.2.${i + 1} Training Activity ${i + 1}`, 12, "Fri 10/23/26", "Mon 11/9/26", 100, 0)
-    ),
-    mk("1.1.1.3 Test Design", 10, "Fri 10/23/26", "Thu 11/5/26", 0, 0),
-    ...Array.from({ length: 5 }, (_, i) =>
-      mk(`1.1.1.3.${i + 1} Test Design Activity ${i + 1}`, 10, "Fri 10/23/26", "Thu 11/5/26", 100, 0)
-    ),
-    mk("1.1.1.4 Environment Preparation", 10, "Fri 10/23/26", "Thu 11/5/26", 0, 0),
-    ...Array.from({ length: 4 }, (_, i) =>
-      mk(`1.1.1.4.${i + 1} Env Prep Activity ${i + 1}`, 10, "Fri 10/23/26", "Thu 11/5/26", i === 0 ? 15 : 0, 0)
-    ),
-    mk("1.1.1.5 Technical Upgrade from T24 version R17 to R26 (Iteration 1)", 45, "Fri 11/6/26", "Thu 1/7/27", 0, 0),
-    ...Array.from({ length: 37 }, (_, i) =>
-      mk(`1.1.1.5.${i + 1} Iteration 1 Activity ${i + 1}`, 45, "Fri 11/6/26", "Thu 1/7/27", 0, 0)
-    ),
-
-    mk("1.1.2 Transact Subsidiaries", 257, "Fri 10/16/26", "Mon 10/11/27", 0, 0),
-    mk("1.1.2.1 Project Initiation", 10, "Fri 10/16/26", "Thu 10/29/26", 0, 0),
-    ...Array.from({ length: 9 }, (_, i) =>
-      mk(`1.1.2.1.${i + 1} Sub Initiation Activity ${i + 1}`, 10, "Fri 10/16/26", "Thu 10/29/26", 100, 0)
-    ),
-    mk("1.1.2.2 Monthly Program Management", 100, "Fri 10/30/26", "Thu 3/18/27", 0, 0),
-    ...Array.from({ length: 6 }, (_, i) =>
-      mk(`1.1.2.2.${i + 1} Monthly Mgmt Activity ${i + 1}`, 100, "Fri 10/30/26", "Thu 3/18/27", 0, 0)
-    ),
-    mk("1.1.2.3 Familiarization Training", 25, "Fri 10/30/26", "Thu 12/3/26", 0, 0),
-    ...Array.from({ length: 4 }, (_, i) =>
-      mk(`1.1.2.3.${i + 1} Sub Training Activity ${i + 1}`, 25, "Fri 10/30/26", "Thu 12/3/26", 0, 0)
-    ),
-    mk("1.1.2.4 Environment Preparation", 15, "Fri 10/30/26", "Thu 11/19/26", 0, 0),
-    mk("1.1.2.4.1 Sub Env Prep Activity 1", 15, "Fri 10/30/26", "Thu 11/19/26", 0, 0),
-    mk("1.1.2.5 Test Design", 20, "Fri 10/30/26", "Thu 11/26/26", 0, 0),
-    ...Array.from({ length: 5 }, (_, i) =>
-      mk(`1.1.2.5.${i + 1} Sub Test Design Activity ${i + 1}`, 20, "Fri 10/30/26", "Thu 11/26/26", 0, 0)
-    ),
-    mk("1.1.2.6 Environment Refresh", 20, "Fri 10/16/26", "Thu 11/12/26", 0, 0),
-    ...Array.from({ length: 4 }, (_, i) =>
-      mk(`1.1.2.6.${i + 1} Sub Env Refresh Activity ${i + 1}`, 20, "Fri 10/16/26", "Thu 11/12/26", 0, 0)
-    ),
-    mk("1.1.2.7 Technical Upgrade from T24 version R16 to R26 (Iteration 1)", 30, "Fri 11/20/26", "Fri 12/31/26", 0, 0),
-    ...Array.from({ length: 37 }, (_, i) =>
-      mk(`1.1.2.7.${i + 1} Sub Iteration 1 Activity ${i + 1}`, 30, "Fri 11/20/26", "Fri 12/31/26", 0, 0)
-    ),
-
-    // Task 2: Conversion and Migration of AC to AA & MM to AD
-    mk("1.2 Conversion and Migration of AC to AA & MM to AD", 195, "Fri 4/9/27", "Thu 1/6/28", 0, 0),
-    mk("1.2.1 AC to AA Conversion", 195, "Fri 4/9/27", "Thu 1/6/28", 0, 0),
-    mk("1.2.1.1 Initiation", 20, "Fri 4/9/27", "Thu 5/6/27", 0, 0),
-    mk("1.2.1.1.1 Analysis, Design and Planning", 20, "Fri 4/9/27", "Thu 5/6/27", 0, 0),
-    mk("1.2.1.2 Data Extraction and Migration", 30, "Fri 5/7/27", "Thu 6/17/27", 0, 0),
-    ...Array.from({ length: 7 }, (_, i) =>
-      mk(`1.2.1.2.${i + 1} Migration Activity ${i + 1}`, 30, "Fri 5/7/27", "Thu 6/17/27", 0, 0)
-    ),
-
-    // Task 3: Temenos Payment Hub (TPH) Implementation
-    mk("1.3 Temenos Payment Hub (TPH) Implementation", 220, "Fri 4/9/27", "Thu 2/10/28", 0, 0),
-    mk("1.3.1 Project Initiation", 5, "Fri 4/9/27", "Thu 4/15/27", 0, 0),
-    ...Array.from({ length: 4 }, (_, i) =>
-      mk(`1.3.1.${i + 1} TPH Initiation Activity ${i + 1}`, 5, "Fri 4/9/27", "Thu 4/15/27", 0, 0)
-    ),
-    mk("1.3.2 TPH Familiarization Training", 5, "Fri 4/16/27", "Thu 4/22/27", 0, 0),
-    mk("1.3.2.1 Training Logistics", 2, "Fri 4/16/27", "Mon 4/19/27", 0, 0),
-    mk("1.3.2.1.1 Training Manual Preparation", 2, "Fri 4/16/27", "Mon 4/19/27", 0, 0),
-
-    // Task 4: Migration to Microservices on OCP
-    mk("1.4 Migration to Microservices on OCP", 240, "Fri 9/10/27", "Thu 8/10/28", 0, 0),
-    mk("1.4.1 OCP Main", 240, "Fri 9/10/27", "Thu 8/10/28", 0, 0),
-    mk("1.4.1.1 Project Initiation", 5, "Fri 9/10/27", "Thu 9/16/27", 0, 0),
-    ...Array.from({ length: 6 }, (_, i) =>
-      mk(`1.4.1.1.${i + 1} OCP Initiation Activity ${i + 1}`, 5, "Fri 9/10/27", "Thu 9/16/27", 0, 0)
-    ),
-    mk("1.4.1.2 Training, Analysis, Design", 20, "Fri 9/17/27", "Thu 10/14/27", 0, 0),
-    ...Array.from({ length: 3 }, (_, i) =>
-      mk(`1.4.1.2.${i + 1} OCP TAD Activity ${i + 1}`, 20, "Fri 9/17/27", "Thu 10/14/27", 0, 0)
-    ),
-    mk("1.4.1.3 Current State Assessment & Profiling", 15, "Fri 10/15/27", "Thu 11/4/27", 0, 0),
-    mk("1.4.1.3.1 Profiling & Load Analysis", 15, "Fri 10/15/27", "Thu 11/4/27", 0, 0),
-    mk("1.4.2 OCP Subsidiaries", 240, "Fri 9/10/27", "Thu 8/10/28", 0, 0),
-    mk("1.4.2.1 Post-Production Support", 20, "Tue 7/14/28", "Thu 8/10/28", 0, 0),
-    ...Array.from({ length: 3 }, (_, i) =>
-      mk(`1.4.2.1.${i + 1} Post-Prod Activity ${i + 1}`, 20, "Tue 7/14/28", "Thu 8/10/28", 0, 0)
-    )
-  ];
-
-  return rows;
-}
-
-function parseAnyDateToDateObj(val) {
-  if (!val) return null;
-  if (val instanceof Date && !isNaN(val)) return new Date(val.getFullYear(), val.getMonth(), val.getDate());
-  const s = String(val).trim();
-  if (!s) return null;
-  const iso = parseMsProjectDateToIso(s);
-  if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-    const [y, m, d] = iso.split("-").map(Number);
-    return new Date(y, m - 1, d);
-  }
-  const dt = new Date(s);
-  if (!isNaN(dt)) return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
-  return null;
-}
-
-function countWorkingDaysBetweenDates(startDt, endDt) {
-  if (!startDt || !endDt || isNaN(startDt) || isNaN(endDt) || endDt < startDt) return 0;
-  let count = 0;
-  const cur = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate());
-  const last = new Date(endDt.getFullYear(), endDt.getMonth(), endDt.getDate());
-  while (cur <= last) {
-    const day = cur.getDay();
-    if (day >= 1 && day <= 5) count++;
-    cur.setDate(cur.getDate() + 1);
-  }
-  return count;
-}
-
-function calcAutomaticPlannedPct(startVal, finishVal, todayDate = new Date()) {
-  const sDt = parseAnyDateToDateObj(startVal);
-  const fDt = parseAnyDateToDateObj(finishVal);
-  if (!sDt || !fDt) return null;
-  const totalWorkDays = countWorkingDaysBetweenDates(sDt, fDt);
-  if (totalWorkDays <= 0) return 100;
-
-  const tDt = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
-  if (tDt < sDt) return 0;
-  if (tDt >= fDt) return 100;
-
-  const elapsedWorkDays = countWorkingDaysBetweenDates(sDt, tDt);
-  return Number(((elapsedWorkDays / totalWorkDays) * 100).toFixed(2));
-}
-
-function recalculateMainTaskRollups(rawRows) {
-  
 function parseWbsHierarchyFallback(rawRows) {
   if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
   const cols = Object.keys(rawRows[0]);
@@ -4575,7 +4412,7 @@ function parseWbsHierarchyFallback(rawRows) {
   const nodes = rawRows.map((row, idx) => {
     const rawTitle = String(row[taskCol] ?? "");
     const trimmed = rawTitle.trim();
-    const dotMatch = trimmed.match(/^(\d+(?:\.\d+)*) /);
+    const dotMatch = trimmed.match(/^(\d+(?:\.\d+)*)\b/);
     let level = 0;
     let codeParts = null;
 
@@ -4635,6 +4472,50 @@ function parseWbsHierarchyFallback(rawRows) {
   return nodes;
 }
 
+function parseAnyDateToDateObj(val) {
+  if (!val) return null;
+  if (val instanceof Date && !isNaN(val)) return new Date(val.getFullYear(), val.getMonth(), val.getDate());
+  const s = String(val).trim();
+  if (!s) return null;
+  const iso = parseMsProjectDateToIso(s);
+  if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  const dt = new Date(s);
+  if (!isNaN(dt)) return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  return null;
+}
+
+function countWorkingDaysBetweenDates(startDt, endDt) {
+  if (!startDt || !endDt || isNaN(startDt) || isNaN(endDt) || endDt < startDt) return 0;
+  let count = 0;
+  const cur = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate());
+  const last = new Date(endDt.getFullYear(), endDt.getMonth(), endDt.getDate());
+  while (cur <= last) {
+    const day = cur.getDay();
+    if (day >= 1 && day <= 5) count++;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return count;
+}
+
+function calcAutomaticPlannedPct(startVal, finishVal, todayDate = new Date()) {
+  const sDt = parseAnyDateToDateObj(startVal);
+  const fDt = parseAnyDateToDateObj(finishVal);
+  if (!sDt || !fDt) return null;
+  const totalWorkDays = countWorkingDaysBetweenDates(sDt, fDt);
+  if (totalWorkDays <= 0) return 100;
+
+  const tDt = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
+  if (tDt < sDt) return 0;
+  if (tDt >= fDt) return 100;
+
+  const elapsedWorkDays = countWorkingDaysBetweenDates(sDt, tDt);
+  return Number(((elapsedWorkDays / totalWorkDays) * 100).toFixed(2));
+}
+
+function recalculateMainTaskRollups(rawRows) {
   const wbsNodes = parseWbsHierarchyFallback(rawRows);
   if (wbsNodes.length === 0) return wbsNodes;
 
@@ -4646,7 +4527,6 @@ function parseWbsHierarchyFallback(rawRows) {
 
   let overallActivityDays = 0;
 
-  // Step 1: Compute leaf activity working-day durations, automatic %PLAN COMPLETE from Start/Finish/Today, and activity days
   wbsNodes.forEach((node) => {
     if (node.hasChildren) return;
 
@@ -4680,7 +4560,6 @@ function parseWbsHierarchyFallback(rawRows) {
   state.overallProjectActivityDays = overallActivityDays;
   const denom = overallActivityDays > 0 ? overallActivityDays : (Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS);
 
-  // Step 2: Bottom-up envelope dates (MIN Start, MAX Finish), span working days, and Option A % share of overall activity days
   for (let i = wbsNodes.length - 1; i >= 0; i--) {
     const node = wbsNodes[i];
     if (!node.hasChildren) continue;
@@ -4733,7 +4612,6 @@ function parseWbsHierarchyFallback(rawRows) {
   return wbsNodes;
 }
 
-let _defaultCollapsedSheets = new Set();
 function renderActiveTable() {
   const gridHead = document.getElementById("gridHead");
   const gridBody = document.getElementById("gridBody");
@@ -4792,13 +4670,7 @@ function renderActiveTable() {
     if (query && !rowValues.some((val) => val.includes(query))) return;
     if (!query && state.viewFilter === "summary" && node.level > 2) return;
     if (!query && state.viewFilter === "delayed" && !(node.variance !== null && node.variance < 0)) return;
-    if (!query && state.viewFilter === "all" && isAncestorCollapsed(node, wbsNodes)) {
-      if (node.level === 0) {
-        // Always show root Program Plan row
-      } else {
-        return;
-      }
-    }
+    if (!query && state.viewFilter === "all" && isAncestorCollapsed(node, wbsNodes)) return;
 
     visibleCount++;
     const tr = document.createElement("tr");
@@ -5737,38 +5609,42 @@ function renderDashboardStatusCharts() {
   const pieCanvas = document.getElementById("wbsPieChartCanvas");
   if (!barCanvas || !pieCanvas) return;
 
-  const rawRows = state.sheets[state.activeSheet] || [];
-  const wbsNodes = recalculateMainTaskRollups(rawRows);
+  // First bar graph uses Summary / Milestone Tracker Scope data (not main Excel rows and not detailed milestones)
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const scopes = state.milestoneTracker?.scopes || [];
+  const scopeLabels = [];
+  const scopePlannedData = [];
+  const scopeActualData = [];
 
-  // Use Scope level (level === 2, e.g., 1.1.1 Transact Main, 1.1.2 Transact Subsidiaries, 1.4.1 OCP Main) for the bar graph
-  let chartNodes = wbsNodes.filter((n) => n.level === 2);
-  if (chartNodes.length === 0) {
-    chartNodes = wbsNodes.filter((n) => n.level === 1);
-  }
-
-  const labels = chartNodes.map((n) => {
-    const t = String(n.row[n.taskCol] || "").trim();
-    return t.length > 26 ? t.slice(0, 26) + "…" : t;
+  scopes.forEach((sc) => {
+    let sPlan = 0;
+    let sActual = 0;
+    (sc.milestones || []).forEach((m) => {
+      const calc = computeMilestoneRowMetrics(m, denom);
+      sPlan += calc.plannedCompletedRaw;
+      sActual += calc.actualCompletedRaw;
+    });
+    scopeLabels.push(sc.title || "Scope");
+    scopePlannedData.push(Number(sPlan.toFixed(2)));
+    scopeActualData.push(Number(sActual.toFixed(2)));
   });
-  const actualData = chartNodes.map((n) => (!isNaN(n.actualNum) ? n.actualNum : 0));
-  const planData = chartNodes.map((n) => (!isNaN(n.planNum) ? n.planNum : 0));
 
   if (statusBarChartInstance) statusBarChartInstance.destroy();
   statusBarChartInstance = new window.Chart(barCanvas, {
     type: "bar",
     data: {
-      labels,
+      labels: scopeLabels,
       datasets: [
         {
-          label: "Actual %",
-          data: actualData,
-          backgroundColor: "#6f1d6c",
+          label: "%Planned Completed",
+          data: scopePlannedData,
+          backgroundColor: "#d946ef",
           borderRadius: 4
         },
         {
-          label: "Planned %",
-          data: planData,
-          backgroundColor: "#d4af37",
+          label: "%Actual Completed",
+          data: scopeActualData,
+          backgroundColor: "#10b981",
           borderRadius: 4
         }
       ]
@@ -5779,19 +5655,21 @@ function renderDashboardStatusCharts() {
       plugins: {
         title: {
           display: true,
-          text: `${state.activeSheet} — Workstream Progress (Actual vs. Plan %)`,
+          text: "Summary Scope Progress (%Planned vs. %Actual Completed)",
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
         legend: { position: "bottom" }
       },
       scales: {
-        y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `${v}%` } }
+        y: { beginAtZero: true, ticks: { callback: (v) => `${v}%` } }
       }
     }
   });
 
   // Pie / Doughnut Chart of milestone statuses in percentages (%)
+  const rawRows = state.sheets[state.activeSheet] || [];
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
   const leafNodes = wbsNodes.filter((n) => n.level >= 3 || (!n.hasChildren && n.level >= 2));
   let completed = 0;
   let behind = 0;
