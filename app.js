@@ -5106,7 +5106,15 @@ function updateKpiCards() {
   const kpiSheets = document.getElementById("kpiSheets");
   const kpiRows = document.getElementById("kpiRows");
   if (kpiSheets) kpiSheets.textContent = sheetNames.length;
-  const milestoneOnlyNodes = wbsNodes.filter((n) => n.level >= 3 || (!n.hasChildren && n.level >= 2));
+  const isFourPartMilestone = (n) => {
+    const title = String(n.row?.[n.taskCol] || "").trim();
+    const wbsMatch = title.match(/^(\d+(?:\.\d+)+)\b/);
+    if (wbsMatch) {
+      return wbsMatch[1].split(".").length === 4;
+    }
+    return n.level === 3;
+  };
+  const milestoneOnlyNodes = wbsNodes.filter(isFourPartMilestone);
   if (kpiRows) kpiRows.textContent = milestoneOnlyNodes.length;
 
   const kpiNumericSum = document.getElementById("kpiNumericSum");
@@ -5253,7 +5261,6 @@ function bindEvents() {
           throw new Error("No tasks were extracted from the MS Project file.");
         }
 
-        // Preserve existing tabs and add/activate the new sheet tab from the .mpp file
         const targetTab =
           newTabNames.find((name) => !state.sheets[name]) ||
           newTabNames[newTabNames.length - 1];
