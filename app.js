@@ -5619,12 +5619,6 @@ function renderDashboardStatusCharts() {
   const pctAhead = +((ahead / totalLeaf) * 100).toFixed(1);
   const pctScheduled = +((scheduled / totalLeaf) * 100).toFixed(1);
 
-    const totalLeaf = leafNodes.length || 1;
-  const pctCompleted = +((completed / totalLeaf) * 100).toFixed(1);
-  const pctBehind = +((behind / totalLeaf) * 100).toFixed(1);
-  const pctAhead = +((ahead / totalLeaf) * 100).toFixed(1);
-  const pctScheduled = +((scheduled / totalLeaf) * 100).toFixed(1);
-
   if (statusPieChartInstance) statusPieChartInstance.destroy();
   statusPieChartInstance = new window.Chart(pieCanvas, {
     type: "doughnut",
