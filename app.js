@@ -4334,18 +4334,10 @@ function renderWorkspace() {
           <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #f2c94c;"></i>
           MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
         </div>
-        <div class="d-flex flex-wrap align-items-center gap-2">
-          <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Activity Days: 0</span>
-          <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
-        </div>
+        <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
       </div>
     `;
     homeSec.insertBefore(hdr, kpiRow);
-  }
-  const actDaysBadge = document.getElementById("overallActivityDaysBadge");
-  if (actDaysBadge) {
-    actDaysBadge.classList.toggle("d-none", !canCurrentUserEdit());
-    actDaysBadge.textContent = `Overall Activity Days: ${state.overallProjectActivityDays || 0}`;
   }
   const activeWbCol = document.getElementById("kpiSheets")?.closest(".col-6, .col-md-3, .col-md-4");
   if (activeWbCol) {
@@ -4405,214 +4397,48 @@ function parseDurationDays(durText) {
   return !isNaN(num) && num > 0 ? num : 1;
 }
 
-
-function parseWbsNodesForMainExcel(rawRows) {
-  if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
-  const analyzed = analyzeWbsRows(rawRows);
-  const cols = Object.keys(rawRows[0]);
-  const taskCol = cols.find((k) => /task|activity|milestone|wbs|item|name/i.test(k)) || cols[0];
-  const actualCol = cols.find((k) => /%\s*compl|actual\s*%|%.*compl|complete/i.test(k) && !/plan/i.test(k)) || null;
-  const planCol = cols.find((k) => /%\s*plan|plan.*%|planned/i.test(k)) || null;
-
-  const parseNum = (v) => {
-    if (typeof v === "number") return v;
-    const n = parseFloat(String(v ?? "").replace(/[^0-9.-]/g, ""));
-    return isNaN(n) ? NaN : n;
-  };
-
-  if (Array.isArray(analyzed) && analyzed.length === rawRows.length) {
-    return analyzed.map((n, idx) => ({
-      ...n,
-      index: idx,
-      row: rawRows[idx],
-      taskCol: n.taskCol || taskCol,
-      actualCol: n.actualCol || actualCol,
-      planCol: n.planCol || planCol,
-      actualNum: !isNaN(n.actualNum) ? n.actualNum : (actualCol ? parseNum(rawRows[idx][actualCol]) : 0),
-      planNum: !isNaN(n.planNum) ? n.planNum : (planCol ? parseNum(rawRows[idx][planCol]) : 0)
-    }));
-  }
-
-  const nodes = rawRows.map((row, idx) => {
-    const rawTitle = String(row[taskCol] ?? "");
-    const trimmed = rawTitle.trim();
-    const dotMatch = trimmed.match(/^(\d+(?:\.\d+)*)\b/);
-    let level = 0;
-    let codeParts = null;
-    if (dotMatch) {
-      codeParts = dotMatch[1].split(".").map((x) => parseInt(x, 10));
-      level = Math.max(0, codeParts.length - 1);
-    } else {
-      const leadingSpaces = rawTitle.match(/^\s*/)[0].length;
-      level = Math.floor(leadingSpaces / 2);
-    }
-    return {
-      index: idx,
-      row,
-      taskCol,
-      actualCol,
-      planCol,
-      level,
-      codeParts,
-      parentIndex: -1,
-      hasChildren: false,
-      actualNum: actualCol ? parseNum(row[actualCol]) : 0,
-      planNum: planCol ? parseNum(row[planCol]) : 0,
-      variance: null
-    };
-  });
-
-  for (let i = 0; i < nodes.length; i++) {
-    const curr = nodes[i];
-    let parentIdx = -1;
-    for (let j = i - 1; j >= 0; j--) {
-      const prev = nodes[j];
-      if (curr.codeParts && prev.codeParts && prev.codeParts.length === curr.codeParts.length - 1 && prev.codeParts.every((v, k) => v === curr.codeParts[k])) {
-        parentIdx = j;
-        break;
-      }
-      if (prev.level < curr.level) {
-        parentIdx = j;
-        break;
-      }
-    }
-    curr.parentIndex = parentIdx;
-    if (parentIdx !== -1) nodes[parentIdx].hasChildren = true;
-  }
-  return nodes;
-}
-
-function parseMainDateObj(val) {
-  if (!val) return null;
-  if (val instanceof Date && !isNaN(val)) return new Date(val.getFullYear(), val.getMonth(), val.getDate());
-  const s = String(val).trim();
-  if (!s) return null;
-  const iso = parseMsProjectDateToIso(s);
-  if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-    const [y, m, d] = iso.split("-").map(Number);
-    return new Date(y, m - 1, d);
-  }
-  const dt = new Date(s);
-  if (!isNaN(dt)) return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
-  return null;
-}
-
-function countMonFriWorkingDays(startDt, endDt) {
-  if (!startDt || !endDt || isNaN(startDt) || isNaN(endDt) || endDt < startDt) return 0;
-  let count = 0;
-  const cur = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate());
-  const last = new Date(endDt.getFullYear(), endDt.getMonth(), endDt.getDate());
-  while (cur <= last) {
-    const day = cur.getDay();
-    if (day >= 1 && day <= 5) count++;
-    cur.setDate(cur.getDate() + 1);
-  }
-  return count;
-}
-
-function calcLeafPlannedPercent(startVal, finishVal, todayDate = new Date()) {
-  const sDt = parseMainDateObj(startVal);
-  const fDt = parseMainDateObj(finishVal);
-  if (!sDt || !fDt || fDt < sDt) return null;
-  const totalDays = Math.max(1, countMonFriWorkingDays(sDt, fDt));
-  const tDt = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
-  if (tDt < sDt) return 0;
-  if (tDt >= fDt) return 100;
-  const elapsedDays = countMonFriWorkingDays(sDt, tDt);
-  return Number(((elapsedDays / totalDays) * 100).toFixed(2));
-}
-
 function recalculateMainTaskRollups(rawRows) {
-  const wbsNodes = parseWbsNodesForMainExcel(rawRows);
+  const wbsNodes = analyzeWbsRows(rawRows);
   if (wbsNodes.length === 0) return wbsNodes;
 
-  const cols = Object.keys(rawRows[0] || {});
-  const durCol = cols.find((k) => /duration/i.test(k));
-  const startCol = cols.find((k) => /^start/i.test(k));
-  const finishCol = cols.find((k) => /^finish|^end/i.test(k));
-  const today = new Date();
-
-  let overallActivityDays = 0;
-
-  wbsNodes.forEach((node) => {
-    if (node.hasChildren) return;
-
-    const sDt = startCol ? parseMainDateObj(node.row[startCol]) : null;
-    const fDt = finishCol ? parseMainDateObj(node.row[finishCol]) : null;
-    let durDays = 0;
-    if (sDt && fDt && fDt >= sDt) {
-      durDays = Math.max(1, countMonFriWorkingDays(sDt, fDt));
-      if (durCol) node.row[durCol] = String(durDays);
-    } else if (durCol) {
-      durDays = Math.max(0, parseFloat(String(node.row[durCol] || "0").replace(/[^0-9.]/g, "")) || 0);
-    }
-
-    const autoPlan = calcLeafPlannedPercent(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
-    const planPct = autoPlan !== null ? autoPlan : (!isNaN(node.planNum) ? node.planNum : 0);
-    const actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
-
-    node.durDays = durDays;
-    node.planNum = planPct;
-    node.actualNum = actualPct;
-    node.plannedActDays = (durDays * planPct) / 100;
-    node.actualActDays = (durDays * actualPct) / 100;
-    node.variance = Number((actualPct - planPct).toFixed(2));
-
-    if (node.planCol) node.row[node.planCol] = String(planPct);
-    if (node.actualCol) node.row[node.actualCol] = String(actualPct);
-
-    overallActivityDays += durDays;
-  });
-
-  state.overallProjectActivityDays = overallActivityDays;
+  const durCol = Object.keys(rawRows[0] || {}).find((k) => /duration/i.test(k));
 
   for (let i = wbsNodes.length - 1; i >= 0; i--) {
     const node = wbsNodes[i];
-    if (!node.hasChildren) continue;
+    if (!node.hasChildren || !node.actualCol) continue;
 
-    const descendants = [];
-    const queue = wbsNodes.filter((c) => c.parentIndex === i);
-    while (queue.length > 0) {
-      const curr = queue.shift();
-      descendants.push(curr);
-      wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
-    }
-    const leafDescendants = descendants.filter((d) => !d.hasChildren);
+    const directChildren = wbsNodes.filter((c) => c.parentIndex === i);
+    if (directChildren.length === 0) continue;
 
-    let minStart = null;
-    let maxFinish = null;
-    let sumPlannedDays = 0;
-    let sumActualDays = 0;
+    let totalWeight = 0;
+    let weightedActual = 0;
+    let weightedPlan = 0;
+    let hasPlan = false;
 
-    leafDescendants.forEach((leaf) => {
-      const sDt = startCol ? parseMainDateObj(leaf.row[startCol]) : null;
-      const fDt = finishCol ? parseMainDateObj(leaf.row[finishCol]) : null;
-      if (sDt && (!minStart || sDt < minStart)) minStart = sDt;
-      if (fDt && (!maxFinish || fDt > maxFinish)) maxFinish = fDt;
-      sumPlannedDays += leaf.plannedActDays || 0;
-      sumActualDays += leaf.actualActDays || 0;
+    directChildren.forEach((child) => {
+      const w = durCol ? parseDurationDays(child.row[durCol]) : 1;
+      const act = !isNaN(child.actualNum) ? child.actualNum : 0;
+      weightedActual += act * w;
+      totalWeight += w;
+
+      if (!isNaN(child.planNum)) {
+        weightedPlan += child.planNum * w;
+        hasPlan = true;
+      }
     });
 
-    if (minStart && startCol) {
-      node.row[startCol] = formatIsoToMsProjectDate(minStart.toISOString().slice(0, 10));
-    }
-    if (maxFinish && finishCol) {
-      node.row[finishCol] = formatIsoToMsProjectDate(maxFinish.toISOString().slice(0, 10));
-    }
-    if (minStart && maxFinish && durCol) {
-      const spanDays = Math.max(1, countMonFriWorkingDays(minStart, maxFinish));
-      node.row[durCol] = String(spanDays);
-    }
+    if (totalWeight > 0) {
+      const computedActual = +(weightedActual / totalWeight).toFixed(1);
+      node.actualNum = computedActual;
+      node.row[node.actualCol] = `${computedActual}%`;
 
-    const planShare = overallActivityDays > 0 ? Number(((sumPlannedDays / overallActivityDays) * 100).toFixed(2)) : 0;
-    const actualShare = overallActivityDays > 0 ? Number(((sumActualDays / overallActivityDays) * 100).toFixed(2)) : 0;
-
-    node.planNum = planShare;
-    node.actualNum = actualShare;
-    node.variance = Number((actualShare - planShare).toFixed(2));
-
-    if (node.planCol) node.row[node.planCol] = String(planShare);
-    if (node.actualCol) node.row[node.actualCol] = String(actualShare);
+      if (hasPlan && node.planCol) {
+        const computedPlan = +(weightedPlan / totalWeight).toFixed(1);
+        node.planNum = computedPlan;
+        node.row[node.planCol] = `${computedPlan}%`;
+        node.variance = +(computedActual - computedPlan).toFixed(1);
+      }
+    }
   }
 
   return wbsNodes;
@@ -4644,11 +4470,7 @@ function renderActiveTable() {
   const headRow = document.createElement("tr");
   columns.forEach((col) => {
     const th = document.createElement("th");
-    let headerLabel = col === durCol && !/days/i.test(col) ? `${col} (Days)` : col;
-    if ((col === node.actualCol || col === node.planCol) && !/%/.test(headerLabel)) {
-      headerLabel = `${headerLabel} (%)`;
-    }
-    th.textContent = headerLabel;
+    th.textContent = col === durCol && !/days/i.test(col) ? `${col} (Days)` : col;
     headRow.appendChild(th);
   });
   if (hasVarianceData) {
@@ -4781,7 +4603,7 @@ function renderActiveTable() {
 
         const pctSpan = document.createElement("span");
         pctSpan.className = `fw-semibold ${node.actualNum === 100 ? "text-success" : ""}`;
-        pctSpan.textContent = String(cellText).replace(/%$/, "");
+        pctSpan.textContent = cellText;
 
         renderSlideDeckComparisonChart();
 
@@ -4801,7 +4623,7 @@ function renderActiveTable() {
           pctSpan.addEventListener("blur", () => {
             const raw = pctSpan.textContent.trim().replace("%", "");
             const num = raw === "" ? 0 : parseFloat(raw);
-            const formatted = !isNaN(num) ? String(Math.min(100, Math.max(0, num))) : "0";
+            const formatted = !isNaN(num) ? `${Math.min(100, Math.max(0, num))}%` : "0%";
             pctSpan.textContent = formatted;
             if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
               state.sheets[state.activeSheet][node.index][col] = formatted;
@@ -4899,7 +4721,7 @@ function renderActiveTable() {
               rawVal !== "" && !rawVal.endsWith("%") && !isNaN(Number(rawVal)) ? Number(rawVal) : rawVal;
             if (col === node.planCol) {
               const num = rawVal === "" ? 0 : parseFloat(rawVal.replace("%", ""));
-              parsedVal = !isNaN(num) ? String(Math.min(100, Math.max(0, num))) : "0";
+              parsedVal = !isNaN(num) ? `${Math.min(100, Math.max(0, num))}%` : "0%";
             }
             if (state.sheets[state.activeSheet][node.index][col] !== parsedVal) {
               state.sheets[state.activeSheet][node.index][col] = parsedVal;
@@ -5694,12 +5516,6 @@ function renderDashboardStatusCharts() {
   const pctAhead = +((ahead / totalLeaf) * 100).toFixed(1);
   const pctScheduled = +((scheduled / totalLeaf) * 100).toFixed(1);
 
-    const totalLeaf = leafNodes.length || 1;
-  const pctCompleted = +((completed / totalLeaf) * 100).toFixed(1);
-  const pctBehind = +((behind / totalLeaf) * 100).toFixed(1);
-  const pctAhead = +((ahead / totalLeaf) * 100).toFixed(1);
-  const pctScheduled = +((scheduled / totalLeaf) * 100).toFixed(1);
-
   if (statusPieChartInstance) statusPieChartInstance.destroy();
   statusPieChartInstance = new window.Chart(pieCanvas, {
     type: "doughnut",
@@ -5725,7 +5541,7 @@ function renderDashboardStatusCharts() {
       plugins: {
         title: {
           display: true,
-          text: `Milestone Status Breakdown (% of ${leafNodes.length} Activities)`,
+          text: `Milestone Status Breakdown (% of ${leafNodes.length} Milestones)`,
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
