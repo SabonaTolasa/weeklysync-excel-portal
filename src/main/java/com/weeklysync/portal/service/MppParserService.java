@@ -135,19 +135,3 @@ public class MppParserService {
         return String.valueOf(val);
     }
 }
-```[cite: 15]
-
-<Steps>
-  <Step subtitle="1 min" title="Replace MppParserService.java">
-    Overwrite `src/main/java/com/weeklysync/portal/service/MppParserService.java` with the full code above[cite: 40].
-    *Verification:* Lines 31–33 use `\\` inside `replaceAll(...)` with no single-backslash regex escapes[cite: 15, 40].
-  </Step>
-  <Step subtitle="2 min" title="Commit, Push, and Redeploy on Render">
-    Commit and push `MppParserService.java` to `main`, then trigger or wait for the `cbs-upgrade` deploy on Render.
-    *Verification:* `maven-compiler-plugin` finishes without `illegal escape character` and the service enters **Live** status[cite: 40].
-  </Step>
-  <Step subtitle="1 min" title="Upload Your .mpp File">
-    Open `cbs-portal.onrender.com` and upload your `.mpp` file[cite: 26].
-    *Verification:* A new sheet tab appears with your project schedule rows instead of an error alert[cite: 26, 35].
-  </Step>
-</Steps>
