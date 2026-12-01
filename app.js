@@ -367,7 +367,7 @@ const state = {
   cbeLogoDataUrl: localStorage.getItem("weeklysync_cbe_logo") || "./cbe-logo.png",
   hasUnpublishedSlideDraft: localStorage.getItem("weeklysync_slides_dirty") === "1",
   activeProjectIndex: 0,
-  sheets: getDefaultStarterWorkbook(),
+  sheets: { "Program Plan": getFullCbeProgramPlanRows() },
   activeSheet: "Program Plan",
   searchQuery: "",
   viewFilter: "all", // "all" | "summary" | "delayed"
@@ -3943,7 +3943,7 @@ function injectWbsFilterBar() {
   loadSampleBtn.className = "btn btn-sm btn-outline-secondary";
   loadSampleBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Load Sample Plan';
   loadSampleBtn.addEventListener("click", () => {
-    state.sheets["Program Plan"] = getDefaultStarterWorkbook()["Program Plan"];
+    state.sheets["Program Plan"] = getFullCbeProgramPlanRows();
     state.activeSheet = "Program Plan";
     state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
     markUnsaved(true);
@@ -4334,7 +4334,10 @@ function renderWorkspace() {
           <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #f2c94c;"></i>
           MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
         </div>
-        <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          ${canCurrentUserEdit() ? `<span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold">Overall Activity Days: ${state.overallProjectActivityDays || 0}</span>` : ""}
+          <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
+        </div>
       </div>
     `;
     homeSec.insertBefore(hdr, kpiRow);
@@ -4346,6 +4349,11 @@ function renderWorkspace() {
       col.classList.remove("col-md-3");
       col.classList.add("col-md-4");
     });
+  }
+  const actDaysBadge = document.getElementById("overallActivityDaysBadge");
+  if (actDaysBadge) {
+    actDaysBadge.classList.toggle("d-none", !canCurrentUserEdit());
+    actDaysBadge.textContent = `Overall Activity Days: ${state.overallProjectActivityDays || 0}`;
   }
   renderSheetTabs();
   renderActiveTable();
@@ -4397,48 +4405,252 @@ function parseDurationDays(durText) {
   return !isNaN(num) && num > 0 ? num : 1;
 }
 
+
+function getFullCbeProgramPlanRows() {
+  const mk = (taskName, duration, start, finish, compl, planCompl) => ({
+    "Task Name": taskName,
+    "Duration": String(duration),
+    "Start": start,
+    "Finish": finish,
+    "% Compl": String(compl),
+    "%Plan complete": String(planCompl)
+  });
+
+  const rows = [
+    mk("1 CBE Implementation Program Plan", 475, "Fri 10/16/26", "Thu 8/10/28", 0, 0),
+
+    // Task 1: Transact Upgrade Plan R17 & R16 TAFC- R24 TAFJ
+    mk("1.1 Transact Upgrade Plan R17 & R16 TAFC- R24 TAFJ", 342, "Fri 10/16/26", "Mon 2/7/28", 0, 0),
+    mk("1.1.1 Transact Main", 342, "Fri 10/16/26", "Mon 2/7/28", 0, 0),
+    mk("1.1.1.1 Project Initiation", 5, "Fri 10/16/26", "Thu 10/22/26", 0, 0),
+    ...Array.from({ length: 9 }, (_, i) =>
+      mk(`1.1.1.1.${i + 1} Initiation Activity ${i + 1}`, 5, "Fri 10/16/26", "Thu 10/22/26", i < 5 ? 100 : 0, 0)
+    ),
+    mk("1.1.1.2 Familiarization Training", 12, "Fri 10/23/26", "Mon 11/9/26", 0, 0),
+    ...Array.from({ length: 4 }, (_, i) =>
+      mk(`1.1.1.2.${i + 1} Training Activity ${i + 1}`, 12, "Fri 10/23/26", "Mon 11/9/26", 100, 0)
+    ),
+    mk("1.1.1.3 Test Design", 10, "Fri 10/23/26", "Thu 11/5/26", 0, 0),
+    ...Array.from({ length: 5 }, (_, i) =>
+      mk(`1.1.1.3.${i + 1} Test Design Activity ${i + 1}`, 10, "Fri 10/23/26", "Thu 11/5/26", 100, 0)
+    ),
+    mk("1.1.1.4 Environment Preparation", 10, "Fri 10/23/26", "Thu 11/5/26", 0, 0),
+    ...Array.from({ length: 4 }, (_, i) =>
+      mk(`1.1.1.4.${i + 1} Env Prep Activity ${i + 1}`, 10, "Fri 10/23/26", "Thu 11/5/26", i === 0 ? 15 : 0, 0)
+    ),
+    mk("1.1.1.5 Technical Upgrade from T24 version R17 to R26 (Iteration 1)", 45, "Fri 11/6/26", "Thu 1/7/27", 0, 0),
+    ...Array.from({ length: 37 }, (_, i) =>
+      mk(`1.1.1.5.${i + 1} Iteration 1 Activity ${i + 1}`, 45, "Fri 11/6/26", "Thu 1/7/27", 0, 0)
+    ),
+
+    mk("1.1.2 Transact Subsidiaries", 257, "Fri 10/16/26", "Mon 10/11/27", 0, 0),
+    mk("1.1.2.1 Project Initiation", 10, "Fri 10/16/26", "Thu 10/29/26", 0, 0),
+    ...Array.from({ length: 9 }, (_, i) =>
+      mk(`1.1.2.1.${i + 1} Sub Initiation Activity ${i + 1}`, 10, "Fri 10/16/26", "Thu 10/29/26", 100, 0)
+    ),
+    mk("1.1.2.2 Monthly Program Management", 100, "Fri 10/30/26", "Thu 3/18/27", 0, 0),
+    ...Array.from({ length: 6 }, (_, i) =>
+      mk(`1.1.2.2.${i + 1} Monthly Mgmt Activity ${i + 1}`, 100, "Fri 10/30/26", "Thu 3/18/27", 0, 0)
+    ),
+    mk("1.1.2.3 Familiarization Training", 25, "Fri 10/30/26", "Thu 12/3/26", 0, 0),
+    ...Array.from({ length: 4 }, (_, i) =>
+      mk(`1.1.2.3.${i + 1} Sub Training Activity ${i + 1}`, 25, "Fri 10/30/26", "Thu 12/3/26", 0, 0)
+    ),
+    mk("1.1.2.4 Environment Preparation", 15, "Fri 10/30/26", "Thu 11/19/26", 0, 0),
+    mk("1.1.2.4.1 Sub Env Prep Activity 1", 15, "Fri 10/30/26", "Thu 11/19/26", 0, 0),
+    mk("1.1.2.5 Test Design", 20, "Fri 10/30/26", "Thu 11/26/26", 0, 0),
+    ...Array.from({ length: 5 }, (_, i) =>
+      mk(`1.1.2.5.${i + 1} Sub Test Design Activity ${i + 1}`, 20, "Fri 10/30/26", "Thu 11/26/26", 0, 0)
+    ),
+    mk("1.1.2.6 Environment Refresh", 20, "Fri 10/16/26", "Thu 11/12/26", 0, 0),
+    ...Array.from({ length: 4 }, (_, i) =>
+      mk(`1.1.2.6.${i + 1} Sub Env Refresh Activity ${i + 1}`, 20, "Fri 10/16/26", "Thu 11/12/26", 0, 0)
+    ),
+    mk("1.1.2.7 Technical Upgrade from T24 version R16 to R26 (Iteration 1)", 30, "Fri 11/20/26", "Fri 12/31/26", 0, 0),
+    ...Array.from({ length: 37 }, (_, i) =>
+      mk(`1.1.2.7.${i + 1} Sub Iteration 1 Activity ${i + 1}`, 30, "Fri 11/20/26", "Fri 12/31/26", 0, 0)
+    ),
+
+    // Task 2: Conversion and Migration of AC to AA & MM to AD
+    mk("1.2 Conversion and Migration of AC to AA & MM to AD", 195, "Fri 4/9/27", "Thu 1/6/28", 0, 0),
+    mk("1.2.1 AC to AA Conversion", 195, "Fri 4/9/27", "Thu 1/6/28", 0, 0),
+    mk("1.2.1.1 Initiation", 20, "Fri 4/9/27", "Thu 5/6/27", 0, 0),
+    mk("1.2.1.1.1 Analysis, Design and Planning", 20, "Fri 4/9/27", "Thu 5/6/27", 0, 0),
+    mk("1.2.1.2 Data Extraction and Migration", 30, "Fri 5/7/27", "Thu 6/17/27", 0, 0),
+    ...Array.from({ length: 7 }, (_, i) =>
+      mk(`1.2.1.2.${i + 1} Migration Activity ${i + 1}`, 30, "Fri 5/7/27", "Thu 6/17/27", 0, 0)
+    ),
+
+    // Task 3: Temenos Payment Hub (TPH) Implementation
+    mk("1.3 Temenos Payment Hub (TPH) Implementation", 220, "Fri 4/9/27", "Thu 2/10/28", 0, 0),
+    mk("1.3.1 Project Initiation", 5, "Fri 4/9/27", "Thu 4/15/27", 0, 0),
+    ...Array.from({ length: 4 }, (_, i) =>
+      mk(`1.3.1.${i + 1} TPH Initiation Activity ${i + 1}`, 5, "Fri 4/9/27", "Thu 4/15/27", 0, 0)
+    ),
+    mk("1.3.2 TPH Familiarization Training", 5, "Fri 4/16/27", "Thu 4/22/27", 0, 0),
+    mk("1.3.2.1 Training Logistics", 2, "Fri 4/16/27", "Mon 4/19/27", 0, 0),
+    mk("1.3.2.1.1 Training Manual Preparation", 2, "Fri 4/16/27", "Mon 4/19/27", 0, 0),
+
+    // Task 4: Migration to Microservices on OCP
+    mk("1.4 Migration to Microservices on OCP", 240, "Fri 9/10/27", "Thu 8/10/28", 0, 0),
+    mk("1.4.1 OCP Main", 240, "Fri 9/10/27", "Thu 8/10/28", 0, 0),
+    mk("1.4.1.1 Project Initiation", 5, "Fri 9/10/27", "Thu 9/16/27", 0, 0),
+    ...Array.from({ length: 6 }, (_, i) =>
+      mk(`1.4.1.1.${i + 1} OCP Initiation Activity ${i + 1}`, 5, "Fri 9/10/27", "Thu 9/16/27", 0, 0)
+    ),
+    mk("1.4.1.2 Training, Analysis, Design", 20, "Fri 9/17/27", "Thu 10/14/27", 0, 0),
+    ...Array.from({ length: 3 }, (_, i) =>
+      mk(`1.4.1.2.${i + 1} OCP TAD Activity ${i + 1}`, 20, "Fri 9/17/27", "Thu 10/14/27", 0, 0)
+    ),
+    mk("1.4.1.3 Current State Assessment & Profiling", 15, "Fri 10/15/27", "Thu 11/4/27", 0, 0),
+    mk("1.4.1.3.1 Profiling & Load Analysis", 15, "Fri 10/15/27", "Thu 11/4/27", 0, 0),
+    mk("1.4.2 OCP Subsidiaries", 240, "Fri 9/10/27", "Thu 8/10/28", 0, 0),
+    mk("1.4.2.1 Post-Production Support", 20, "Tue 7/14/28", "Thu 8/10/28", 0, 0),
+    ...Array.from({ length: 3 }, (_, i) =>
+      mk(`1.4.2.1.${i + 1} Post-Prod Activity ${i + 1}`, 20, "Tue 7/14/28", "Thu 8/10/28", 0, 0)
+    )
+  ];
+
+  return rows;
+}
+
+function parseAnyDateToDateObj(val) {
+  if (!val) return null;
+  if (val instanceof Date && !isNaN(val)) return new Date(val.getFullYear(), val.getMonth(), val.getDate());
+  const s = String(val).trim();
+  if (!s) return null;
+  const iso = parseMsProjectDateToIso(s);
+  if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  const dt = new Date(s);
+  if (!isNaN(dt)) return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  return null;
+}
+
+function countWorkingDaysBetweenDates(startDt, endDt) {
+  if (!startDt || !endDt || isNaN(startDt) || isNaN(endDt) || endDt < startDt) return 0;
+  let count = 0;
+  const cur = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate());
+  const last = new Date(endDt.getFullYear(), endDt.getMonth(), endDt.getDate());
+  while (cur <= last) {
+    const day = cur.getDay();
+    if (day >= 1 && day <= 5) count++;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return count;
+}
+
+function calcAutomaticPlannedPct(startVal, finishVal, todayDate = new Date()) {
+  const sDt = parseAnyDateToDateObj(startVal);
+  const fDt = parseAnyDateToDateObj(finishVal);
+  if (!sDt || !fDt) return null;
+  const totalWorkDays = countWorkingDaysBetweenDates(sDt, fDt);
+  if (totalWorkDays <= 0) return 100;
+
+  const tDt = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
+  if (tDt < sDt) return 0;
+  if (tDt >= fDt) return 100;
+
+  const elapsedWorkDays = countWorkingDaysBetweenDates(sDt, tDt);
+  return Number(((elapsedWorkDays / totalWorkDays) * 100).toFixed(2));
+}
+
 function recalculateMainTaskRollups(rawRows) {
   const wbsNodes = analyzeWbsRows(rawRows);
   if (wbsNodes.length === 0) return wbsNodes;
 
-  const durCol = Object.keys(rawRows[0] || {}).find((k) => /duration/i.test(k));
+  const cols = Object.keys(rawRows[0] || {});
+  const durCol = cols.find((k) => /duration/i.test(k));
+  const startCol = cols.find((k) => /^start/i.test(k));
+  const finishCol = cols.find((k) => /^finish|^end/i.test(k));
+  const todayNow = new Date();
 
+  let overallActivityDays = 0;
+
+  // Step 1: Compute leaf activity working-day durations, automatic %PLAN COMPLETE from Start/Finish/Today, and activity days
+  wbsNodes.forEach((node) => {
+    if (node.hasChildren) return;
+
+    const sDt = startCol ? parseAnyDateToDateObj(node.row[startCol]) : null;
+    const fDt = finishCol ? parseAnyDateToDateObj(node.row[finishCol]) : null;
+    let durDays = 0;
+    if (sDt && fDt && fDt >= sDt) {
+      durDays = Math.max(1, countWorkingDaysBetweenDates(sDt, fDt));
+      if (durCol) node.row[durCol] = String(durDays);
+    } else if (durCol) {
+      durDays = Math.max(0, parseFloat(String(node.row[durCol] || "0").replace(/[^0-9.]/g, "")) || 0);
+    }
+
+    const autoPlan = calcAutomaticPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], todayNow);
+    const planPct = autoPlan !== null ? autoPlan : (!isNaN(node.planNum) ? node.planNum : 0);
+    const actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
+
+    node.durDays = durDays;
+    node.planNum = planPct;
+    node.actualNum = actualPct;
+    node.plannedActDays = (durDays * planPct) / 100;
+    node.actualActDays = (durDays * actualPct) / 100;
+    node.variance = Number((actualPct - planPct).toFixed(2));
+
+    if (node.planCol) node.row[node.planCol] = String(planPct);
+    if (node.actualCol) node.row[node.actualCol] = String(actualPct);
+
+    overallActivityDays += durDays;
+  });
+
+  state.overallProjectActivityDays = overallActivityDays;
+  const denom = overallActivityDays > 0 ? overallActivityDays : (Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS);
+
+  // Step 2: Bottom-up envelope dates (MIN Start, MAX Finish), span working days, and Option A % share of overall activity days
   for (let i = wbsNodes.length - 1; i >= 0; i--) {
     const node = wbsNodes[i];
-    if (!node.hasChildren || !node.actualCol) continue;
+    if (!node.hasChildren) continue;
 
-    const directChildren = wbsNodes.filter((c) => c.parentIndex === i);
-    if (directChildren.length === 0) continue;
+    const descendants = [];
+    const stack = wbsNodes.filter((c) => c.parentIndex === i);
+    while (stack.length > 0) {
+      const curr = stack.shift();
+      descendants.push(curr);
+      wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => stack.push(gc));
+    }
+    const leafDescendants = descendants.filter((d) => !d.hasChildren);
 
-    let totalWeight = 0;
-    let weightedActual = 0;
-    let weightedPlan = 0;
-    let hasPlan = false;
+    let minStartDt = null;
+    let maxFinishDt = null;
+    let sumPlannedActDays = 0;
+    let sumActualActDays = 0;
 
-    directChildren.forEach((child) => {
-      const w = durCol ? parseDurationDays(child.row[durCol]) : 1;
-      const act = !isNaN(child.actualNum) ? child.actualNum : 0;
-      weightedActual += act * w;
-      totalWeight += w;
-
-      if (!isNaN(child.planNum)) {
-        weightedPlan += child.planNum * w;
-        hasPlan = true;
-      }
+    leafDescendants.forEach((leaf) => {
+      const sDt = startCol ? parseAnyDateToDateObj(leaf.row[startCol]) : null;
+      const fDt = finishCol ? parseAnyDateToDateObj(leaf.row[finishCol]) : null;
+      if (sDt && (!minStartDt || sDt < minStartDt)) minStartDt = sDt;
+      if (fDt && (!maxFinishDt || fDt > maxFinishDt)) maxFinishDt = fDt;
+      sumPlannedActDays += leaf.plannedActDays || 0;
+      sumActualActDays += leaf.actualActDays || 0;
     });
 
-    if (totalWeight > 0) {
-      const computedActual = +(weightedActual / totalWeight).toFixed(1);
-      node.actualNum = computedActual;
-      node.row[node.actualCol] = `${computedActual}%`;
-
-      if (hasPlan && node.planCol) {
-        const computedPlan = +(weightedPlan / totalWeight).toFixed(1);
-        node.planNum = computedPlan;
-        node.row[node.planCol] = `${computedPlan}%`;
-        node.variance = +(computedActual - computedPlan).toFixed(1);
-      }
+    if (minStartDt && startCol) {
+      node.row[startCol] = formatIsoToMsProjectDate(minStartDt.toISOString().slice(0, 10));
     }
+    if (maxFinishDt && finishCol) {
+      node.row[finishCol] = formatIsoToMsProjectDate(maxFinishDt.toISOString().slice(0, 10));
+    }
+    if (minStartDt && maxFinishDt && durCol) {
+      const spanDays = Math.max(1, countWorkingDaysBetweenDates(minStartDt, maxFinishDt));
+      node.row[durCol] = String(spanDays);
+    }
+
+    const planShare = denom > 0 ? Number(((sumPlannedActDays / denom) * 100).toFixed(2)) : 0;
+    const actualShare = denom > 0 ? Number(((sumActualActDays / denom) * 100).toFixed(2)) : 0;
+
+    node.planNum = planShare;
+    node.actualNum = actualShare;
+    node.variance = Number((actualShare - planShare).toFixed(2));
+
+    if (node.planCol) node.row[node.planCol] = String(planShare);
+    if (node.actualCol) node.row[node.actualCol] = String(actualShare);
   }
 
   return wbsNodes;
@@ -4470,7 +4682,11 @@ function renderActiveTable() {
   const headRow = document.createElement("tr");
   columns.forEach((col) => {
     const th = document.createElement("th");
-    th.textContent = col === durCol && !/days/i.test(col) ? `${col} (Days)` : col;
+    let headerLabel = col === durCol && !/days/i.test(col) ? `${col} (Days)` : col;
+    if ((col === node.actualCol || col === node.planCol) && !/%/.test(headerLabel)) {
+      headerLabel = `${headerLabel} (%)`;
+    }
+    th.textContent = headerLabel;
     headRow.appendChild(th);
   });
   if (hasVarianceData) {
@@ -4603,7 +4819,7 @@ function renderActiveTable() {
 
         const pctSpan = document.createElement("span");
         pctSpan.className = `fw-semibold ${node.actualNum === 100 ? "text-success" : ""}`;
-        pctSpan.textContent = cellText;
+        pctSpan.textContent = String(cellText).replace(/%$/, "");
 
         renderSlideDeckComparisonChart();
 
@@ -4623,7 +4839,7 @@ function renderActiveTable() {
           pctSpan.addEventListener("blur", () => {
             const raw = pctSpan.textContent.trim().replace("%", "");
             const num = raw === "" ? 0 : parseFloat(raw);
-            const formatted = !isNaN(num) ? `${Math.min(100, Math.max(0, num))}%` : "0%";
+            const formatted = !isNaN(num) ? String(Math.min(100, Math.max(0, num))) : "0";
             pctSpan.textContent = formatted;
             if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
               state.sheets[state.activeSheet][node.index][col] = formatted;
@@ -4721,7 +4937,7 @@ function renderActiveTable() {
               rawVal !== "" && !rawVal.endsWith("%") && !isNaN(Number(rawVal)) ? Number(rawVal) : rawVal;
             if (col === node.planCol) {
               const num = rawVal === "" ? 0 : parseFloat(rawVal.replace("%", ""));
-              parsedVal = !isNaN(num) ? `${Math.min(100, Math.max(0, num))}%` : "0%";
+              parsedVal = !isNaN(num) ? String(Math.min(100, Math.max(0, num))) : "0";
             }
             if (state.sheets[state.activeSheet][node.index][col] !== parsedVal) {
               state.sheets[state.activeSheet][node.index][col] = parsedVal;
@@ -4824,9 +5040,9 @@ function updateKpiCards() {
     const overallActual = +(weightedActual / totalWeight).toFixed(1);
 
     if (kpiLabel) {
-      kpiLabel.textContent = `Program Progress (${mainTasks.length} Main ${mainTasks.length === 1 ? "Task" : "Tasks"})`;
+      kpiLabel.textContent = `Program Progress (%) (${mainTasks.length} Main ${mainTasks.length === 1 ? "Task" : "Tasks"})`;
     }
-    kpiNumericSum.textContent = `${overallActual}%`;
+    kpiNumericSum.textContent = `${overallActual}`;
     return;
   }
 
