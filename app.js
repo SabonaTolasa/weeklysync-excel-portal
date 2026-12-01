@@ -1056,9 +1056,7 @@ function renderMilestoneTracker() {
   bodyEl.appendChild(statusTr);
 
   const formulaNote = document.getElementById("milestoneFormulaNote");
-  if (formulaNote) {
-    formulaNote.classList.toggle("d-none", !editable);
-  }
+  if (formulaNote) formulaNote.classList.toggle("d-none", !editable);
   const devNote = document.getElementById("milestoneDeviationNote");
   if (devNote) {
     devNote.textContent = `Overall Planned: ${totalPlannedPct.toFixed(2)}% | Actual: ${totalActualPct.toFixed(2)}% | Deviation: ${totalDeviationPct.toFixed(2)}%`;
@@ -4565,13 +4563,6 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
   return Number(((elapsedDays / totalDays) * 100).toFixed(2));
 }
 
-function isActivityInsideMilestone(node, allNodes) {
-  if (!node || node.hasChildren) return false;
-  if (node.level >= 4) return true;
-  if (node.parentIndex !== -1 && allNodes[node.parentIndex]?.level >= 3) return true;
-  return false;
-}
-
 function recalculateMainTaskRollups(rawRows) {
   const wbsNodes = analyzeWbsRows(rawRows);
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return wbsNodes;
@@ -4584,21 +4575,9 @@ function recalculateMainTaskRollups(rawRows) {
 
   let overallActivityDays = 0;
 
+  // Every leaf row (!node.hasChildren) continues as a standard activity (with or without sub-activities beneath it)
   wbsNodes.forEach((node) => {
     if (node.hasChildren) return;
-
-    if (!isActivityInsideMilestone(node, wbsNodes)) {
-      node.isExecutableActivity = false;
-      node.durDays = 0;
-      node.planNum = NaN;
-      node.actualNum = NaN;
-      node.plannedActDays = 0;
-      node.actualActDays = 0;
-      node.variance = null;
-      if (node.planCol) node.row[node.planCol] = "";
-      if (node.actualCol) node.row[node.actualCol] = "";
-      return;
-    }
 
     node.isExecutableActivity = true;
     const sDt = startCol ? parseMainExcelDate(node.row[startCol]) : null;
@@ -4630,23 +4609,26 @@ function recalculateMainTaskRollups(rawRows) {
 
   state.overallProjectActivityDays = overallActivityDays;
 
+  // Parent rollups: envelope Start/Finish, non-overlapping cycle duration sum (or working-day span), and activity-day share %
   for (let i = wbsNodes.length - 1; i >= 0; i--) {
     const node = wbsNodes[i];
     if (!node.hasChildren) continue;
 
+    const directChildren = wbsNodes.filter((c) => c.parentIndex === i);
     const descendants = [];
-    const queue = wbsNodes.filter((c) => c.parentIndex === i);
+    const queue = [...directChildren];
     while (queue.length > 0) {
       const curr = queue.shift();
       descendants.push(curr);
       wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
     }
-    const activityDescendants = descendants.filter((d) => d.isExecutableActivity);
+    const leafDescendants = descendants.filter((d) => !d.hasChildren);
 
-    if (activityDescendants.length === 0) {
+    if (leafDescendants.length === 0) {
       node.planNum = NaN;
       node.actualNum = NaN;
       node.variance = null;
+      node.totalActivityDays = 0;
       if (node.planCol) node.row[node.planCol] = "";
       if (node.actualCol) node.row[node.actualCol] = "";
       continue;
@@ -4656,15 +4638,19 @@ function recalculateMainTaskRollups(rawRows) {
     let maxFinish = null;
     let sumPlannedDays = 0;
     let sumActualDays = 0;
+    let totalActDaysUnderParent = 0;
 
-    activityDescendants.forEach((act) => {
+    leafDescendants.forEach((act) => {
       const sDt = startCol ? parseMainExcelDate(act.row[startCol]) : null;
       const fDt = finishCol ? parseMainExcelDate(act.row[finishCol]) : null;
       if (sDt && (!minStart || sDt < minStart)) minStart = sDt;
       if (fDt && (!maxFinish || fDt > maxFinish)) maxFinish = fDt;
       sumPlannedDays += act.plannedActDays || 0;
       sumActualDays += act.actualActDays || 0;
+      totalActDaysUnderParent += act.durDays || 0;
     });
+
+    node.totalActivityDays = totalActDaysUnderParent;
 
     if (minStart && startCol) {
       node.row[startCol] = formatIsoToMsProjectDate(minStart.toISOString().slice(0, 10));
@@ -4672,9 +4658,38 @@ function recalculateMainTaskRollups(rawRows) {
     if (maxFinish && finishCol) {
       node.row[finishCol] = formatIsoToMsProjectDate(maxFinish.toISOString().slice(0, 10));
     }
-    if (minStart && maxFinish && durCol) {
-      const spanDays = Math.max(1, countMainExcelWorkDays(minStart, maxFinish));
-      node.row[durCol] = String(spanDays);
+
+    const childRanges = directChildren
+      .map((dc) => {
+        const dVal = durCol ? parseFloat(String(dc.row[durCol] || "0").replace(/[^0-9.]/g, "")) : NaN;
+        const sD = startCol ? parseMainExcelDate(dc.row[startCol]) : null;
+        const fD = finishCol ? parseMainExcelDate(dc.row[finishCol]) : null;
+        return { dVal, sD, fD };
+      })
+      .filter((r) => !isNaN(r.dVal) && r.dVal > 0 && r.sD && r.fD);
+
+    let nonOverlappingChildSum = 0;
+    let childrenAreNonOverlapping = childRanges.length >= 2;
+    if (childrenAreNonOverlapping) {
+      const sortedRanges = [...childRanges].sort((a, b) => a.sD - b.sD);
+      for (let r = 1; r < sortedRanges.length; r++) {
+        if (sortedRanges[r].sD <= sortedRanges[r - 1].fD) {
+          childrenAreNonOverlapping = false;
+          break;
+        }
+      }
+      if (childrenAreNonOverlapping) {
+        nonOverlappingChildSum = sortedRanges.reduce((acc, r) => acc + r.dVal, 0);
+      }
+    }
+
+    if (durCol) {
+      if (childrenAreNonOverlapping && nonOverlappingChildSum > 0) {
+        node.row[durCol] = String(nonOverlappingChildSum);
+      } else if (minStart && maxFinish) {
+        const spanDays = Math.max(1, countMainExcelWorkDays(minStart, maxFinish));
+        node.row[durCol] = String(spanDays);
+      }
     }
 
     const planShare = overallActivityDays > 0 ? Number(((sumPlannedDays / overallActivityDays) * 100).toFixed(2)) : 0;
@@ -4865,7 +4880,7 @@ function renderActiveTable() {
 
         renderSlideDeckComparisonChart();
 
-  if (editable && node.isExecutableActivity) {
+  if (editable && !node.hasChildren) {
           pctSpan.contentEditable = "true";
           pctSpan.style.minWidth = "38px";
           pctSpan.style.cursor = "text";
@@ -4899,7 +4914,7 @@ function renderActiveTable() {
         wrap.appendChild(pctSpan);
         wrap.appendChild(progWrap);
         td.appendChild(wrap);
-      } else if (editable && node.isExecutableActivity && (col === startCol || col === finishCol)) {
+      } else if (editable && !node.hasChildren && (col === startCol || col === finishCol)) {
         const isoVal = parseMsProjectDateToIso(cellText);
         const dateWrap = document.createElement("div");
         dateWrap.className = "d-flex align-items-center gap-1";
@@ -4964,7 +4979,7 @@ function renderActiveTable() {
 
         renderSlideDeckComparisonChart();
 
-  if (editable && col !== node.planCol && col !== node.actualCol && node.isExecutableActivity) {
+  if (editable && col !== node.planCol && col !== node.actualCol && !node.hasChildren) {
           td.contentEditable = "true";
           attachZeroAutoClear(td);
           td.addEventListener("keydown", (e) => {
@@ -4995,13 +5010,11 @@ function renderActiveTable() {
 
     if (hasVarianceData) {
       const statusTd = document.createElement("td");
-      if (node.variance === null || isNaN(node.actualNum) || isNaN(node.planNum)) {
-        statusTd.textContent = "";
-      } else if (node.actualNum === 100 && node.planNum === 100) {
+      if (node.actualNum === 100 && node.planNum === 100) {
         statusTd.innerHTML = `<span class="badge text-bg-success">Completed</span>`;
-      } else if (node.variance < 0) {
+      } else if (node.variance !== null && node.variance < 0) {
         statusTd.innerHTML = `<span class="badge text-bg-danger">Behind (${node.variance}%)</span>`;
-      } else if (node.variance > 0) {
+      } else if (node.variance !== null && node.variance > 0) {
         statusTd.innerHTML = `<span class="badge text-bg-info">Ahead (+${node.variance}%)</span>`;
       } else {
         statusTd.innerHTML = `<span class="badge text-bg-secondary">Scheduled</span>`;
@@ -5041,31 +5054,26 @@ function renderActiveTable() {
 
     gridBody.appendChild(tr);
 
-    // Display Sum of Days under each expanded milestone that has activities inside, visible ONLY for Manager and Admin
-    if (editable && node.hasChildren && !query && state.viewFilter === "all" && !state.collapsedNodes.has(node.index)) {
-      const directChildren = wbsNodes.filter((c) => c.parentIndex === node.index);
-      const actChildren = directChildren.filter((c) => c.isExecutableActivity);
-      if (actChildren.length > 0 && actChildren.length === directChildren.length) {
-        const sumMilestoneDays = actChildren.reduce((acc, c) => acc + (Number(c.durDays) || 0), 0);
-        const sumTr = document.createElement("tr");
-        sumTr.style.backgroundColor = "#f8f4f9";
-        sumTr.className = "fw-semibold small";
-        columns.forEach((col) => {
-          const std = document.createElement("td");
-          if (col === node.taskCol) {
-            std.style.paddingLeft = `${(node.level + 1) * 16}px`;
-            std.innerHTML = `<span class="cbe-purple-text"><i class="bi bi-calculator me-1"></i>Sum of Days (${actChildren.length} activities)</span>`;
-          } else if (col === durCol) {
-            std.innerHTML = `<span class="badge bg-dark">${sumMilestoneDays}</span>`;
-          } else {
-            std.textContent = "";
-          }
-          sumTr.appendChild(std);
-        });
-        if (hasVarianceData) sumTr.appendChild(document.createElement("td"));
-        if (editable) sumTr.appendChild(document.createElement("td"));
-        gridBody.appendChild(sumTr);
-      }
+    // Show Sum of Activity Days under expanded parent rows/milestones that contain activities ONLY for Manager and Admin
+    if (editable && node.hasChildren && (node.totalActivityDays || 0) > 0 && !query && state.viewFilter === "all" && !state.collapsedNodes.has(node.index)) {
+      const sumTr = document.createElement("tr");
+      sumTr.style.backgroundColor = "#f8f4f9";
+      sumTr.className = "fw-semibold small";
+      columns.forEach((col) => {
+        const std = document.createElement("td");
+        if (col === node.taskCol) {
+          std.style.paddingLeft = `${(node.level + 1) * 16}px`;
+          std.innerHTML = `<span class="cbe-purple-text"><i class="bi bi-calculator me-1"></i>Sum of Activity Days</span>`;
+        } else if (col === durCol) {
+          std.innerHTML = `<span class="badge bg-dark">${node.totalActivityDays}</span>`;
+        } else {
+          std.textContent = "";
+        }
+        sumTr.appendChild(std);
+      });
+      if (hasVarianceData) sumTr.appendChild(document.createElement("td"));
+      if (editable) sumTr.appendChild(document.createElement("td"));
+      gridBody.appendChild(sumTr);
     }
   });
 
