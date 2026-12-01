@@ -3520,7 +3520,17 @@ function startMeetingCountdownLoop() {
   countdownTimer = setInterval(updateCountdownTick, 1000);
 }
 
-/* ==================== 7. VP / DIRECTOR / TEAM COMMENTS BOARD ==================== */
+/* ==================== 7. VP / DIRECTOR / TEAM COMMENTS, REPLIES & REACTIONS BOARD ==================== */
+
+async function persistCommentsToCloud() {
+  localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
+  try {
+    await publishWorkbookToFirestore(state, state.user?.name || "Member");
+  } catch (_) {}
+  try {
+    await syncWorkbookToJavaBackend();
+  } catch (_) {}
+}
 
 function injectCommentsSection() {
   const homeSec = document.getElementById("homeSection");
@@ -3532,7 +3542,7 @@ function injectCommentsSection() {
   card.innerHTML = `
     <div class="card-header bg-white py-2 px-3 d-flex align-items-center justify-content-between">
       <div class="fw-bold cbe-purple-text">
-        <i class="bi bi-chat-left-text-fill me-2"></i>Executive &amp; Team Comments / Action Notes
+        <i class="bi bi-chat-left-text-fill me-2"></i>Executive &amp; Team Comments, Replies &amp; Reactions
       </div>
       <span id="commentsCountBadge" class="badge rounded-pill" style="background-color: #f6eef6; color: #842580;">0 Notes</span>
     </div>
@@ -3544,7 +3554,7 @@ function injectCommentsSection() {
           </select>
         </div>
         <div class="col-9 col-md-6">
-          <input type="text" id="commentTextInput" class="form-control form-control-sm" placeholder="Write executive directive, review note, or blocker update..." required />
+          <input type="text" id="commentTextInput" class="form-control form-control-sm" placeholder="Write comment, review note, or blocker update..." required />
         </div>
         <div class="col-3 col-md-2">
           <button type="submit" class="btn btn-sm btn-cbe-primary w-100 fw-semibold">
@@ -3552,7 +3562,7 @@ function injectCommentsSection() {
           </button>
         </div>
       </form>
-      <div id="commentsFeedList" class="vstack gap-2" style="max-height: 280px; overflow-y: auto;"></div>
+      <div id="commentsFeedList" class="vstack gap-2" style="max-height: 360px; overflow-y: auto;"></div>
     </div>
   `;
 
@@ -3560,34 +3570,27 @@ function injectCommentsSection() {
 
   document.getElementById("postCommentForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!state.user) {
-      alert("Please sign in first to post a comment.");
-      return;
-    }
+    const authorName = state.user?.name || "Team Member";
+    const authorRole = state.user?.role || "Team Member";
     const text = document.getElementById("commentTextInput").value.trim();
     const wbsRef = document.getElementById("commentWbsRefSelect").value;
     if (!text) return;
 
     const newComment = {
       id: Date.now().toString(),
-      author: state.user.name,
-      role: state.user.role,
+      author: authorName,
+      role: authorRole,
       wbsRef,
       text,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      reactions: { "👍": [], "👏": [], "✅": [], "⚠️": [] },
+      replies: []
     };
 
     state.comments.unshift(newComment);
-    localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
     document.getElementById("commentTextInput").value = "";
     renderCommentsList();
-
-    try {
-      await publishWorkbookToFirestore(state, state.user.name);
-    } catch (_) {}
-    try {
-      await syncWorkbookToJavaBackend();
-    } catch (_) {}
+    await persistCommentsToCloud();
   });
 }
 
@@ -3625,12 +3628,19 @@ function renderCommentsList() {
   }
 
   if (state.comments.length === 0) {
-    listEl.innerHTML = `<div class="text-muted small text-center py-3">No executive or team comments posted yet. VPs, Directors, Managers, and Team Members can add notes above.</div>`;
+    listEl.innerHTML = `<div class="text-muted small text-center py-3">No comments posted yet. Everyone can post notes, reply, and react above.</div>`;
     return;
   }
 
+  const currentUserName = state.user?.name || "Member";
+  const currentUserRole = state.user?.role || "Team Member";
+  const reactionEmojis = ["👍", "👏", "✅", "⚠️"];
+
   listEl.innerHTML = "";
   state.comments.forEach((c, idx) => {
+    if (!c.reactions || typeof c.reactions !== "object") c.reactions = {};
+    if (!Array.isArray(c.replies)) c.replies = [];
+
     const roleBadgeClass =
       c.role === "VP"
         ? "text-bg-warning text-dark"
@@ -3643,6 +3653,33 @@ function renderCommentsList() {
     const item = document.createElement("div");
     item.className = "p-2 px-3 rounded border bg-light";
     const canDelete = isDeveloperAdmin() || state.user?.name === c.author;
+
+    const reactionsHtml = reactionEmojis
+      .map((emoji) => {
+        const users = Array.isArray(c.reactions[emoji]) ? c.reactions[emoji] : [];
+        const reacted = users.includes(currentUserName);
+        return `<button type="button" class="btn btn-sm py-0 px-2 ${reacted ? "btn-cbe-primary" : "btn-outline-secondary bg-white"}" style="font-size: 0.74rem;" data-react-idx="${idx}" data-emoji="${emoji}" title="${users.join(", ") || "React"}">${emoji} ${users.length}</button>`;
+      })
+      .join("");
+
+    const repliesHtml = c.replies
+      .map((rep, rIdx) => {
+        const canDelReply = isDeveloperAdmin() || state.user?.name === rep.author;
+        return `
+          <div class="ps-3 py-1 mt-1 border-start border-2 border-secondary-subtle bg-white rounded-end px-2">
+            <div class="d-flex align-items-center justify-content-between gap-1">
+              <div class="d-flex align-items-center gap-1 flex-wrap">
+                <strong class="small text-dark">${rep.author}</strong>
+                <span class="badge text-bg-light border text-dark" style="font-size: 0.65rem;">${rep.role || "Member"}</span>
+                <span class="text-muted" style="font-size: 0.68rem;">${new Date(rep.createdAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
+              </div>
+              ${canDelReply ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-reply-c="${idx}" data-del-reply-r="${rIdx}" title="Delete reply"><i class="bi bi-x"></i></button>` : ""}
+            </div>
+            <div class="small text-dark">${rep.text}</div>
+          </div>
+        `;
+      })
+      .join("");
 
     item.innerHTML = `
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-1 mb-1">
@@ -3660,19 +3697,69 @@ function renderCommentsList() {
           }
         </div>
       </div>
-      <div class="small text-dark">${c.text}</div>
+      <div class="small text-dark mb-2">${c.text}</div>
+      <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+        ${reactionsHtml}
+        <button type="button" class="btn btn-link btn-sm text-decoration-none py-0 px-2 fw-semibold" style="font-size: 0.75rem; color: #6f1d6c;" data-toggle-reply="${idx}">
+          <i class="bi bi-reply-fill"></i> Reply (${c.replies.length})
+        </button>
+      </div>
+      <div class="vstack gap-1">${repliesHtml}</div>
+      <form class="d-flex gap-1 mt-2 d-none" data-reply-form="${idx}">
+        <input type="text" class="form-control form-control-sm" placeholder="Write a reply..." required />
+        <button type="submit" class="btn btn-sm btn-cbe-primary px-2">Reply</button>
+      </form>
     `;
+
+    item.querySelectorAll("[data-react-idx]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const emoji = btn.dataset.emoji;
+        if (!Array.isArray(c.reactions[emoji])) c.reactions[emoji] = [];
+        const pos = c.reactions[emoji].indexOf(currentUserName);
+        if (pos === -1) c.reactions[emoji].push(currentUserName);
+        else c.reactions[emoji].splice(pos, 1);
+        renderCommentsList();
+        await persistCommentsToCloud();
+      });
+    });
+
+    item.querySelector("[data-toggle-reply]")?.addEventListener("click", () => {
+      const form = item.querySelector(`[data-reply-form="${idx}"]`);
+      if (form) {
+        form.classList.toggle("d-none");
+        if (!form.classList.contains("d-none")) form.querySelector("input")?.focus();
+      }
+    });
+
+    item.querySelector(`[data-reply-form="${idx}"]`)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const inp = e.target.querySelector("input");
+      const replyText = inp?.value.trim();
+      if (!replyText) return;
+      c.replies.push({
+        id: Date.now().toString(),
+        author: currentUserName,
+        role: currentUserRole,
+        text: replyText,
+        createdAt: new Date().toISOString()
+      });
+      renderCommentsList();
+      await persistCommentsToCloud();
+    });
+
+    item.querySelectorAll("[data-del-reply-r]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const rIdx = Number(btn.dataset.delReplyR);
+        c.replies.splice(rIdx, 1);
+        renderCommentsList();
+        await persistCommentsToCloud();
+      });
+    });
 
     item.querySelector("[data-del-comment]")?.addEventListener("click", async () => {
       state.comments.splice(idx, 1);
-      localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
       renderCommentsList();
-      try {
-        await publishWorkbookToFirestore(state, state.user?.name || "Admin");
-      } catch (_) {}
-      try {
-        await syncWorkbookToJavaBackend();
-      } catch (_) {}
+      await persistCommentsToCloud();
     });
 
     listEl.appendChild(item);
@@ -4454,7 +4541,6 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
 }
 
 function isActivityInsideMilestone(node, allNodes) {
-  // An executable activity must be a leaf node nested inside a milestone (level >= 4, or has a milestone parent at level >= 3)
   if (!node || node.hasChildren) return false;
   if (node.level >= 4) return true;
   if (node.parentIndex !== -1 && allNodes[node.parentIndex]?.level >= 3) return true;
@@ -4473,7 +4559,6 @@ function recalculateMainTaskRollups(rawRows) {
 
   let overallActivityDays = 0;
 
-  // Step 1: Process ONLY leaf activities inside milestones; leave empty milestones/scopes blank
   wbsNodes.forEach((node) => {
     if (node.hasChildren) return;
 
@@ -4520,8 +4605,6 @@ function recalculateMainTaskRollups(rawRows) {
 
   state.overallProjectActivityDays = overallActivityDays;
 
-  // Step 2: Bottom-up parent rollups (Milestones, Scopes, Task Names, Program Plan)
-  // Only fill %Planned Completed and %Actual Completed if there is at least one executable activity inside!
   for (let i = wbsNodes.length - 1; i >= 0; i--) {
     const node = wbsNodes[i];
     if (!node.hasChildren) continue;
@@ -5615,39 +5698,30 @@ function renderDashboardStatusCharts() {
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
 
-  let chartNodes = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
-  if (chartNodes.length <= 1) {
-    const l1 = wbsNodes.filter((n) => n.level === 1 && !isNaN(n.actualNum));
-    const l2 = wbsNodes.filter((n) => n.level === 2 && !isNaN(n.actualNum));
-    if (l2.length >= 2) chartNodes = l2;
-    else if (l1.length >= 2) chartNodes = l1;
-    else if (l1.length > 0) chartNodes = l1;
-  }
-
-  const labels = chartNodes.map((n) => {
-    const t = String(n.row[n.taskCol] || "").trim();
-    return t.length > 26 ? t.slice(0, 26) + "…" : t;
-  });
-  const actualData = chartNodes.map((n) => (!isNaN(n.actualNum) ? n.actualNum : 0));
-  const planData = chartNodes.map((n) => (!isNaN(n.planNum) ? n.planNum : 0));
+  // Use overall 1 CBE Implementation Program Plan (level === 0 root node)
+  const rootNode = wbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum)) || wbsNodes.find((n) => n.level === 0);
+  const programTitle = rootNode ? String(rootNode.row[rootNode.taskCol] || "1 CBE Implementation Program Plan").trim() : "1 CBE Implementation Program Plan";
+  const actualPct = rootNode && !isNaN(rootNode.actualNum) ? Number(rootNode.actualNum.toFixed(2)) : 0;
+  const planPct = rootNode && !isNaN(rootNode.planNum) ? Number(rootNode.planNum.toFixed(2)) : 0;
+  const deviationPct = Number((actualPct - planPct).toFixed(2));
+  const remainingPct = Math.max(0, Number((100 - actualPct).toFixed(2)));
 
   if (statusBarChartInstance) statusBarChartInstance.destroy();
   statusBarChartInstance = new window.Chart(barCanvas, {
     type: "bar",
     data: {
-      labels,
+      labels: [
+        `%Actual Completed (${actualPct}%)`,
+        `Deviation (Actual - Plan) (${deviationPct >= 0 ? "+" : ""}${deviationPct}%)`,
+        `Remaining (${remainingPct}%)`
+      ],
       datasets: [
         {
-          label: "%Actual Completed",
-          data: actualData,
-          backgroundColor: "#6f1d6c",
-          borderRadius: 4
-        },
-        {
-          label: "%Planned Completed",
-          data: planData,
-          backgroundColor: "#d4af37",
-          borderRadius: 4
+          label: programTitle,
+          data: [actualPct, deviationPct, remainingPct],
+          backgroundColor: ["#6f1d6c", deviationPct < 0 ? "#dc3545" : "#0dcaf0", "#9ca3af"],
+          borderRadius: 6,
+          barPercentage: 0.55
         }
       ]
     },
@@ -5657,40 +5731,40 @@ function renderDashboardStatusCharts() {
       plugins: {
         title: {
           display: true,
-          text: `${state.activeSheet} — %Actual Completed vs. %Planned Completed`,
+          text: `${programTitle} — %Actual, Deviation & Remaining`,
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
-        legend: { position: "bottom" }
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => `${ctx.label}`
+          }
+        }
       },
       scales: {
-        y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `${v}%` } }
+        y: {
+          suggestedMin: Math.min(0, deviationPct),
+          suggestedMax: 100,
+          ticks: { callback: (v) => `${v}%` }
+        }
       }
     }
   });
-
-  const rootNodes = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
-  const overallActualPct = rootNodes.length
-    ? Number(rootNodes.reduce((s, n) => s + (n.actualNum || 0), 0).toFixed(2))
-    : 0;
-  const overallPlanPct = rootNodes.length
-    ? Number(rootNodes.reduce((s, n) => s + (n.planNum || 0), 0).toFixed(2))
-    : 0;
-  const remainingPct = Math.max(0, Number((100 - Math.max(overallPlanPct, overallActualPct)).toFixed(2)));
 
   if (statusPieChartInstance) statusPieChartInstance.destroy();
   statusPieChartInstance = new window.Chart(pieCanvas, {
     type: "doughnut",
     data: {
       labels: [
-        `%Actual Completed (${overallActualPct}%)`,
-        `%Planned Completed (${overallPlanPct}%)`,
+        `%Actual Completed (${actualPct}%)`,
+        `Deviation (Actual - Plan) (${deviationPct >= 0 ? "+" : ""}${deviationPct}%)`,
         `Remaining (${remainingPct}%)`
       ],
       datasets: [
         {
-          data: [overallActualPct, overallPlanPct, remainingPct],
-          backgroundColor: ["#6f1d6c", "#d4af37", "#e5e7eb"],
+          data: [actualPct, Math.abs(deviationPct), remainingPct],
+          backgroundColor: ["#6f1d6c", deviationPct < 0 ? "#dc3545" : "#0dcaf0", "#e5e7eb"],
           borderWidth: 2,
           borderColor: "#ffffff"
         }
@@ -5702,7 +5776,7 @@ function renderDashboardStatusCharts() {
       plugins: {
         title: {
           display: true,
-          text: `%Actual Completed (${overallActualPct}%) vs. %Planned Completed (${overallPlanPct}%)`,
+          text: `Overall Program Status Breakdown (%)`,
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
