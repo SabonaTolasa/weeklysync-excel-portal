@@ -17,7 +17,11 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 @RestController
-@CrossOrigin(origins = "*")
+@CrossOrigin(
+    origins = "*",
+    allowedHeaders = "*",
+    methods = {RequestMethod.GET, RequestMethod.POST, RequestMethod.PUT, RequestMethod.DELETE, RequestMethod.OPTIONS}
+)
 public class ReportController {
 
     private final ExcelParserService parserService;
@@ -33,6 +37,11 @@ public class ReportController {
         return "Admin".equalsIgnoreCase(role)
                 || "Developer".equalsIgnoreCase(role)
                 || "Manager".equalsIgnoreCase(role);
+    }
+
+    @RequestMapping(value = "/api/reports/**", method = RequestMethod.OPTIONS)
+    public ResponseEntity<Void> handlePreflight() {
+        return ResponseEntity.ok().build();
     }
 
     @GetMapping("/")
