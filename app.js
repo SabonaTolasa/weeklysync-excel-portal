@@ -1177,19 +1177,23 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
   milestoneBarChartInstance = new window.Chart(barCanvas, {
     type: "bar",
     data: {
-      labels,
+      labels: ["Program Completion"],
       datasets: [
         {
           label: "%Planned Completed",
-          data: plannedSeries,
+          data: [totalPlannedPct],
           backgroundColor: "#d946ef",
-          borderRadius: 4
+          borderRadius: 6,
+          barPercentage: 0.45,
+          categoryPercentage: 0.55
         },
         {
           label: "%Actual Completed",
-          data: actualSeries,
+          data: [totalActualPct],
           backgroundColor: "#10b981",
-          borderRadius: 4
+          borderRadius: 6,
+          barPercentage: 0.45,
+          categoryPercentage: 0.55
         }
       ]
     },
@@ -1199,14 +1203,21 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
       plugins: {
         title: {
           display: true,
-          text: "Scope Milestones — %Planned vs. %Actual Completed",
+          text: "%Planned Completed vs. %Actual Completed",
           color: "#6f1d6c",
-          font: { weight: "bold", size: 12 }
+          font: { weight: "bold", size: 13 }
         },
         legend: { position: "bottom" }
       },
       scales: {
-        y: { beginAtZero: true, ticks: { callback: (v) => `${v}%` } }
+        x: {
+          ticks: { display: false },
+          grid: { display: false }
+        },
+        y: {
+          beginAtZero: true,
+          ticks: { callback: (v) => `${v}%` }
+        }
       }
     }
   });
@@ -2885,8 +2896,7 @@ function injectAdminStructureButtons() {
   if (!leftControls || document.getElementById("manualExcelBtn")) return;
 
   if (addRowBtn) {
-    addRowBtn.innerHTML = '<i class="bi bi-plus-circle"></i> + Add Main Task';
-    addRowBtn.title = "Add a new top-level WBS task (e.g. 2 TAFJ)";
+    addRowBtn.classList.add("d-none");
   }
 
   const manualExcelBtn = document.createElement("button");
@@ -2915,7 +2925,7 @@ function injectAdminStructureButtons() {
 
     delete state.sheets[state.activeSheet];
     state.activeSheet = Object.keys(state.sheets)[0];
-    state.collapsedNodes.clear();
+    state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
     markUnsaved(true);
     renderWorkspace();
   });
@@ -3131,7 +3141,7 @@ function openManualExcelBuilderModal() {
 
       state.sheets[sheetName] = [starterRow];
       state.activeSheet = sheetName;
-      state.collapsedNodes.clear();
+      state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
       markUnsaved(true);
       bootstrap.Modal.getInstance(modal)?.hide();
       renderWorkspace();
@@ -3921,7 +3931,7 @@ function injectWbsFilterBar() {
   loadSampleBtn.addEventListener("click", () => {
     state.sheets["Program Plan"] = getDefaultStarterWorkbook()["Program Plan"];
     state.activeSheet = "Program Plan";
-    state.collapsedNodes.clear();
+    state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
     markUnsaved(true);
     renderWorkspace();
   });
@@ -4296,6 +4306,21 @@ function markUnsaved(flag) {
 }
 
 function renderWorkspace() {
+  const gridCard = document.getElementById("dataGridTable")?.closest(".card");
+  if (gridCard && !document.getElementById("mainExcelSectionHeader")) {
+    const hdr = document.createElement("div");
+    hdr.id = "mainExcelSectionHeader";
+    hdr.className = "card-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2";
+    hdr.style.cssText = "background-color: #4a1047; border-bottom: 3px solid #a88938;";
+    hdr.innerHTML = `
+      <div class="fw-bold text-uppercase" style="letter-spacing: 0.03em;">
+        <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #f2c94c;"></i>
+        MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
+      </div>
+      <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
+    `;
+    gridCard.prepend(hdr);
+  }
   renderSheetTabs();
   renderActiveTable();
   updateKpiCards();
@@ -4319,7 +4344,7 @@ function renderSheetTabs() {
     btn.textContent = sheetName;
     btn.onclick = () => {
       state.activeSheet = sheetName;
-      state.collapsedNodes.clear();
+      state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
       renderWorkspace();
     };
 
@@ -4393,6 +4418,7 @@ function recalculateMainTaskRollups(rawRows) {
   return wbsNodes;
 }
 
+let _defaultCollapsedSheets = new Set();
 function renderActiveTable() {
   const gridHead = document.getElementById("gridHead");
   const gridBody = document.getElementById("gridBody");
@@ -4400,6 +4426,12 @@ function renderActiveTable() {
 
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
+  if (!_defaultCollapsedSheets.has(state.activeSheet)) {
+    wbsNodes.forEach((n) => {
+      if (n.hasChildren) state.collapsedNodes.add(n.index);
+    });
+    _defaultCollapsedSheets.add(state.activeSheet);
+  }
   const editable = canCurrentUserEdit();
   const columns = rawRows.length > 0 ? Object.keys(rawRows[0]) : [];
   const hasVarianceData = wbsNodes.some((n) => n.variance !== null);
@@ -4862,7 +4894,7 @@ function bindEvents() {
     const uploadedSheets = await parseExcelFile(file);
     state.sheets = { ...state.sheets, ...uploadedSheets };
     state.activeSheet = Object.keys(uploadedSheets)[0];
-    state.collapsedNodes.clear();
+    state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
     markUnsaved(true);
     renderWorkspace();
 
