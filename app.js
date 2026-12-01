@@ -4558,7 +4558,84 @@ function calcAutomaticPlannedPct(startVal, finishVal, todayDate = new Date()) {
 }
 
 function recalculateMainTaskRollups(rawRows) {
-  const wbsNodes = analyzeWbsRows(rawRows);
+  
+function parseWbsHierarchyFallback(rawRows) {
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
+  const cols = Object.keys(rawRows[0]);
+  const taskCol = cols.find((k) => /task|activity|milestone|wbs|item|name/i.test(k)) || cols[0];
+  const actualCol = cols.find((k) => /%\s*compl|actual\s*%|%.*compl|complete/i.test(k) && !/plan/i.test(k)) || null;
+  const planCol = cols.find((k) => /%\s*plan|plan.*%|planned/i.test(k)) || null;
+
+  const parseNum = (v) => {
+    if (typeof v === "number") return v;
+    const n = parseFloat(String(v ?? "").replace(/[^0-9.-]/g, ""));
+    return isNaN(n) ? NaN : n;
+  };
+
+  const nodes = rawRows.map((row, idx) => {
+    const rawTitle = String(row[taskCol] ?? "");
+    const trimmed = rawTitle.trim();
+    const dotMatch = trimmed.match(/^(\d+(?:\.\d+)*) /);
+    let level = 0;
+    let codeParts = null;
+
+    if (dotMatch) {
+      codeParts = dotMatch[1].split(".").map((x) => parseInt(x, 10));
+      level = Math.max(0, codeParts.length - 1);
+    } else {
+      const leadingSpaces = rawTitle.match(/^\s*/)[0].length;
+      level = Math.floor(leadingSpaces / 2);
+    }
+
+    const actualNum = actualCol ? parseNum(row[actualCol]) : NaN;
+    const planNum = planCol ? parseNum(row[planCol]) : NaN;
+    const variance = !isNaN(actualNum) && !isNaN(planNum) ? Number((actualNum - planNum).toFixed(2)) : null;
+
+    return {
+      index: idx,
+      row,
+      taskCol,
+      actualCol,
+      planCol,
+      level,
+      codeParts,
+      parentIndex: -1,
+      hasChildren: false,
+      actualNum,
+      planNum,
+      variance
+    };
+  });
+
+  for (let i = 0; i < nodes.length; i++) {
+    const curr = nodes[i];
+    let parentIdx = -1;
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = nodes[j];
+      if (curr.codeParts && prev.codeParts) {
+        if (
+          prev.codeParts.length === curr.codeParts.length - 1 &&
+          prev.codeParts.every((val, k) => val === curr.codeParts[k])
+        ) {
+          parentIdx = j;
+          break;
+        }
+      }
+      if (prev.level < curr.level) {
+        parentIdx = j;
+        break;
+      }
+    }
+    curr.parentIndex = parentIdx;
+    if (parentIdx !== -1) {
+      nodes[parentIdx].hasChildren = true;
+    }
+  }
+
+  return nodes;
+}
+
+  const wbsNodes = parseWbsHierarchyFallback(rawRows);
   if (wbsNodes.length === 0) return wbsNodes;
 
   const cols = Object.keys(rawRows[0] || {});
@@ -4715,7 +4792,13 @@ function renderActiveTable() {
     if (query && !rowValues.some((val) => val.includes(query))) return;
     if (!query && state.viewFilter === "summary" && node.level > 2) return;
     if (!query && state.viewFilter === "delayed" && !(node.variance !== null && node.variance < 0)) return;
-    if (!query && state.viewFilter === "all" && isAncestorCollapsed(node, wbsNodes)) return;
+    if (!query && state.viewFilter === "all" && isAncestorCollapsed(node, wbsNodes)) {
+      if (node.level === 0) {
+        // Always show root Program Plan row
+      } else {
+        return;
+      }
+    }
 
     visibleCount++;
     const tr = document.createElement("tr");
@@ -5657,14 +5740,10 @@ function renderDashboardStatusCharts() {
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
 
-  // Pick the richest workstream level so the bar graph shows multiple workstreams/milestones clearly
-  let chartNodes = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
-  if (chartNodes.length <= 1) {
-    const l1 = wbsNodes.filter((n) => n.level === 1 && !isNaN(n.actualNum));
-    const l2 = wbsNodes.filter((n) => n.level === 2 && !isNaN(n.actualNum));
-    if (l2.length >= 2) chartNodes = l2;
-    else if (l1.length >= 2) chartNodes = l1;
-    else if (l1.length > 0) chartNodes = l1;
+  // Use Scope level (level === 2, e.g., 1.1.1 Transact Main, 1.1.2 Transact Subsidiaries, 1.4.1 OCP Main) for the bar graph
+  let chartNodes = wbsNodes.filter((n) => n.level === 2);
+  if (chartNodes.length === 0) {
+    chartNodes = wbsNodes.filter((n) => n.level === 1);
   }
 
   const labels = chartNodes.map((n) => {
