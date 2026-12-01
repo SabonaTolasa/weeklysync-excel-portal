@@ -3,6 +3,7 @@ package com.weeklysync.portal.controller;
 import com.weeklysync.portal.model.SheetPayload;
 import com.weeklysync.portal.model.SheetRows;
 import com.weeklysync.portal.service.ExcelParserService;
+import com.weeklysync.portal.service.MppParserService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -19,10 +21,18 @@ import java.util.concurrent.atomic.AtomicReference;
 public class ReportController {
 
     private final ExcelParserService parserService;
+    private final MppParserService mppParserService;
     private final AtomicReference<SheetPayload> latestReport = new AtomicReference<>();
 
-    public ReportController(ExcelParserService parserService) {
+    public ReportController(ExcelParserService parserService, MppParserService mppParserService) {
         this.parserService = parserService;
+        this.mppParserService = mppParserService;
+    }
+
+    private boolean canEdit(String role) {
+        return "Admin".equalsIgnoreCase(role)
+                || "Developer".equalsIgnoreCase(role)
+                || "Manager".equalsIgnoreCase(role);
     }
 
     @GetMapping("/")
@@ -40,7 +50,7 @@ public class ReportController {
             @RequestHeader(value = "X-User-Role", defaultValue = "Team Member") String role,
             @RequestHeader(value = "X-User-Name", defaultValue = "Unknown") String userName) {
 
-        if (!"Admin".equalsIgnoreCase(role)) {
+        if (!canEdit(role)) {
             return ResponseEntity.status(403).build();
         }
 
@@ -55,12 +65,42 @@ public class ReportController {
             @RequestHeader(value = "X-User-Role", defaultValue = "Team Member") String role,
             @RequestHeader(value = "X-User-Name", defaultValue = "Unknown") String userName) throws IOException {
 
-        if (!"Admin".equalsIgnoreCase(role)) {
+        if (!canEdit(role)) {
             return ResponseEntity.status(403).build();
         }
 
         Map<String, SheetRows> parsedSheets = parserService.parseWorkbook(file);
-        SheetPayload payload = new SheetPayload(userName, Instant.now(), parsedSheets);
+        Map<String, SheetRows> merged = new LinkedHashMap<>();
+        SheetPayload existing = latestReport.get();
+        if (existing != null && existing.sheets() != null) {
+            merged.putAll(existing.sheets());
+        }
+        merged.putAll(parsedSheets);
+
+        SheetPayload payload = new SheetPayload(userName, Instant.now(), merged);
+        latestReport.set(payload);
+        return ResponseEntity.ok(payload);
+    }
+
+    @PostMapping(value = "/api/reports/upload-mpp", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<SheetPayload> uploadMpp(
+            @RequestParam("file") MultipartFile file,
+            @RequestHeader(value = "X-User-Role", defaultValue = "Team Member") String role,
+            @RequestHeader(value = "X-User-Name", defaultValue = "Unknown") String userName) throws Exception {
+
+        if (!canEdit(role)) {
+            return ResponseEntity.status(403).build();
+        }
+
+        Map<String, SheetRows> mppSheetMap = mppParserService.parseMppFile(file);
+        Map<String, SheetRows> merged = new LinkedHashMap<>();
+        SheetPayload existing = latestReport.get();
+        if (existing != null && existing.sheets() != null) {
+            merged.putAll(existing.sheets());
+        }
+        merged.putAll(mppSheetMap);
+
+        SheetPayload payload = new SheetPayload(userName, Instant.now(), merged);
         latestReport.set(payload);
         return ResponseEntity.ok(payload);
     }
