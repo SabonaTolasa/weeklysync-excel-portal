@@ -782,8 +782,8 @@ function injectMilestoneTrackerSection() {
   const kpiRow = document.getElementById("kpiRow");
   if (!homeSec || document.getElementById("milestoneTrackerCard")) return;
 
-  // Rename primary nav tab label to reflect Executive Summary & WBS Report
-  document.querySelectorAll('[data-nav-target="homeSection"]').forEach((el) => {
+  // Rename ONLY the primary nav link (do NOT overwrite .navbar-brand logo/title)
+  document.querySelectorAll('.cbe-nav-link[data-nav-target="homeSection"]').forEach((el) => {
     el.innerHTML = '<i class="bi bi-grid-1x2-fill me-1"></i> Executive Summary &amp; WBS Report';
   });
 
@@ -901,6 +901,10 @@ function renderMilestoneTracker() {
   }
 
   const totalDaysInput = document.getElementById("milestoneTotalDaysInput");
+  const totalDaysGroup = totalDaysInput?.closest(".input-group");
+  if (totalDaysGroup) {
+    totalDaysGroup.classList.toggle("d-none", !editable);
+  }
   if (totalDaysInput) {
     totalDaysInput.value = denom;
     totalDaysInput.disabled = !editable;
@@ -3735,6 +3739,16 @@ function injectHeaderRefreshButton() {
       });
       switchBtn.insertAdjacentElement("afterend", refBtn);
     }
+    if (!document.getElementById("topNavManageUsersBtn")) {
+      const topUsersBtn = document.createElement("button");
+      topUsersBtn.type = "button";
+      topUsersBtn.id = "topNavManageUsersBtn";
+      topUsersBtn.className = "btn btn-sm btn-warning fw-semibold ms-1 d-none";
+      topUsersBtn.title = "Create and manage authorized portal users";
+      topUsersBtn.innerHTML = '<i class="bi bi-people-fill"></i> Manage Users';
+      topUsersBtn.addEventListener("click", openUserManagementModal);
+      switchBtn.insertAdjacentElement("beforebegin", topUsersBtn);
+    }
   }
 }
 
@@ -4271,7 +4285,8 @@ function applySessionUI() {
   document.getElementById("editBriefBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("scheduleMeetingBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("deleteMeetingBtn")?.classList.toggle("d-none", !editable || !state.meeting);
-  document.getElementById("manageUsersBtn")?.classList.toggle("d-none", !isDeveloperAdmin());
+  document.getElementById("manageUsersBtn")?.classList.toggle("d-none", !canCurrentUserEdit());
+  document.getElementById("topNavManageUsersBtn")?.classList.toggle("d-none", !canCurrentUserEdit());
   document.getElementById("loadSampleBtn")?.classList.toggle("d-none", !editable);
 
   if (state.user.role === "VP") {
