@@ -4306,20 +4306,31 @@ function markUnsaved(flag) {
 }
 
 function renderWorkspace() {
-  const gridCard = document.getElementById("dataGridTable")?.closest(".card");
-  if (gridCard && !document.getElementById("mainExcelSectionHeader")) {
+  const homeSec = document.getElementById("homeSection");
+  const kpiRow = document.getElementById("kpiRow");
+  if (homeSec && kpiRow && !document.getElementById("mainExcelSectionHeader")) {
     const hdr = document.createElement("div");
     hdr.id = "mainExcelSectionHeader";
-    hdr.className = "card-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2";
-    hdr.style.cssText = "background-color: #4a1047; border-bottom: 3px solid #a88938;";
+    hdr.className = "card mb-3 border-0 shadow-sm";
     hdr.innerHTML = `
-      <div class="fw-bold text-uppercase" style="letter-spacing: 0.03em;">
-        <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #f2c94c;"></i>
-        MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
+      <div class="card-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
+           style="background-color: #4a1047; border-bottom: 3px solid #a88938;">
+        <div class="fw-bold text-uppercase" style="letter-spacing: 0.03em;">
+          <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #f2c94c;"></i>
+          MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
+        </div>
+        <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
       </div>
-      <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
     `;
-    gridCard.prepend(hdr);
+    homeSec.insertBefore(hdr, kpiRow);
+  }
+  const activeWbCol = document.getElementById("kpiSheets")?.closest(".col-6, .col-md-3, .col-md-4");
+  if (activeWbCol) {
+    activeWbCol.classList.add("d-none");
+    kpiRow?.querySelectorAll(":scope > div:not(.d-none)").forEach((col) => {
+      col.classList.remove("col-md-3");
+      col.classList.add("col-md-4");
+    });
   }
   renderSheetTabs();
   renderActiveTable();
@@ -4770,7 +4781,8 @@ function updateKpiCards() {
   const kpiSheets = document.getElementById("kpiSheets");
   const kpiRows = document.getElementById("kpiRows");
   if (kpiSheets) kpiSheets.textContent = sheetNames.length;
-  if (kpiRows) kpiRows.textContent = rawRows.length;
+  const milestoneOnlyNodes = wbsNodes.filter((n) => n.level >= 3 || (!n.hasChildren && n.level >= 2));
+  if (kpiRows) kpiRows.textContent = milestoneOnlyNodes.length;
 
   const kpiNumericSum = document.getElementById("kpiNumericSum");
   const kpiLabel = kpiNumericSum?.previousElementSibling;
@@ -5469,8 +5481,8 @@ function renderDashboardStatusCharts() {
     }
   });
 
-  // Pie / Doughnut Chart of leaf milestone statuses
-  const leafNodes = wbsNodes.filter((n) => !n.hasChildren);
+  // Pie / Doughnut Chart of milestone statuses in percentages (%)
+  const leafNodes = wbsNodes.filter((n) => n.level >= 3 || (!n.hasChildren && n.level >= 2));
   let completed = 0;
   let behind = 0;
   let ahead = 0;
@@ -5483,14 +5495,25 @@ function renderDashboardStatusCharts() {
     else scheduled++;
   });
 
+  const totalLeaf = leafNodes.length || 1;
+  const pctCompleted = +((completed / totalLeaf) * 100).toFixed(1);
+  const pctBehind = +((behind / totalLeaf) * 100).toFixed(1);
+  const pctAhead = +((ahead / totalLeaf) * 100).toFixed(1);
+  const pctScheduled = +((scheduled / totalLeaf) * 100).toFixed(1);
+
   if (statusPieChartInstance) statusPieChartInstance.destroy();
   statusPieChartInstance = new window.Chart(pieCanvas, {
     type: "doughnut",
     data: {
-      labels: ["Completed", "Behind Plan", "Ahead / Active", "Scheduled"],
+      labels: [
+        `Completed (${pctCompleted}%)`,
+        `Behind Plan (${pctBehind}%)`,
+        `Ahead / Active (${pctAhead}%)`,
+        `Scheduled (${pctScheduled}%)`
+      ],
       datasets: [
         {
-          data: [completed, behind, ahead, scheduled],
+          data: [pctCompleted, pctBehind, pctAhead, pctScheduled],
           backgroundColor: ["#198754", "#dc3545", "#0dcaf0", "#842580"],
           borderWidth: 2,
           borderColor: "#ffffff"
@@ -5503,11 +5526,16 @@ function renderDashboardStatusCharts() {
       plugins: {
         title: {
           display: true,
-          text: `Milestone Status Breakdown (${leafNodes.length} Activities)`,
+          text: `Milestone Status Breakdown (% of ${leafNodes.length} Milestones)`,
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
-        legend: { position: "bottom" }
+        legend: { position: "bottom" },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => `${ctx.label}: ${ctx.parsed}%`
+          }
+        }
       }
     }
   });
