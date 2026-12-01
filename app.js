@@ -4583,17 +4583,15 @@ function recalculateMainTaskRollups(rawRows) {
 
   let overallActivityDays = 0;
 
+  // Step 1: Process leaf rows (!node.hasChildren)
   wbsNodes.forEach((node) => {
     if (node.hasChildren) return;
 
-    node.isExecutableActivity = true;
     const sDt = startCol ? parseMainExcelDate(node.row[startCol]) : null;
     const fDt = finishCol ? parseMainExcelDate(node.row[finishCol]) : null;
     const existingDur = durCol ? parseFloat(String(node.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
     let durDays = 0;
-    if (!isNaN(existingDur) && existingDur > 0 && !(sDt && fDt && fDt >= sDt)) {
-      durDays = existingDur;
-    } else if (sDt && fDt && fDt >= sDt) {
+    if (sDt && fDt && fDt >= sDt) {
       durDays = Math.max(1, countMainExcelWorkDays(sDt, fDt));
       if (durCol) node.row[durCol] = String(durDays);
     } else if (!isNaN(existingDur) && existingDur > 0) {
@@ -4619,6 +4617,7 @@ function recalculateMainTaskRollups(rawRows) {
 
   state.overallProjectActivityDays = overallActivityDays;
 
+  // Step 2: Bottom-up parent & activity-with-subactivities rollups
   for (let i = wbsNodes.length - 1; i >= 0; i--) {
     const node = wbsNodes[i];
     if (!node.hasChildren) continue;
@@ -4632,14 +4631,10 @@ function recalculateMainTaskRollups(rawRows) {
       wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
     }
     const leafDescendants = descendants.filter((d) => !d.hasChildren);
+    const hasSubActivities = leafDescendants.length > 0;
 
-    if (leafDescendants.length === 0) {
-      node.planNum = NaN;
-      node.actualNum = NaN;
-      node.variance = null;
+    if (!hasSubActivities) {
       node.totalActivityDays = 0;
-      if (node.planCol) node.row[node.planCol] = "";
-      if (node.actualCol) node.row[node.actualCol] = "";
       continue;
     }
 
@@ -4661,14 +4656,17 @@ function recalculateMainTaskRollups(rawRows) {
 
     node.totalActivityDays = totalActDaysUnderParent;
 
-    if (minStart && startCol && !String(node.row[startCol] || "").trim()) {
+    // Update Start and Finish based on sub-activities' date range when sub-activities exist
+    if (minStart && startCol) {
       node.row[startCol] = formatIsoToMsProjectDate(toLocalIsoDate(minStart));
     }
-    if (maxFinish && finishCol && !String(node.row[finishCol] || "").trim()) {
+    if (maxFinish && finishCol) {
       node.row[finishCol] = formatIsoToMsProjectDate(toLocalIsoDate(maxFinish));
     }
 
-    // If direct children do not overlap, sum their durations; if they overlap, take the working-day range span
+    // Check direct sub-activities / sub-cycles:
+    // - If non-overlapping: sum their durations
+    // - If overlapping: take the working-day range span (`minStart` to `maxFinish`)
     const childRanges = directChildren
       .map((dc) => {
         const dVal = durCol ? parseFloat(String(dc.row[durCol] || "0").replace(/[^0-9.]/g, "")) : NaN;
@@ -4697,20 +4695,10 @@ function recalculateMainTaskRollups(rawRows) {
     if (durCol) {
       if (childrenAreNonOverlapping && nonOverlappingChildSum > 0) {
         node.row[durCol] = String(nonOverlappingChildSum);
-      } else if (!childrenAreNonOverlapping && childRanges.length >= 2) {
-        let rangeMinStart = childRanges[0].sD;
-        let rangeMaxFinish = childRanges[0].fD;
-        childRanges.forEach((cr) => {
-          if (cr.sD < rangeMinStart) rangeMinStart = cr.sD;
-          if (cr.fD > rangeMaxFinish) rangeMaxFinish = cr.fD;
-        });
-        const rangeDays = Math.max(1, countMainExcelWorkDays(rangeMinStart, rangeMaxFinish));
-        if (isNaN(existingParentDur) || existingParentDur <= 0) {
-          node.row[durCol] = String(rangeDays);
-        }
+      } else if (!childrenAreNonOverlapping && childRanges.length >= 2 && minStart && maxFinish) {
+        node.row[durCol] = String(Math.max(1, countMainExcelWorkDays(minStart, maxFinish)));
       } else if ((isNaN(existingParentDur) || existingParentDur <= 0) && minStart && maxFinish) {
-        const spanDays = Math.max(1, countMainExcelWorkDays(minStart, maxFinish));
-        node.row[durCol] = String(spanDays);
+        node.row[durCol] = String(Math.max(1, countMainExcelWorkDays(minStart, maxFinish)));
       }
     }
 
