@@ -3583,6 +3583,9 @@ function injectCommentsSection() {
     renderCommentsList();
 
     try {
+      await publishWorkbookToFirestore(state, state.user.name);
+    } catch (_) {}
+    try {
       await syncWorkbookToJavaBackend();
     } catch (_) {}
   });
@@ -3664,6 +3667,9 @@ function renderCommentsList() {
       state.comments.splice(idx, 1);
       localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
       renderCommentsList();
+      try {
+        await publishWorkbookToFirestore(state, state.user?.name || "Admin");
+      } catch (_) {}
       try {
         await syncWorkbookToJavaBackend();
       } catch (_) {}
@@ -4061,9 +4067,11 @@ function normalizeSheetsMap(rawSheets) {
       continue;
     }
     if (sheetName === COMMENTS_SHEET_KEY) {
-      state.comments = rows;
-      localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
-      renderCommentsList();
+      if (rows.length > 0 || state.comments.length === 0) {
+        state.comments = rows;
+        localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
+        renderCommentsList();
+      }
       continue;
     }
     if (sheetName === PROJECT_SLIDES_KEY) {
@@ -4126,7 +4134,7 @@ function applyRemoteWorkbook(remotePayload) {
     }
     renderMeetingCard();
   }
-  if (Array.isArray(remotePayload.comments)) {
+  if (Array.isArray(remotePayload.comments) && (remotePayload.comments.length > 0 || state.comments.length === 0)) {
     state.comments = remotePayload.comments;
     localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
     renderCommentsList();
@@ -4445,6 +4453,14 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
   return Number(((elapsedDays / totalDays) * 100).toFixed(2));
 }
 
+function isActivityInsideMilestone(node, allNodes) {
+  // An executable activity must be a leaf node nested inside a milestone (level >= 4, or has a milestone parent at level >= 3)
+  if (!node || node.hasChildren) return false;
+  if (node.level >= 4) return true;
+  if (node.parentIndex !== -1 && allNodes[node.parentIndex]?.level >= 3) return true;
+  return false;
+}
+
 function recalculateMainTaskRollups(rawRows) {
   const wbsNodes = analyzeWbsRows(rawRows);
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return wbsNodes;
@@ -4457,9 +4473,24 @@ function recalculateMainTaskRollups(rawRows) {
 
   let overallActivityDays = 0;
 
+  // Step 1: Process ONLY leaf activities inside milestones; leave empty milestones/scopes blank
   wbsNodes.forEach((node) => {
     if (node.hasChildren) return;
 
+    if (!isActivityInsideMilestone(node, wbsNodes)) {
+      node.isExecutableActivity = false;
+      node.durDays = 0;
+      node.planNum = NaN;
+      node.actualNum = NaN;
+      node.plannedActDays = 0;
+      node.actualActDays = 0;
+      node.variance = null;
+      if (node.planCol) node.row[node.planCol] = "";
+      if (node.actualCol) node.row[node.actualCol] = "";
+      return;
+    }
+
+    node.isExecutableActivity = true;
     const sDt = startCol ? parseMainExcelDate(node.row[startCol]) : null;
     const fDt = finishCol ? parseMainExcelDate(node.row[finishCol]) : null;
     let durDays = 0;
@@ -4489,6 +4520,8 @@ function recalculateMainTaskRollups(rawRows) {
 
   state.overallProjectActivityDays = overallActivityDays;
 
+  // Step 2: Bottom-up parent rollups (Milestones, Scopes, Task Names, Program Plan)
+  // Only fill %Planned Completed and %Actual Completed if there is at least one executable activity inside!
   for (let i = wbsNodes.length - 1; i >= 0; i--) {
     const node = wbsNodes[i];
     if (!node.hasChildren) continue;
@@ -4500,20 +4533,29 @@ function recalculateMainTaskRollups(rawRows) {
       descendants.push(curr);
       wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
     }
-    const leafDescendants = descendants.filter((d) => !d.hasChildren);
+    const activityDescendants = descendants.filter((d) => d.isExecutableActivity);
+
+    if (activityDescendants.length === 0) {
+      node.planNum = NaN;
+      node.actualNum = NaN;
+      node.variance = null;
+      if (node.planCol) node.row[node.planCol] = "";
+      if (node.actualCol) node.row[node.actualCol] = "";
+      continue;
+    }
 
     let minStart = null;
     let maxFinish = null;
     let sumPlannedDays = 0;
     let sumActualDays = 0;
 
-    leafDescendants.forEach((leaf) => {
-      const sDt = startCol ? parseMainExcelDate(leaf.row[startCol]) : null;
-      const fDt = finishCol ? parseMainExcelDate(leaf.row[finishCol]) : null;
+    activityDescendants.forEach((act) => {
+      const sDt = startCol ? parseMainExcelDate(act.row[startCol]) : null;
+      const fDt = finishCol ? parseMainExcelDate(act.row[finishCol]) : null;
       if (sDt && (!minStart || sDt < minStart)) minStart = sDt;
       if (fDt && (!maxFinish || fDt > maxFinish)) maxFinish = fDt;
-      sumPlannedDays += leaf.plannedActDays || 0;
-      sumActualDays += leaf.actualActDays || 0;
+      sumPlannedDays += act.plannedActDays || 0;
+      sumActualDays += act.actualActDays || 0;
     });
 
     if (minStart && startCol) {
@@ -4710,7 +4752,7 @@ function renderActiveTable() {
 
         renderSlideDeckComparisonChart();
 
-  if (editable && !node.hasChildren) {
+  if (editable && node.isExecutableActivity) {
           pctSpan.contentEditable = "true";
           pctSpan.style.minWidth = "38px";
           pctSpan.style.cursor = "text";
@@ -4744,7 +4786,7 @@ function renderActiveTable() {
         wrap.appendChild(pctSpan);
         wrap.appendChild(progWrap);
         td.appendChild(wrap);
-      } else if (editable && !node.hasChildren && (col === startCol || col === finishCol)) {
+      } else if (editable && node.isExecutableActivity && (col === startCol || col === finishCol)) {
         const isoVal = parseMsProjectDateToIso(cellText);
         const dateWrap = document.createElement("div");
         dateWrap.className = "d-flex align-items-center gap-1";
@@ -4781,7 +4823,7 @@ function renderActiveTable() {
         td.textContent = cleanDays;
         renderSlideDeckComparisonChart();
 
-  if (editable) {
+  if (false) {
           td.contentEditable = "true";
           attachZeroAutoClear(td);
           td.addEventListener("keydown", (e) => {
@@ -4809,7 +4851,7 @@ function renderActiveTable() {
 
         renderSlideDeckComparisonChart();
 
-  if (editable) {
+  if (editable && col !== node.planCol && col !== node.actualCol && node.isExecutableActivity) {
           td.contentEditable = "true";
           attachZeroAutoClear(td);
           td.addEventListener("keydown", (e) => {
@@ -4840,11 +4882,13 @@ function renderActiveTable() {
 
     if (hasVarianceData) {
       const statusTd = document.createElement("td");
-      if (node.actualNum === 100 && node.planNum === 100) {
+      if (node.variance === null || isNaN(node.actualNum) || isNaN(node.planNum)) {
+        statusTd.textContent = "";
+      } else if (node.actualNum === 100 && node.planNum === 100) {
         statusTd.innerHTML = `<span class="badge text-bg-success">Completed</span>`;
-      } else if (node.variance !== null && node.variance < 0) {
+      } else if (node.variance < 0) {
         statusTd.innerHTML = `<span class="badge text-bg-danger">Behind (${node.variance}%)</span>`;
-      } else if (node.variance !== null && node.variance > 0) {
+      } else if (node.variance > 0) {
         statusTd.innerHTML = `<span class="badge text-bg-info">Ahead (+${node.variance}%)</span>`;
       } else {
         statusTd.innerHTML = `<span class="badge text-bg-secondary">Scheduled</span>`;
@@ -4883,6 +4927,33 @@ function renderActiveTable() {
     }
 
     gridBody.appendChild(tr);
+
+    // Display Sum of Days under each expanded milestone that has activities inside, visible ONLY for Manager and Admin
+    if (editable && node.hasChildren && !query && state.viewFilter === "all" && !state.collapsedNodes.has(node.index)) {
+      const directChildren = wbsNodes.filter((c) => c.parentIndex === node.index);
+      const actChildren = directChildren.filter((c) => c.isExecutableActivity);
+      if (actChildren.length > 0 && actChildren.length === directChildren.length) {
+        const sumMilestoneDays = actChildren.reduce((acc, c) => acc + (Number(c.durDays) || 0), 0);
+        const sumTr = document.createElement("tr");
+        sumTr.style.backgroundColor = "#f8f4f9";
+        sumTr.className = "fw-semibold small";
+        columns.forEach((col) => {
+          const std = document.createElement("td");
+          if (col === node.taskCol) {
+            std.style.paddingLeft = `${(node.level + 1) * 16}px`;
+            std.innerHTML = `<span class="cbe-purple-text"><i class="bi bi-calculator me-1"></i>Sum of Days (${actChildren.length} activities)</span>`;
+          } else if (col === durCol) {
+            std.innerHTML = `<span class="badge bg-dark">${sumMilestoneDays}</span>`;
+          } else {
+            std.textContent = "";
+          }
+          sumTr.appendChild(std);
+        });
+        if (hasVarianceData) sumTr.appendChild(document.createElement("td"));
+        if (editable) sumTr.appendChild(document.createElement("td"));
+        gridBody.appendChild(sumTr);
+      }
+    }
   });
 
   const metaEl = document.getElementById("activeSheetMeta");
@@ -5544,7 +5615,6 @@ function renderDashboardStatusCharts() {
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
 
-  // Pick the richest workstream level so the bar graph shows multiple workstreams/milestones clearly
   let chartNodes = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
   if (chartNodes.length <= 1) {
     const l1 = wbsNodes.filter((n) => n.level === 1 && !isNaN(n.actualNum));
@@ -5568,13 +5638,13 @@ function renderDashboardStatusCharts() {
       labels,
       datasets: [
         {
-          label: "Actual %",
+          label: "%Actual Completed",
           data: actualData,
           backgroundColor: "#6f1d6c",
           borderRadius: 4
         },
         {
-          label: "Planned %",
+          label: "%Planned Completed",
           data: planData,
           backgroundColor: "#d4af37",
           borderRadius: 4
@@ -5587,7 +5657,7 @@ function renderDashboardStatusCharts() {
       plugins: {
         title: {
           display: true,
-          text: `${state.activeSheet} — Workstream Progress (Actual vs. Plan %)`,
+          text: `${state.activeSheet} — %Actual Completed vs. %Planned Completed`,
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
@@ -5599,40 +5669,28 @@ function renderDashboardStatusCharts() {
     }
   });
 
-  // Pie / Doughnut Chart of milestone statuses in percentages (%)
-  const leafNodes = wbsNodes.filter((n) => n.level >= 3 || (!n.hasChildren && n.level >= 2));
-  let completed = 0;
-  let behind = 0;
-  let ahead = 0;
-  let scheduled = 0;
-
-  leafNodes.forEach((n) => {
-    if (n.actualNum === 100 && (isNaN(n.planNum) || n.planNum === 100)) completed++;
-    else if (n.variance !== null && n.variance < 0) behind++;
-    else if (n.variance !== null && n.variance > 0) ahead++;
-    else scheduled++;
-  });
-
-  const totalLeaf = leafNodes.length || 1;
-  const pctCompleted = +((completed / totalLeaf) * 100).toFixed(1);
-  const pctBehind = +((behind / totalLeaf) * 100).toFixed(1);
-  const pctAhead = +((ahead / totalLeaf) * 100).toFixed(1);
-  const pctScheduled = +((scheduled / totalLeaf) * 100).toFixed(1);
+  const rootNodes = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
+  const overallActualPct = rootNodes.length
+    ? Number(rootNodes.reduce((s, n) => s + (n.actualNum || 0), 0).toFixed(2))
+    : 0;
+  const overallPlanPct = rootNodes.length
+    ? Number(rootNodes.reduce((s, n) => s + (n.planNum || 0), 0).toFixed(2))
+    : 0;
+  const remainingPct = Math.max(0, Number((100 - Math.max(overallPlanPct, overallActualPct)).toFixed(2)));
 
   if (statusPieChartInstance) statusPieChartInstance.destroy();
   statusPieChartInstance = new window.Chart(pieCanvas, {
     type: "doughnut",
     data: {
       labels: [
-        `Completed (${pctCompleted}%)`,
-        `Behind Plan (${pctBehind}%)`,
-        `Ahead / Active (${pctAhead}%)`,
-        `Scheduled (${pctScheduled}%)`
+        `%Actual Completed (${overallActualPct}%)`,
+        `%Planned Completed (${overallPlanPct}%)`,
+        `Remaining (${remainingPct}%)`
       ],
       datasets: [
         {
-          data: [pctCompleted, pctBehind, pctAhead, pctScheduled],
-          backgroundColor: ["#198754", "#dc3545", "#0dcaf0", "#842580"],
+          data: [overallActualPct, overallPlanPct, remainingPct],
+          backgroundColor: ["#6f1d6c", "#d4af37", "#e5e7eb"],
           borderWidth: 2,
           borderColor: "#ffffff"
         }
@@ -5644,14 +5702,14 @@ function renderDashboardStatusCharts() {
       plugins: {
         title: {
           display: true,
-          text: `Milestone Status Breakdown (% of ${leafNodes.length} Activities)`,
+          text: `%Actual Completed (${overallActualPct}%) vs. %Planned Completed (${overallPlanPct}%)`,
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
         legend: { position: "bottom" },
         tooltip: {
           callbacks: {
-            label: (ctx) => `${ctx.label}: ${ctx.parsed}%`
+            label: (ctx) => `${ctx.label}`
           }
         }
       }
