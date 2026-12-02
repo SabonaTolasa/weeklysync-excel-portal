@@ -2208,9 +2208,7 @@ function renderProjectSlideDeck() {
   if (!p) return;
 
   const badgeColors = getStatusBadgeStyle(p.statusBanner);
-  const approvedStamp = state.slidesApprovalMeta?.approvedAt
-    ? `Approved by ${state.slidesApprovalMeta.approvedBy} • ${new Date(state.slidesApprovalMeta.approvedAt).toLocaleDateString()}`
-    : "Approved Executive Report";
+
 
   const paddedPlanned = [...p.plannedActivities];
   while (paddedPlanned.length < 4) {
@@ -2256,9 +2254,11 @@ function renderProjectSlideDeck() {
                 : ""
             }
           </div>
-          <span class="small opacity-75">
-            ${editable ? '<i class="bi bi-pencil-square"></i> Click any field to edit draft' : `<i class="bi bi-patch-check-fill"></i> ${approvedStamp}`}
-          </span>
+          ${
+            editable
+              ? `<span class="small opacity-75"><i class="bi bi-pencil-square"></i> Click any field to edit draft</span>`
+              : ""
+          }
         </div>
       </div>
 
@@ -2522,7 +2522,6 @@ function renderProjectSlideDeck() {
     </div>
   `;
 
-  renderSlideDeckComparisonChart();
 
   if (editable) {
     const markDraftModified = () => {
@@ -3153,7 +3152,6 @@ function updateRolePowerPointButtons() {
   const pptBtn = document.getElementById("exportPptBtn");
   if (!pptBtn) return;
   const editable = canCurrentUserEdit();
-  renderSlideDeckComparisonChart();
 
   if (editable) {
     pptBtn.className = "btn btn-sm btn-warning fw-semibold text-dark";
@@ -5186,7 +5184,6 @@ function renderActiveTable() {
     varTh.textContent = "Status";
     headRow.appendChild(varTh);
   }
-  renderSlideDeckComparisonChart();
 
   if (editable) {
     const actionTh = document.createElement("th");
@@ -5250,8 +5247,7 @@ function renderActiveTable() {
 
         const textSpan = document.createElement("span");
         textSpan.textContent = String(cellText).trim();
-        renderSlideDeckComparisonChart();
-
+      
   if (editable) {
           textSpan.contentEditable = "true";
           textSpan.addEventListener("blur", () => {
@@ -5313,8 +5309,7 @@ function renderActiveTable() {
         pctSpan.className = `fw-semibold ${node.actualNum === 100 ? "text-success" : ""}`;
         pctSpan.textContent = String(cellText).replace(/%$/, "");
 
-        renderSlideDeckComparisonChart();
-
+      
   if (editable && !node.hasChildren) {
           pctSpan.contentEditable = "true";
           pctSpan.style.minWidth = "38px";
@@ -5415,8 +5410,7 @@ function renderActiveTable() {
           if (node.variance !== null && node.variance < 0) td.classList.add("text-danger");
         }
 
-        renderSlideDeckComparisonChart();
-
+      
   if (editable && col !== node.planCol && col !== node.actualCol && !node.hasChildren) {
           td.contentEditable = "true";
           attachZeroAutoClear(td);
@@ -5460,8 +5454,7 @@ function renderActiveTable() {
       tr.appendChild(statusTd);
     }
 
-    renderSlideDeckComparisonChart();
-
+  
   if (editable) {
       const actionTd = document.createElement("td");
       actionTd.className = "text-nowrap";
@@ -5905,7 +5898,6 @@ function registerServiceWorker() {
 
 let statusBarChartInstance = null;
 let statusPieChartInstance = null;
-let slidesCompareChartInstance = null;
 
 function ensureExternalVisualLibraries() {
   if (!window.Chart && !document.getElementById("chartjsCdnScript")) {
@@ -5915,8 +5907,7 @@ function ensureExternalVisualLibraries() {
     c.onload = () => {
       renderMilestoneTracker();
       renderDashboardStatusCharts();
-      renderSlideDeckComparisonChart();
-    };
+        };
     document.head.appendChild(c);
   }
   if (!window.JSZip && !document.getElementById("jszipCdnScript")) {
@@ -6324,73 +6315,5 @@ function renderDashboardStatusCharts() {
   });
 }
 
-function renderSlideDeckComparisonChart() {
-  const slidesSec = document.getElementById("projectSlidesSection");
-  if (!slidesSec) return;
-
-  let chartCard = document.getElementById("slidesPortfolioChartCard");
-  if (!chartCard) {
-    chartCard = document.createElement("div");
-    chartCard.id = "slidesPortfolioChartCard";
-    chartCard.className = "card mt-3 shadow-sm border-0";
-    chartCard.innerHTML = `
-      <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center">
-        <span class="fw-bold cbe-purple-text"><i class="bi bi-bar-chart-steps me-2"></i>All Projects Cumulative Progress Comparison</span>
-        <span class="small text-muted">Cumulative Plan % vs. Cumulative Actual % across CBE Projects</span>
-      </div>
-      <div class="card-body p-3">
-        <div style="height: 250px; position: relative;">
-          <canvas id="slidesPortfolioChartCanvas"></canvas>
-        </div>
-      </div>
-    `;
-    slidesSec.appendChild(chartCard);
-  }
-
-  if (!window.Chart) return;
-  const canvas = document.getElementById("slidesPortfolioChartCanvas");
-  if (!canvas) return;
-
-  const slidesList = getVisibleSlidesForCurrentUser().map(normalizeProjectSlide);
-  const labels = slidesList.map((s) =>
-    s.projectName.length > 24 ? s.projectName.slice(0, 24) + "…" : s.projectName
-  );
-  const parsePct = (v) => {
-    const n = parseFloat(String(v || "0").replace(/[^0-9.-]/g, ""));
-    return isNaN(n) ? 0 : n;
-  };
-  const planVals = slidesList.map((s) => parsePct(s.kpiRows[0]?.planVal));
-  const actualVals = slidesList.map((s) => parsePct(s.kpiRows[0]?.actualVal));
-
-  if (slidesCompareChartInstance) slidesCompareChartInstance.destroy();
-  slidesCompareChartInstance = new window.Chart(canvas, {
-    type: "bar",
-    data: {
-      labels,
-      datasets: [
-        {
-          label: "Cumulative Plan %",
-          data: planVals,
-          backgroundColor: "#a88938",
-          borderRadius: 4
-        },
-        {
-          label: "Cumulative Actual %",
-          data: actualVals,
-          backgroundColor: "#6f1d6c",
-          borderRadius: 4
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { position: "bottom" } },
-      scales: {
-        y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `${v}%` } }
-      }
-    }
-  });
-}
 
 init();
