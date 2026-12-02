@@ -355,7 +355,7 @@ const state = {
   usersRegistry: JSON.parse(localStorage.getItem("weeklysync_users_registry") || "null") || [...INITIAL_USERS],
   execBrief:
     localStorage.getItem("weeklysync_exec_brief") ||
-    "Foundation milestones (Initiation, Training, Test Design) are 100% complete. Focus this week: accelerating Environment Preparation (15% vs 100% plan) ahead of Technical Upgrade Iteration 1.",
+    "Foundation milestones (Initiation, Training, Test Design) are 100% Actual Completeete. Focus this week: accelerating Environment Preparation (15% vs 100% plan) ahead of Technical Upgrade Iteration 1.",
   meeting: JSON.parse(localStorage.getItem("weeklysync_meeting") || "null"),
   comments: JSON.parse(localStorage.getItem("weeklysync_comments") || "[]"),
   publishedProjectSlides: initialPublishedSlides,
@@ -488,10 +488,10 @@ function renderCustomLoginCardUI() {
           <div class="input-group">
             <span class="input-group-text bg-white text-muted"><i class="bi bi-envelope"></i></span>
             <input type="text" id="loginNameInput" class="form-control"
-                   placeholder="Sabona" required autocomplete="username" />
+                   placeholder="Admin" required autocomplete="username" />
           </div>
           <div class="form-text" style="font-size: 0.73rem;">
-            Authorized users can sign in with their assigned username (e.g. Sabona).
+            Authorized users can sign in with their assigned username.
           </div>
         </div>
 
@@ -529,7 +529,7 @@ function renderCustomLoginCardUI() {
         </div>
         <div class="vstack gap-2">
           <input type="text" id="resetUserTargetInput" class="form-control form-control-sm"
-                 placeholder="Enter username to reset (e.g. Sabona)" />
+                 placeholder="Enter username to reset" />
           <input type="password" id="resetNewPasswordInput" class="form-control form-control-sm"
                  placeholder="New password (or leave blank for default 2026)" />
           <div class="d-flex gap-2">
@@ -3196,8 +3196,8 @@ function openManualExcelBuilderModal() {
               </div>
               <div>
                 <label class="form-label small text-muted fw-semibold">Columns (Comma-Separated)</label>
-                <input type="text" id="manualColsInput" class="form-control" value="Task Name, Duration, Start, Finish, % Compl, %Plan complete, Owner" required />
-                <div class="form-text">Include <strong>Task Name</strong>, <strong>% Compl</strong>, and <strong>%Plan complete</strong> to enable WBS tree &amp; variance tracking.</div>
+                <input type="text" id="manualColsInput" class="form-control" value="Task Name, Duration, Start, Finish, % Actual Complete, %Plan complete, Owner" required />
+                <div class="form-text">Include <strong>Task Name</strong>, <strong>% Actual Complete</strong>, and <strong>%Plan complete</strong> to enable WBS tree &amp; variance tracking.</div>
               </div>
               <button type="submit" class="btn btn-cbe-primary w-100 fw-semibold">Add Tab &amp; Start Editing</button>
             </form>
@@ -3252,7 +3252,7 @@ function addTopLevelTaskRow() {
   const template =
     rows.length > 0
       ? Object.keys(rows[0])
-      : ["Task Name", "Duration", "Start", "Finish", "% Compl", "%Plan complete"];
+      : ["Task Name", "Duration", "Start", "Finish", "% Actual Complete", "%Plan complete"];
 
   const taskCol = template.find((k) => /task|activity|milestone|wbs|item|name/i.test(k)) || template[0];
 
@@ -5379,7 +5379,7 @@ function bindEvents() {
         "Duration": "10",
         "Start": "Mon 12/1/26",
         "Finish": "Fri 12/12/26",
-        "% Compl": "0%",
+        "% Actual Complete": "0%",
         "%Plan complete": "0%"
       }
     ];
@@ -5598,7 +5598,7 @@ async function exportExactCbsWorkbookWithDropdowns() {
         });
 
         const wbsNodes = recalculateMainTaskRollups(rawRows);
-        const baseCols = rawRows.length > 0 ? Object.keys(rawRows[0]) : ["Task Name", "Duration", "Start", "Finish", "% Compl", "%Plan complete"];
+        const baseCols = rawRows.length > 0 ? Object.keys(rawRows[0]) : ["Task Name", "Duration", "Start", "Finish", "% Actual Complete", "%Plan complete"];
         const hasStatusCol = baseCols.some((c) => /status|variance/i.test(c));
         const exportCols = hasStatusCol ? [...baseCols] : [...baseCols, "Status / Variance"];
         const totalCols = exportCols.length;
@@ -5728,7 +5728,7 @@ async function exportExactCbsWorkbookWithDropdowns() {
             };
           }
 
-          // Native Excel Dropdown on % Compl & %Plan complete columns
+          // Native Excel Dropdown on % Actual Complete & %Plan complete columns
           [actualColIdx, planColIdx].forEach((pIdx) => {
             if (pIdx !== -1) {
               row.getCell(pIdx + 1).dataValidation = {
