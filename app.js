@@ -4668,7 +4668,10 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
   const tDt = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
   if (tDt < sDt) return 0;
   if (tDt >= fDt) return 100;
-  const elapsedDays = countMainExcelWorkDays(sDt, tDt);
+  const lastWorkIso = getLastWorkingDayBeforeTodayIso(tDt);
+  const effFinishDt = parseMainExcelDate(lastWorkIso);
+  if (!effFinishDt || effFinishDt < sDt) return 0;
+  const elapsedDays = countMainExcelWorkDays(sDt, effFinishDt);
   return Number(((elapsedDays / totalDays) * 100).toFixed(2));
 }
 
@@ -4820,7 +4823,9 @@ function renderActiveTable() {
   columns.forEach((col) => {
     const th = document.createElement("th");
     let headerLabel = col === durCol && !/days/i.test(col) ? `${col} (Days)` : col;
-    if ((col === sampleActualCol || col === samplePlanCol) && !/%/.test(headerLabel)) {
+    if (col === samplePlanCol) {
+      headerLabel = "%Planned Completed";
+    } else if (col === sampleActualCol && !/%/.test(headerLabel)) {
       headerLabel = `${headerLabel} (%)`;
     }
     th.textContent = headerLabel;
