@@ -4451,14 +4451,14 @@ function renderWorkspace() {
     actDaysBadge.classList.toggle("d-none", !canCurrentUserEdit());
     actDaysBadge.textContent = `Overall Activity Days: ${state.overallProjectActivityDays || 0}`;
   }
-  const activeWbCol = document.getElementById("kpiSheets")?.closest(".col-6, .col-md-3, .col-md-4");
-  if (activeWbCol) {
-    activeWbCol.classList.add("d-none");
-    kpiRow?.querySelectorAll(":scope > div:not(.d-none)").forEach((col) => {
-      col.classList.remove("col-md-3");
-      col.classList.add("col-md-4");
-    });
-  }
+  const activeWbCol = document.getElementById("kpiSheets")?.closest(".col-6, .col-md-3, .col-md-4, .col-md-6");
+  if (activeWbCol) activeWbCol.classList.add("d-none");
+  const totalMilestonesCol = document.getElementById("kpiRows")?.closest(".col-6, .col-md-3, .col-md-4, .col-md-6");
+  if (totalMilestonesCol) totalMilestonesCol.classList.add("d-none");
+  kpiRow?.querySelectorAll(":scope > div:not(.d-none)").forEach((col) => {
+    col.classList.remove("col-md-3", "col-md-4");
+    col.classList.add("col-md-6");
+  });
   const prevWinX = window.scrollX;
   const prevWinY = window.scrollY;
   const gridContainer = document.getElementById("gridBody")?.closest(".table-responsive");
@@ -5104,18 +5104,7 @@ function updateKpiCards() {
   const wbsNodes = recalculateMainTaskRollups(rawRows);
 
   const kpiSheets = document.getElementById("kpiSheets");
-  const kpiRows = document.getElementById("kpiRows");
   if (kpiSheets) kpiSheets.textContent = sheetNames.length;
-  const isFourPartMilestone = (n) => {
-    const title = String(n.row?.[n.taskCol] || "").trim();
-    const wbsMatch = title.match(/^(\d+(?:\.\d+)+)\b/);
-    if (wbsMatch) {
-      return wbsMatch[1].split(".").length === 4;
-    }
-    return n.level === 3;
-  };
-  const milestoneOnlyNodes = wbsNodes.filter(isFourPartMilestone);
-  if (kpiRows) kpiRows.textContent = milestoneOnlyNodes.length;
 
   const kpiNumericSum = document.getElementById("kpiNumericSum");
   const kpiLabel = kpiNumericSum?.previousElementSibling;
