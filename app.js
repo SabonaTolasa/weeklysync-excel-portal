@@ -1762,10 +1762,35 @@ function injectStatusSlidesStyles() {
       overflow-x: auto !important;
       overflow-y: hidden;
       -webkit-overflow-scrolling: touch;
-      scrollbar-width: thin;
+      scrollbar-width: auto;
+      scrollbar-color: #842580 #f1eaf4;
       gap: 0.45rem;
-      padding-bottom: 4px;
+      padding-bottom: 6px;
       max-width: 100%;
+    }
+    .ws-hscroll-toolbar::-webkit-scrollbar,
+    .table-responsive::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    .ws-hscroll-toolbar::-webkit-scrollbar-track,
+    .table-responsive::-webkit-scrollbar-track {
+      background: #f1eaf4;
+      border-radius: 999px;
+    }
+    .ws-hscroll-toolbar::-webkit-scrollbar-thumb,
+    .table-responsive::-webkit-scrollbar-thumb {
+      background: #842580;
+      border-radius: 999px;
+    }
+    .ws-hscroll-toolbar::-webkit-scrollbar-thumb:hover,
+    .table-responsive::-webkit-scrollbar-thumb:hover {
+      background: #4a1047;
+    }
+    .table-responsive {
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: auto;
+      scrollbar-color: #842580 #f1eaf4;
     }
     .ws-hscroll-toolbar > .btn,
     .ws-hscroll-toolbar > .btn-group,
