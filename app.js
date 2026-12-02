@@ -367,6 +367,7 @@ const state = {
   cbeLogoDataUrl: localStorage.getItem("weeklysync_cbe_logo") || "./cbe-logo.png",
   hasUnpublishedSlideDraft: localStorage.getItem("weeklysync_slides_dirty") === "1",
   activeProjectIndex: 0,
+  deletedSheets: JSON.parse(localStorage.getItem("weeklysync_deleted_sheets") || "[]"),
   sheets: getDefaultStarterWorkbook(),
   activeSheet: "Program Plan",
   searchQuery: "",
@@ -2965,7 +2966,13 @@ function injectAdminStructureButtons() {
     }
     if (!confirm(`Are you sure you want to permanently delete the sheet "${state.activeSheet}"?`)) return;
 
-    delete state.sheets[state.activeSheet];
+    const deletedName = state.activeSheet;
+    if (!Array.isArray(state.deletedSheets)) state.deletedSheets = [];
+    if (!state.deletedSheets.some((d) => d.toLowerCase() === deletedName.toLowerCase())) {
+      state.deletedSheets.push(deletedName);
+      localStorage.setItem("weeklysync_deleted_sheets", JSON.stringify(state.deletedSheets));
+    }
+    delete state.sheets[deletedName];
     state.activeSheet = Object.keys(state.sheets)[0];
     state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
     markUnsaved(true);
@@ -4279,6 +4286,11 @@ function normalizeSheetsMap(rawSheets) {
       }
       continue;
     }
+    const isDeleted = Array.isArray(state.deletedSheets) &&
+      state.deletedSheets.some((d) => String(d || "").trim().toLowerCase() === String(sheetName || "").trim().toLowerCase());
+    if (isDeleted) {
+      continue;
+    }
     normalized[sheetName] = rows;
   }
   return normalized;
@@ -4346,7 +4358,24 @@ function applyRemoteWorkbook(remotePayload) {
     renderProjectSlideDeck();
   }
 
+  if (Array.isArray(remotePayload.deletedSheets) && remotePayload.deletedSheets.length > 0) {
+    const mergedDeleted = Array.from(new Set([
+      ...(Array.isArray(state.deletedSheets) ? state.deletedSheets : []),
+      ...remotePayload.deletedSheets
+    ]));
+    state.deletedSheets = mergedDeleted;
+    localStorage.setItem("weeklysync_deleted_sheets", JSON.stringify(state.deletedSheets));
+  }
+
   const normalized = normalizeSheetsMap(remotePayload.sheets);
+  if (Array.isArray(state.deletedSheets) && state.deletedSheets.length > 0) {
+    state.deletedSheets.forEach((dName) => {
+      const matchKey = Object.keys(normalized).find(
+        (k) => String(k || "").trim().toLowerCase() === String(dName || "").trim().toLowerCase()
+      );
+      if (matchKey) delete normalized[matchKey];
+    });
+  }
   if (Object.keys(normalized).length === 0) return;
 
   state.sheets = normalized;
@@ -4457,6 +4486,7 @@ async function syncWorkbookToJavaBackend(file = null) {
       updatedBy: state.user?.name || "Sabona",
       updatedAt: new Date().toISOString(),
       usersRegistry: state.usersRegistry,
+      deletedSheets: state.deletedSheets || [],
       sheets: wrappedSheets
     })
   });
@@ -5362,6 +5392,11 @@ function bindEvents() {
     }
 
     const uploadedSheets = await parseExcelFile(file);
+    if (Array.isArray(state.deletedSheets)) {
+      const uploadedLower = new Set(Object.keys(uploadedSheets).map((k) => k.toLowerCase()));
+      state.deletedSheets = state.deletedSheets.filter((d) => !uploadedLower.has(d.toLowerCase()));
+      localStorage.setItem("weeklysync_deleted_sheets", JSON.stringify(state.deletedSheets));
+    }
     state.sheets = { ...state.sheets, ...uploadedSheets };
     state.activeSheet = Object.keys(uploadedSheets)[0];
     state.collapsedNodes.clear();
@@ -5389,6 +5424,10 @@ function bindEvents() {
     if (state.sheets[cleanName]) {
       alert(`Sheet "${cleanName}" already exists.`);
       return;
+    }
+    if (Array.isArray(state.deletedSheets)) {
+      state.deletedSheets = state.deletedSheets.filter((d) => d.toLowerCase() !== cleanName.toLowerCase());
+      localStorage.setItem("weeklysync_deleted_sheets", JSON.stringify(state.deletedSheets));
     }
     state.sheets[cleanName] = [
       {
