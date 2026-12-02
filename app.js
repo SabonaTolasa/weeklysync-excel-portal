@@ -918,9 +918,8 @@ function renderMilestoneTracker() {
 
   const modeBadge = document.getElementById("milestoneViewModeBadge");
   if (modeBadge) {
-    modeBadge.textContent = editable
-      ? "Manager / Developer Calculator View"
-      : `${state.user?.role || "Executive"} Summary View`;
+    modeBadge.classList.toggle("d-none", !editable);
+    modeBadge.textContent = editable ? "Manager / Developer Calculator View" : "";
   }
 
   const totalDaysInput = document.getElementById("milestoneTotalDaysInput");
@@ -2998,18 +2997,79 @@ function injectAdminStructureButtons() {
     renderWorkspace();
   });
 
-  const manageUsersBtn = document.createElement("button");
-  manageUsersBtn.type = "button";
-  manageUsersBtn.id = "manageUsersBtn";
-  manageUsersBtn.className = "btn btn-sm btn-warning fw-semibold";
-  manageUsersBtn.innerHTML = '<i class="bi bi-people-fill"></i> Manage Users';
-  manageUsersBtn.addEventListener("click", openUserManagementModal);
-
   leftControls.appendChild(manualExcelBtn);
   leftControls.appendChild(delSheetBtn);
   leftControls.appendChild(addColBtn);
   leftControls.appendChild(delColBtn);
-  leftControls.appendChild(manageUsersBtn);
+
+  const publishBtn = document.getElementById("publishCloudBtn");
+  if (publishBtn && !document.getElementById("discardWorkspaceChangesBtn")) {
+    const discardBtn = document.createElement("button");
+    discardBtn.type = "button";
+    discardBtn.id = "discardWorkspaceChangesBtn";
+    discardBtn.className = "btn btn-sm btn-outline-danger fw-semibold";
+    discardBtn.disabled = !state.hasUnsavedChanges;
+    discardBtn.title = "Discard unsaved edits and revert to last published cloud state";
+    discardBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Discard Changes';
+    discardBtn.addEventListener("click", discardUnsavedWorkspaceChanges);
+    publishBtn.insertAdjacentElement("beforebegin", discardBtn);
+  }
+}
+
+async function discardUnsavedWorkspaceChanges() {
+  if (!canCurrentUserEdit()) return;
+  if (!confirm("Discard all unsaved edits and revert to the last published version?")) return;
+
+  const btn = document.getElementById("discardWorkspaceChangesBtn");
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Reverting...';
+  }
+
+  try {
+    state.hasUnsavedChanges = false;
+    state.collapsedNodes.clear();
+    _defaultCollapsedSheets.clear();
+
+    let restored = false;
+    try {
+      const fbState = await fetchPortalStateFromFirestore();
+      if (fbState && fbState.sheets && Object.keys(fbState.sheets).length > 0) {
+        applyRemoteWorkbook(fbState);
+        restored = true;
+      }
+    } catch (e) {
+      console.warn("Firestore revert fallback:", e);
+    }
+
+    if (!restored) {
+      restored = await fetchLatestFromJavaBackend(true, 1);
+    }
+
+    if (!restored && state.lastPublishedSnapshot) {
+      state.sheets = cloneData(state.lastPublishedSnapshot.sheets);
+      state.milestoneTracker = cloneData(state.lastPublishedSnapshot.milestoneTracker);
+      state.execBrief = state.lastPublishedSnapshot.execBrief;
+      state.meeting = cloneData(state.lastPublishedSnapshot.meeting);
+      saveMilestoneTrackerLocal();
+      localStorage.setItem("weeklysync_exec_brief", state.execBrief);
+      if (state.meeting) localStorage.setItem("weeklysync_meeting", JSON.stringify(state.meeting));
+      else localStorage.removeItem("weeklysync_meeting");
+      renderExecBrief();
+      renderMeetingCard();
+      if (!state.sheets[state.activeSheet]) {
+        state.activeSheet = Object.keys(state.sheets)[0];
+      }
+      renderWorkspace();
+    }
+
+    markUnsaved(false);
+  } finally {
+    if (btn) {
+      btn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Discard Changes';
+      btn.disabled = !state.hasUnsavedChanges;
+    }
+  }
 }
 
 function openAddColumnModal() {
@@ -4416,8 +4476,8 @@ function applySessionUI() {
   document.getElementById("editBriefBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("scheduleMeetingBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("deleteMeetingBtn")?.classList.toggle("d-none", !editable || !state.meeting);
-  document.getElementById("manageUsersBtn")?.classList.toggle("d-none", !canCurrentUserEdit());
   document.getElementById("topNavManageUsersBtn")?.classList.toggle("d-none", !canCurrentUserEdit());
+  document.getElementById("discardWorkspaceChangesBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("loadSampleBtn")?.classList.toggle("d-none", !editable);
 
   if (state.user.role === "VP") {
@@ -4442,11 +4502,25 @@ function applySessionUI() {
   renderWorkspace();
 }
 
+function capturePublishedSnapshot() {
+  state.lastPublishedSnapshot = {
+    sheets: cloneData(state.sheets),
+    milestoneTracker: cloneData(state.milestoneTracker),
+    execBrief: state.execBrief,
+    meeting: cloneData(state.meeting)
+  };
+}
+
 function markUnsaved(flag) {
   state.hasUnsavedChanges = flag;
+  const discardBtn = document.getElementById("discardWorkspaceChangesBtn");
+  if (discardBtn) {
+    discardBtn.disabled = !flag;
+  }
   if (flag) {
     setSyncStatus("Unsaved changes", "text-bg-warning");
   } else {
+    capturePublishedSnapshot();
     setSyncStatus("Synced", "text-bg-success");
   }
 }
