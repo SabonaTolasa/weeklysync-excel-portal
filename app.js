@@ -355,7 +355,7 @@ const state = {
   usersRegistry: JSON.parse(localStorage.getItem("weeklysync_users_registry") || "null") || [...INITIAL_USERS],
   execBrief:
     localStorage.getItem("weeklysync_exec_brief") ||
-    "Foundation milestones (Initiation, Training, Test Design) are 100% Actual Completeete. Focus this week: accelerating Environment Preparation (15% vs 100% plan) ahead of Technical Upgrade Iteration 1.",
+    "Foundation milestones (Initiation, Training, Test Design) are 100% complete. Focus this week: accelerating Environment Preparation (15% vs 100% plan) ahead of Technical Upgrade Iteration 1.",
   meeting: JSON.parse(localStorage.getItem("weeklysync_meeting") || "null"),
   comments: JSON.parse(localStorage.getItem("weeklysync_comments") || "[]"),
   publishedProjectSlides: initialPublishedSlides,
@@ -1027,8 +1027,8 @@ function renderMilestoneTracker() {
           <td class="p-1" style="background-color: #9ae5c3;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
           <td class="text-center fw-bold" style="background-color: #9ae5c3;" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
           <td class="text-center fw-bold" style="background-color: #9ae5c3;">${calc.totalActualDate}</td>
-          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}%</td>
-          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${calc.actualCompleted.toFixed(2)}%</td>
+          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${calc.actualCompleted.toFixed(2)}</td>
           <td style="background-color: #ff0000;"></td>
           <td class="text-center">
             <button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-ms-s="${sIdx}" data-del-ms-m="${mIdx}" title="Delete milestone"><i class="bi bi-trash"></i></button>
@@ -1041,8 +1041,8 @@ function renderMilestoneTracker() {
           <td class="text-center">${m.durationDays} days</td>
           <td class="text-center" style="background-color: #fce4d6;">${formatUsShortDate(m.start)}</td>
           <td class="text-center" style="background-color: #fce4d6;">${formatUsShortDate(m.finish)}</td>
-          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}%</td>
-          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${calc.actualCompleted.toFixed(2)}%</td>
+          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${calc.actualCompleted.toFixed(2)}</td>
           <td style="background-color: #ff0000;"></td>
         `;
       }
@@ -1061,18 +1061,18 @@ function renderMilestoneTracker() {
     statusTr.innerHTML = `
       <td style="background-color: #00b0f0;"></td>
       <td colspan="11" class="fw-bold text-dark" style="background-color: #00b0f0;">Status</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}%</td>
-      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}%</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}%</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}</td>
       <td class="bg-white"></td>
     `;
   } else {
     statusTr.innerHTML = `
       <td style="background-color: #00b0f0;"></td>
       <td colspan="4" class="fw-bold text-dark" style="background-color: #00b0f0;">Status</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}%</td>
-      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}%</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}%</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}</td>
     `;
   }
   bodyEl.appendChild(statusTr);
