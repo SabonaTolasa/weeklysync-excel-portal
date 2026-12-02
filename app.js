@@ -1597,7 +1597,87 @@ function discardSlideDraft() {
   renderProjectSlideDeck();
 }
 
+function injectStatusSlidesStyles() {
+  if (document.getElementById("statusSlidesThemeStyle")) return;
+  const st = document.createElement("style");
+  st.id = "statusSlidesThemeStyle";
+  st.textContent = `
+    .ws-slide-approval-bar {
+      background: linear-gradient(135deg, #faf5fc 0%, #fffdf7 100%);
+      border: 1px solid #e2cfe8;
+      border-left: 4px solid #a88938;
+      border-radius: 12px;
+    }
+    .ws-slide-tabs-rail {
+      background-color: #f4eff6;
+      border: 1px solid #e3d6e8;
+      border-radius: 12px;
+      padding: 5px;
+      gap: 6px;
+    }
+    .ws-slide-tab-pill {
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: #4a1047;
+      background: transparent;
+      transition: all 0.16s ease;
+    }
+    .ws-slide-tab-pill:hover {
+      background-color: #ffffff;
+      border-color: #d6c0de;
+      transform: translateY(-1px);
+    }
+    .ws-slide-tab-pill.is-active {
+      background: linear-gradient(135deg, #6f1d6c 0%, #4a1047 100%);
+      color: #ffffff;
+      font-weight: 600;
+      box-shadow: 0 3px 10px rgba(111, 29, 108, 0.24);
+    }
+    .ws-status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .ws-slide-deck-shell {
+      border-radius: 14px;
+      border: 1px solid #e4d8e8;
+      box-shadow: 0 10px 28px rgba(42, 10, 41, 0.08);
+      transition: box-shadow 0.2s ease;
+    }
+    .ws-slide-hero-banner {
+      background: linear-gradient(125deg, #6f1d6c 0%, #521350 62%, #3c0b3b 100%);
+      border-bottom: 3px solid #c99a1e;
+    }
+    .ws-slide-kpi-card {
+      background: linear-gradient(180deg, #f8f1fa 0%, #f1e6f5 100%);
+      border-left: 5px solid #a88938;
+      border-radius: 8px;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .ws-slide-kpi-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(111, 29, 108, 0.08);
+    }
+    .ws-slide-editable [data-slide-field]:hover,
+    .ws-slide-editable [data-arr]:hover,
+    .ws-slide-editable [data-plan-idx]:hover,
+    .ws-slide-editable [data-iss-idx]:hover,
+    .ws-slide-editable [data-krow-idx]:hover {
+      outline: 1px dashed rgba(111, 29, 108, 0.45);
+      border-radius: 4px;
+      cursor: text;
+    }
+  `;
+  document.head.appendChild(st);
+}
+
 function injectProjectStatusSlideSection() {
+  injectStatusSlidesStyles();
   const navUl = document.querySelector("#cbeNavbarMenu .navbar-nav");
   const mainEl = document.querySelector("main");
   if (!navUl || !mainEl || document.getElementById("projectSlidesSection")) return;
@@ -1622,41 +1702,49 @@ function injectProjectStatusSlideSection() {
   sec.className = "portal-view d-none";
   sec.innerHTML = `
     <!-- Manager / Developer Draft & Approval Control Banner -->
-    <div id="slideApprovalBar" class="card mb-3 border-warning shadow-sm d-none">
-      <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div id="slideApprovalBar" class="ws-slide-approval-bar mb-3 shadow-sm d-none">
+      <div class="py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="d-flex flex-wrap align-items-center gap-2 small">
-          <span id="slideDraftStatusBadge" class="badge text-bg-success">Published &amp; Live</span>
-          <span id="slideApprovalInfoText" class="text-muted"></span>
+          <span id="slideDraftStatusBadge" class="badge rounded-pill text-bg-success px-3 py-1">Published &amp; Live</span>
+          <span id="slideApprovalInfoText" class="text-muted fw-medium"></span>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-          <button type="button" id="resetCbeLogoBtn" class="btn btn-sm btn-outline-cbe" title="Use official cbe-logo.png emblem">
-            <i class="bi bi-image"></i> Use Official CBE Logo
-          </button>
-          <button type="button" id="discardSlideDraftBtn" class="btn btn-sm btn-outline-secondary d-none">
+          <button type="button" id="discardSlideDraftBtn" class="btn btn-sm btn-outline-danger rounded-pill px-3 d-none">
             <i class="bi bi-arrow-counterclockwise"></i> Discard Draft
           </button>
-          <button type="button" id="approveSlidesBtn" class="btn btn-sm btn-success fw-semibold">
-            <i class="bi bi-check2-circle"></i> Approve &amp; Publish to Stakeholders
+          <button type="button" id="approveSlidesBtn" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold shadow-sm">
+            <i class="bi bi-check2-circle"></i> Approve &amp; Publish
           </button>
         </div>
       </div>
     </div>
 
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-      <div id="projectSlideTabs" class="d-flex flex-wrap gap-1"></div>
       <div class="d-flex flex-wrap align-items-center gap-2">
-        <label for="importPptxInput" id="importPptxLabel" class="btn btn-sm btn-warning fw-semibold text-dark mb-0 d-none" title="Import an already prepared .pptx presentation into Private Draft">
-          <i class="bi bi-upload"></i> Import .pptx Slides
+        <div id="projectSlideTabs" class="ws-slide-tabs-rail d-flex flex-wrap align-items-center"></div>
+        <div class="d-inline-flex align-items-center gap-1 bg-white border rounded-pill px-2 py-1 shadow-2xs">
+          <button type="button" id="prevProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Previous slide">
+            <i class="bi bi-chevron-left"></i>
+          </button>
+          <span id="slideDeckCounterBadge" class="small fw-semibold px-1" style="color: #4a1047;">1 / 1</span>
+          <button type="button" id="nextProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Next slide">
+            <i class="bi bi-chevron-right"></i>
+          </button>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <label for="importPptxInput" id="importPptxLabel" class="btn btn-sm btn-warning fw-semibold text-dark mb-0 rounded-pill px-3 d-none" title="Import an already prepared .pptx presentation into Private Draft">
+          <i class="bi bi-upload"></i> Import .pptx
         </label>
         <input type="file" id="importPptxInput" accept=".pptx" class="d-none" />
-        <button type="button" id="addProjectSlideBtn" class="btn btn-sm btn-outline-cbe d-none">
-          <i class="bi bi-plus-circle"></i> + Add Project Slide
+        <button type="button" id="addProjectSlideBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none">
+          <i class="bi bi-plus-circle"></i> Add Slide
         </button>
-        <button type="button" id="deleteProjectSlideBtn" class="btn btn-sm btn-outline-danger d-none">
-          <i class="bi bi-trash"></i> Delete Slide
+        <button type="button" id="deleteProjectSlideBtn" class="btn btn-sm btn-outline-danger rounded-pill px-3 d-none">
+          <i class="bi bi-trash"></i> Delete
         </button>
-        <button type="button" id="exportOfficialDeckBtn" class="btn btn-sm btn-cbe-primary fw-semibold">
-          <i class="bi bi-file-earmark-slides-fill"></i> Download Official CBE .pptx
+        <button type="button" id="exportOfficialDeckBtn" class="btn btn-sm btn-cbe-primary rounded-pill px-3 fw-semibold shadow-sm">
+          <i class="bi bi-file-earmark-slides-fill"></i> Export Official .pptx
         </button>
       </div>
     </div>
@@ -1666,12 +1754,17 @@ function injectProjectStatusSlideSection() {
   mainEl.appendChild(sec);
 
   document.getElementById("approveSlidesBtn")?.addEventListener("click", approveAndPublishSlides);
-  document.getElementById("resetCbeLogoBtn")?.addEventListener("click", () => {
-    state.cbeLogoDataUrl = "./cbe-logo.png";
-    localStorage.removeItem("weeklysync_cbe_logo");
-    applyCbeLogoAcrossPortal();
+  document.getElementById("prevProjectSlideBtn")?.addEventListener("click", () => {
+    const slides = getVisibleSlidesForCurrentUser();
+    if (!slides.length) return;
+    state.activeProjectIndex = (state.activeProjectIndex - 1 + slides.length) % slides.length;
     renderProjectSlideDeck();
-    markUnsaved(true);
+  });
+  document.getElementById("nextProjectSlideBtn")?.addEventListener("click", () => {
+    const slides = getVisibleSlidesForCurrentUser();
+    if (!slides.length) return;
+    state.activeProjectIndex = (state.activeProjectIndex + 1) % slides.length;
+    renderProjectSlideDeck();
   });
   document.getElementById("discardSlideDraftBtn")?.addEventListener("click", discardSlideDraft);
   document.getElementById("exportOfficialDeckBtn")?.addEventListener("click", exportOfficialCbeSlidesPptx);
@@ -2037,12 +2130,18 @@ function renderProjectSlideDeck() {
     state.activeProjectIndex = 0;
   }
 
+  const counterBadge = document.getElementById("slideDeckCounterBadge");
+  if (counterBadge) {
+    counterBadge.textContent = slidesList.length ? `${state.activeProjectIndex + 1} / ${slidesList.length}` : "0 / 0";
+  }
+
   tabsEl.innerHTML = "";
   slidesList.forEach((proj, idx) => {
+    const stColors = getStatusBadgeStyle(proj.statusBanner);
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `btn btn-sm ${idx === state.activeProjectIndex ? "btn-cbe-primary fw-semibold" : "btn-outline-cbe"}`;
-    btn.textContent = proj.projectName;
+    btn.className = `ws-slide-tab-pill d-inline-flex align-items-center gap-2 ${idx === state.activeProjectIndex ? "is-active" : ""}`;
+    btn.innerHTML = `<span class="ws-status-dot" style="background-color: ${stColors.bg}; box-shadow: 0 0 0 1px rgba(0,0,0,0.15);"></span><span>${proj.projectName}</span>`;
     btn.onclick = () => {
       state.activeProjectIndex = idx;
       renderProjectSlideDeck();
@@ -2070,9 +2169,8 @@ function renderProjectSlideDeck() {
   const hasMultiRowDev = p.kpiRows.filter((r) => r.devVal).length > 1;
 
   canvasEl.innerHTML = `
-    <div class="card shadow border-0 overflow-hidden bg-white">
-      <div class="px-3 py-2 text-white d-flex flex-wrap align-items-center justify-content-between gap-3"
-           style="background-color: #6f1d6c; border-bottom: 4px solid #a88938;">
+    <div class="card ws-slide-deck-shell border-0 overflow-hidden bg-white ${editable ? "ws-slide-editable" : ""}">
+      <div class="ws-slide-hero-banner px-4 py-3 text-white d-flex flex-wrap align-items-center justify-content-between gap-3">
         <div class="d-flex align-items-center gap-3 flex-grow-1">
           <div class="cbe-logo-badge bg-white">
             ${getCbeLogoHtml(38)}
@@ -2130,14 +2228,14 @@ function renderProjectSlideDeck() {
 
         <div class="row g-2 mb-3 align-items-stretch">
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center" class="ws-slide-kpi-card">
               <div class="small text-secondary fw-semibold mb-2">CONTRACT SIGNED</div>
               <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="contractSigned">${p.contractSigned}</div>
             </div>
           </div>
 
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center" class="ws-slide-kpi-card">
               <div class="small text-secondary fw-semibold mb-1">KICK-OFF</div>
               <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="kickOff">${p.kickOff}</div>
               <div class="fw-bold text-secondary mt-1" style="font-size: 0.72rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
@@ -2145,7 +2243,7 @@ function renderProjectSlideDeck() {
           </div>
 
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" class="ws-slide-kpi-card">
               ${p.kpiRows
                 .map(
                   (r, idx) => `
@@ -2159,7 +2257,7 @@ function renderProjectSlideDeck() {
           </div>
 
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" class="ws-slide-kpi-card">
               ${p.kpiRows
                 .map(
                   (r, idx) => `
@@ -2173,7 +2271,7 @@ function renderProjectSlideDeck() {
           </div>
 
           <div class="col-12 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" style="background-color: #efe4f2; border-left: 6px solid #a88938;">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" class="ws-slide-kpi-card">
               ${
                 hasMultiRowDev
                   ? p.kpiRows
