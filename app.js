@@ -805,9 +805,19 @@ function injectMilestoneTrackerSection() {
   const kpiRow = document.getElementById("kpiRow");
   if (!homeSec || document.getElementById("milestoneTrackerCard")) return;
 
-  // Rename ONLY the primary nav link (do NOT overwrite .navbar-brand logo/title)
+  // Rename ONLY the primary nav link and keep all nav links single-line
   document.querySelectorAll('.cbe-nav-link[data-nav-target="homeSection"]').forEach((el) => {
-    el.innerHTML = '<i class="bi bi-grid-1x2-fill me-1"></i> Executive Summary &amp; WBS Report';
+    el.classList.add("text-nowrap");
+    el.innerHTML = '<i class="bi bi-grid-1x2-fill me-1"></i> WBS &amp; Summary';
+  });
+  document.querySelectorAll('.cbe-nav-link').forEach((el) => {
+    el.classList.add("text-nowrap");
+    const target = el.getAttribute("data-nav-target");
+    if (target === "aboutCbsSection" || /about cbs/i.test(el.textContent)) {
+      el.innerHTML = '<i class="bi bi-cpu-fill me-1"></i> About Upgrade';
+    } else if (target === "aboutUsSection" || /about us/i.test(el.textContent)) {
+      el.innerHTML = '<i class="bi bi-bank2 me-1"></i> About Us';
+    }
   });
 
   const card = document.createElement("div");
@@ -935,37 +945,37 @@ function renderMilestoneTracker() {
 
   if (editable) {
     headEl.innerHTML = `
-      <tr style="background-color: #2f2f2f; color: #ffffff;" class="text-center">
-        <th style="background-color: #2f2f2f; color: #fff; width: 46px;">S.No</th>
+      <tr style="background-color: #2f2f2f; color: #ffffff;" class="text-center text-nowrap">
+        <th style="background-color: #2f2f2f; color: #fff; width: 44px;">#</th>
         <th class="text-start" style="background-color: #2f2f2f; color: #fff; min-width: 210px;">Task Name</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 82px;">Duration</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 76px;">Activities</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 118px;">Start</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 118px;">Finish</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 118px;">Finish So Far</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 74px;">Plan Day</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 92px;">Total Planned Date</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 118px;">TODAY</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 76px;">Actual Day</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 92px;">Total Actual Date</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 98px;">%Planned Completed</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 98px;">%Actual Completed</th>
-        <th style="background-color: #c00000; color: #fff; width: 86px;">Deviation</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 42px;"></th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 72px;">Days</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 64px;">Acts</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 116px;">Start</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 116px;">Finish</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 102px;" title="Cutoff date (Finish if past, or last working day before today)">Cutoff</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 78px;">Plan Day</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 82px;">Tot Plan</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 116px;">TODAY</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 84px;">Actual Day</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 86px;">Tot Actual</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 88px;">% Planned</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 86px;">% Actual</th>
+        <th style="background-color: #c00000; color: #fff; width: 84px;">Deviation</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 40px;"></th>
       </tr>
     `;
   } else {
-    // Filtered executive view for VP, Directors, and Team (matches image_626967.jpg)
+    // Filtered executive view for VP, Directors, and Team
     headEl.innerHTML = `
-      <tr style="background-color: #2f2f2f; color: #ffffff;" class="text-center">
-        <th style="background-color: #2f2f2f; color: #fff; width: 52px;">S.No</th>
+      <tr style="background-color: #2f2f2f; color: #ffffff;" class="text-center text-nowrap">
+        <th style="background-color: #2f2f2f; color: #fff; width: 48px;">#</th>
         <th class="text-start" style="background-color: #2f2f2f; color: #fff; min-width: 240px;">Task Name</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 95px;">Duration</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 110px;">Start</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 110px;">Finish</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 125px;">%Planned Completed</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 125px;">%Actual Completed</th>
-        <th style="background-color: #c00000; color: #fff; width: 105px;">Deviation</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 85px;">Days</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 105px;">Start</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 105px;">Finish</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 96px;">% Planned</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 96px;">% Actual</th>
+        <th style="background-color: #c00000; color: #fff; width: 96px;">Deviation</th>
       </tr>
     `;
   }
@@ -1576,8 +1586,8 @@ function injectProjectStatusSlideSection() {
   const li = document.createElement("li");
   li.className = "nav-item";
   li.innerHTML = `
-    <a class="nav-link cbe-nav-link" data-nav-target="projectSlidesSection">
-      <i class="bi bi-easel2-fill me-1"></i> Weekly Project Status Slides
+    <a class="nav-link cbe-nav-link text-nowrap" data-nav-target="projectSlidesSection">
+      <i class="bi bi-easel2-fill me-1"></i> Status Slides
     </a>
   `;
   navUl.insertBefore(li, navUl.children[1] || null);
@@ -4822,18 +4832,20 @@ function renderActiveTable() {
   const headRow = document.createElement("tr");
   columns.forEach((col) => {
     const th = document.createElement("th");
-    let headerLabel = col === durCol && !/days/i.test(col) ? `${col} (Days)` : col;
+    th.className = "text-nowrap";
+    let headerLabel = col === durCol ? "Days" : col;
     if (col === samplePlanCol) {
-      headerLabel = "%Planned Completed";
-    } else if (col === sampleActualCol && !/%/.test(headerLabel)) {
-      headerLabel = `${headerLabel} (%)`;
+      headerLabel = "% Planned";
+    } else if (col === sampleActualCol) {
+      headerLabel = "% Actual";
     }
     th.textContent = headerLabel;
     headRow.appendChild(th);
   });
   if (hasVarianceData) {
     const varTh = document.createElement("th");
-    varTh.textContent = "Status / Variance";
+    varTh.className = "text-nowrap";
+    varTh.textContent = "Status";
     headRow.appendChild(varTh);
   }
   renderSlideDeckComparisonChart();
