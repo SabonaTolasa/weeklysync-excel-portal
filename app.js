@@ -1672,6 +1672,41 @@ function injectStatusSlidesStyles() {
       border-radius: 4px;
       cursor: text;
     }
+    .ws-active-slide-pill {
+      background: linear-gradient(135deg, #6f1d6c 0%, #4a1047 100%);
+      color: #ffffff;
+      border-radius: 10px;
+      padding: 6px 14px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      box-shadow: 0 3px 10px rgba(111, 29, 108, 0.24);
+      min-width: 240px;
+      max-width: 420px;
+    }
+    .ws-slide-jump-select {
+      border: none;
+      background: transparent;
+      color: #ffffff;
+      font-weight: 600;
+      font-size: 0.85rem;
+      outline: none;
+      cursor: pointer;
+      width: 100%;
+    }
+    .ws-slide-jump-select option {
+      color: #1f2937;
+      background: #ffffff;
+    }
+    .ws-rearrange-item {
+      border: 1px solid #e2d5e7;
+      border-radius: 10px;
+      background: #ffffff;
+      transition: background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .ws-rearrange-item:hover {
+      background: #faf5fc;
+      box-shadow: 0 2px 8px rgba(111, 29, 108, 0.08);
+    }
   `;
   document.head.appendChild(st);
 }
@@ -1721,15 +1756,20 @@ function injectProjectStatusSlideSection() {
 
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
       <div class="d-flex flex-wrap align-items-center gap-2">
-        <div id="projectSlideTabs" class="ws-slide-tabs-rail d-flex flex-wrap align-items-center"></div>
-        <div class="d-inline-flex align-items-center gap-1 bg-white border rounded-pill px-2 py-1 shadow-2xs">
-          <button type="button" id="prevProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Previous slide">
-            <i class="bi bi-chevron-left"></i>
-          </button>
-          <span id="slideDeckCounterBadge" class="small fw-semibold px-1" style="color: #4a1047;">1 / 1</span>
-          <button type="button" id="nextProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Next slide">
-            <i class="bi bi-chevron-right"></i>
-          </button>
+        <div id="projectSlideTabs" class="ws-slide-tabs-rail d-inline-flex align-items-center">
+          <div class="ws-active-slide-pill d-inline-flex align-items-center gap-2">
+            <span id="activeSlideStatusDot" class="ws-status-dot" style="background-color: #9fd674;"></span>
+            <select id="projectSlideJumpSelect" class="ws-slide-jump-select" title="Jump directly to any slide"></select>
+          </div>
+          <div class="d-inline-flex align-items-center gap-1 bg-white border rounded-pill px-2 py-1">
+            <button type="button" id="prevProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Previous slide">
+              <i class="bi bi-chevron-left"></i>
+            </button>
+            <span id="slideDeckCounterBadge" class="small fw-semibold px-1 text-nowrap" style="color: #4a1047;">1 / 1</span>
+            <button type="button" id="nextProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Next slide">
+              <i class="bi bi-chevron-right"></i>
+            </button>
+          </div>
         </div>
       </div>
       <div class="d-flex flex-wrap align-items-center gap-2">
@@ -1739,6 +1779,9 @@ function injectProjectStatusSlideSection() {
         <input type="file" id="importPptxInput" accept=".pptx" class="d-none" />
         <button type="button" id="addProjectSlideBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none">
           <i class="bi bi-plus-circle"></i> Add Slide
+        </button>
+        <button type="button" id="rearrangeSlidesBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none" title="Reorder slides (move to top, bottom, up, down, or exact position)">
+          <i class="bi bi-arrow-down-up"></i> Rearrange
         </button>
         <button type="button" id="deleteProjectSlideBtn" class="btn btn-sm btn-outline-danger rounded-pill px-3 d-none">
           <i class="bi bi-trash"></i> Delete
@@ -1754,6 +1797,13 @@ function injectProjectStatusSlideSection() {
   mainEl.appendChild(sec);
 
   document.getElementById("approveSlidesBtn")?.addEventListener("click", approveAndPublishSlides);
+  document.getElementById("projectSlideJumpSelect")?.addEventListener("change", (e) => {
+    const idx = parseInt(e.target.value, 10);
+    if (!isNaN(idx)) {
+      state.activeProjectIndex = idx;
+      renderProjectSlideDeck();
+    }
+  });
   document.getElementById("prevProjectSlideBtn")?.addEventListener("click", () => {
     const slides = getVisibleSlidesForCurrentUser();
     if (!slides.length) return;
@@ -1766,6 +1816,7 @@ function injectProjectStatusSlideSection() {
     state.activeProjectIndex = (state.activeProjectIndex + 1) % slides.length;
     renderProjectSlideDeck();
   });
+  document.getElementById("rearrangeSlidesBtn")?.addEventListener("click", openRearrangeSlidesModal);
   document.getElementById("discardSlideDraftBtn")?.addEventListener("click", discardSlideDraft);
   document.getElementById("exportOfficialDeckBtn")?.addEventListener("click", exportOfficialCbeSlidesPptx);
 
@@ -2107,6 +2158,7 @@ function renderProjectSlideDeck() {
   if (approvalBar) approvalBar.classList.toggle("d-none", !editable);
   document.getElementById("importPptxLabel")?.classList.toggle("d-none", !editable);
   document.getElementById("addProjectSlideBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("rearrangeSlidesBtn")?.classList.toggle("d-none", !editable || slidesList.length < 2);
   document.getElementById("deleteProjectSlideBtn")?.classList.toggle("d-none", !editable);
 
   if (editable && statusBadge && infoText) {
@@ -2135,19 +2187,22 @@ function renderProjectSlideDeck() {
     counterBadge.textContent = slidesList.length ? `${state.activeProjectIndex + 1} / ${slidesList.length}` : "0 / 0";
   }
 
-  tabsEl.innerHTML = "";
-  slidesList.forEach((proj, idx) => {
-    const stColors = getStatusBadgeStyle(proj.statusBanner);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `ws-slide-tab-pill d-inline-flex align-items-center gap-2 ${idx === state.activeProjectIndex ? "is-active" : ""}`;
-    btn.innerHTML = `<span class="ws-status-dot" style="background-color: ${stColors.bg}; box-shadow: 0 0 0 1px rgba(0,0,0,0.15);"></span><span>${proj.projectName}</span>`;
-    btn.onclick = () => {
-      state.activeProjectIndex = idx;
-      renderProjectSlideDeck();
-    };
-    tabsEl.appendChild(btn);
-  });
+  const jumpSelect = document.getElementById("projectSlideJumpSelect");
+  const activeDot = document.getElementById("activeSlideStatusDot");
+  if (jumpSelect) {
+    jumpSelect.innerHTML = "";
+    slidesList.forEach((proj, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = `${idx + 1}. ${proj.projectName}`;
+      if (idx === state.activeProjectIndex) opt.selected = true;
+      jumpSelect.appendChild(opt);
+    });
+  }
+  if (activeDot && slidesList[state.activeProjectIndex]) {
+    const activeColors = getStatusBadgeStyle(slidesList[state.activeProjectIndex].statusBanner);
+    activeDot.style.backgroundColor = activeColors.bg;
+  }
 
   const p = normalizeProjectSlide(slidesList[state.activeProjectIndex] || slidesList[0]);
   if (!p) return;
@@ -2641,6 +2696,143 @@ function renderProjectSlideDeck() {
       renderProjectSlideDeck();
     });
   }
+}
+
+function openRearrangeSlidesModal() {
+  if (!canCurrentUserEdit()) return;
+  let modal = document.getElementById("rearrangeSlidesModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "rearrangeSlidesModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+          <div class="modal-header text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
+            <h5 class="modal-title fw-bold">
+              <i class="bi bi-arrow-down-up me-2" style="color: #f2c94c;"></i>Rearrange Status Slides Order
+            </h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 small text-muted">
+              <span>Move any slide to <strong>First</strong>, <strong>Last</strong>, <strong>Up/Down</strong>, drag rows, or pick an exact position number.</span>
+              <button type="button" id="reverseAllSlidesOrderBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3">
+                <i class="bi bi-arrow-repeat"></i> Reverse All Order
+              </button>
+            </div>
+            <div id="rearrangeSlidesList" class="vstack gap-2"></div>
+          </div>
+          <div class="modal-footer bg-light py-2">
+            <button type="button" class="btn btn-sm btn-cbe-primary rounded-pill px-4 fw-semibold" data-bs-dismiss="modal">
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    document.getElementById("reverseAllSlidesOrderBtn")?.addEventListener("click", () => {
+      const activeObj = state.draftProjectSlides[state.activeProjectIndex];
+      state.draftProjectSlides.reverse();
+      state.activeProjectIndex = Math.max(0, state.draftProjectSlides.indexOf(activeObj));
+      saveSlideDraftLocally(true);
+      renderRearrangeSlidesList();
+      renderProjectSlideDeck();
+    });
+  }
+
+  renderRearrangeSlidesList();
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+
+function renderRearrangeSlidesList() {
+  const listEl = document.getElementById("rearrangeSlidesList");
+  if (!listEl) return;
+
+  const slides = state.draftProjectSlides;
+  const total = slides.length;
+  let dragFromIdx = null;
+
+  const moveSlide = (fromIdx, toIdx) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= total || toIdx >= total) return;
+    const activeObj = slides[state.activeProjectIndex];
+    const [moved] = slides.splice(fromIdx, 1);
+    slides.splice(toIdx, 0, moved);
+    state.activeProjectIndex = Math.max(0, slides.indexOf(activeObj));
+    saveSlideDraftLocally(true);
+    renderRearrangeSlidesList();
+    renderProjectSlideDeck();
+  };
+
+  listEl.innerHTML = "";
+  slides.forEach((proj, idx) => {
+    const stColors = getStatusBadgeStyle(proj.statusBanner);
+    const row = document.createElement("div");
+    row.className = "ws-rearrange-item p-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2";
+    row.draggable = true;
+
+    row.addEventListener("dragstart", () => {
+      dragFromIdx = idx;
+      row.style.opacity = "0.5";
+    });
+    row.addEventListener("dragend", () => {
+      row.style.opacity = "1";
+    });
+    row.addEventListener("dragover", (e) => {
+      e.preventDefault();
+    });
+    row.addEventListener("drop", (e) => {
+      e.preventDefault();
+      if (dragFromIdx !== null && dragFromIdx !== idx) {
+        moveSlide(dragFromIdx, idx);
+      }
+    });
+
+    const posOptions = Array.from({ length: total }, (_, i) =>
+      `<option value="${i}" ${i === idx ? "selected" : ""}>#${i + 1}</option>`
+    ).join("");
+
+    row.innerHTML = `
+      <div class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 220px;">
+        <i class="bi bi-grip-vertical text-muted" style="cursor: grab;" title="Drag to reorder"></i>
+        <select class="form-select form-select-sm fw-bold" style="width: 72px;" data-pos-select="${idx}" title="Move directly to position">
+          ${posOptions}
+        </select>
+        <span class="ws-status-dot" style="background-color: ${stColors.bg};"></span>
+        <div class="text-truncate">
+          <div class="fw-semibold small text-dark text-truncate">${proj.projectName}</div>
+          <div class="text-muted text-truncate" style="font-size: 0.72rem;">${proj.weekPeriod || ""}</div>
+        </div>
+      </div>
+      <div class="d-flex align-items-center gap-1 flex-shrink-0">
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-move-first="${idx}" ${idx === 0 ? "disabled" : ""} title="Move to First (#1)">
+          First
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-move-up="${idx}" ${idx === 0 ? "disabled" : ""} title="Move Up">
+          <i class="bi bi-arrow-up"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-move-down="${idx}" ${idx === total - 1 ? "disabled" : ""} title="Move Down">
+          <i class="bi bi-arrow-down"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-move-last="${idx}" ${idx === total - 1 ? "disabled" : ""} title="Move to Last (#${total})">
+          Last
+        </button>
+      </div>
+    `;
+
+    row.querySelector("[data-pos-select]")?.addEventListener("change", (e) => {
+      moveSlide(idx, parseInt(e.target.value, 10));
+    });
+    row.querySelector("[data-move-first]")?.addEventListener("click", () => moveSlide(idx, 0));
+    row.querySelector("[data-move-up]")?.addEventListener("click", () => moveSlide(idx, idx - 1));
+    row.querySelector("[data-move-down]")?.addEventListener("click", () => moveSlide(idx, idx + 1));
+    row.querySelector("[data-move-last]")?.addEventListener("click", () => moveSlide(idx, total - 1));
+
+    listEl.appendChild(row);
+  });
 }
 
 async function getLogoDataUrlForPptx() {
