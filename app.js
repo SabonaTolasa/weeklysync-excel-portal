@@ -831,7 +831,7 @@ function injectMilestoneTrackerSection() {
         <span class="fw-bold">CBS Upgrade Scope &amp; Milestone Completion Tracker</span>
         <span id="milestoneViewModeBadge" class="badge rounded-pill bg-warning text-dark"></span>
       </div>
-      <div id="milestoneAdminControls" class="d-flex flex-wrap align-items-center gap-2">
+      <div id="milestoneAdminControls" class="ws-hscroll-toolbar align-items-center">
         <div class="input-group input-group-sm" style="min-width: 165px; max-width: 205px;" title="Total project sum of days denominator">
           <span class="input-group-text bg-light fw-semibold">Total Days</span>
           <input type="number" id="milestoneTotalDaysInput" class="form-control fw-bold" min="1" step="1" />
@@ -1446,6 +1446,7 @@ async function init() {
   injectHeaderRefreshButton();
   injectProjectStatusSlideSection();
   injectAdminStructureButtons();
+  document.getElementById("adminToolbar")?.classList.add("ws-hscroll-toolbar");
   injectMeetingCountdownCard();
   injectWbsFilterBar();
   injectPreparePowerPointButton();
@@ -1755,21 +1756,29 @@ function injectStatusSlidesStyles() {
     .btn:active:not(:disabled) {
       transform: scale(0.97);
     }
+    .ws-hscroll-toolbar {
+      display: flex !important;
+      flex-wrap: nowrap !important;
+      overflow-x: auto !important;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      gap: 0.45rem;
+      padding-bottom: 4px;
+      max-width: 100%;
+    }
+    .ws-hscroll-toolbar > .btn,
+    .ws-hscroll-toolbar > .btn-group,
+    .ws-hscroll-toolbar > .input-group,
+    .ws-hscroll-toolbar > label.btn,
+    .ws-hscroll-toolbar > div {
+      flex: 0 0 auto !important;
+      white-space: nowrap;
+    }
     @media (max-width: 575.98px) {
-      #milestoneAdminControls,
-      #adminToolbar,
-      #projectSlidesSection .d-flex.flex-wrap.align-items-center.justify-content-between > div:last-child {
-        width: 100%;
-      }
-      #milestoneAdminControls > .btn,
-      #milestoneAdminControls > .input-group,
-      #adminToolbar > .btn,
-      #adminToolbar > .btn-group {
-        flex: 1 1 auto;
-      }
       .ws-active-slide-pill {
-        min-width: 0;
-        flex: 1 1 180px;
+        min-width: 175px;
+        max-width: 240px;
       }
       #milestoneBarChartCanvas,
       #milestonePieChartCanvas,
@@ -1826,8 +1835,8 @@ function injectProjectStatusSlideSection() {
     </div>
 
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-      <div class="d-flex flex-wrap align-items-center gap-2">
-        <div id="projectSlideTabs" class="ws-slide-tabs-rail d-inline-flex align-items-center">
+      <div class="ws-hscroll-toolbar align-items-center">
+        <div id="projectSlideTabs" class="ws-slide-tabs-rail d-inline-flex flex-nowrap align-items-center">
           <div class="ws-active-slide-pill d-inline-flex align-items-center gap-2">
             <span id="activeSlideStatusDot" class="ws-status-dot" style="background-color: #9fd674;"></span>
             <select id="projectSlideJumpSelect" class="ws-slide-jump-select" title="Jump directly to any slide"></select>
@@ -1843,7 +1852,7 @@ function injectProjectStatusSlideSection() {
           </div>
         </div>
       </div>
-      <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="ws-hscroll-toolbar align-items-center">
         <label for="importPptxInput" id="importPptxLabel" class="btn btn-sm btn-warning fw-semibold text-dark mb-0 rounded-pill px-3 d-none" title="Import an already prepared .pptx presentation into Private Draft">
           <i class="bi bi-upload"></i> Import .pptx
         </label>
