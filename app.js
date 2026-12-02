@@ -770,13 +770,11 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
   const denom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const activities = Number(m.activities) || 0;
   const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar);
-  if (effectiveFinishSoFar && m.finishSoFar !== effectiveFinishSoFar) {
+  if (effectiveFinishSoFar) {
     m.finishSoFar = effectiveFinishSoFar;
   }
-  const planDay =
-    typeof m.planDayOverride === "number" && !isNaN(m.planDayOverride)
-      ? m.planDayOverride
-      : countWorkingDaysMonToFri(m.start, effectiveFinishSoFar);
+  delete m.planDayOverride;
+  const planDay = countWorkingDaysMonToFri(m.start, effectiveFinishSoFar);
   const actualDay =
     typeof m.actualDayOverride === "number" && !isNaN(m.actualDayOverride)
       ? m.actualDayOverride
@@ -1024,8 +1022,8 @@ function renderMilestoneTracker() {
           <td class="text-center fw-semibold" data-s="${sIdx}" data-m="${mIdx}" data-k="activities">${m.activities}</td>
           <td class="p-1" style="background-color: #fce4d6;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.start || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="start" /></td>
           <td class="p-1" style="background-color: #fce4d6;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.finish || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="finish" /></td>
-          <td class="p-1" style="background-color: #f4b6e6;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.finishSoFar || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="finishSoFar" /></td>
-          <td class="text-center fw-bold" style="background-color: #f4b6e6;" data-s="${sIdx}" data-m="${mIdx}" data-k="planDayOverride" title="Auto-counted Mon–Fri from Start to Finish So Far (click to override)">${calc.planDay}</td>
+          <td class="text-center fw-semibold" style="background-color: #f4b6e6;" title="Auto-calculated daily (Finish if past, or last working day before today if future)">${formatUsShortDate(m.finishSoFar)}</td>
+          <td class="text-center fw-bold" style="background-color: #f4b6e6;" title="Auto-counted Mon–Fri working days from Start to Finish So Far">${calc.planDay}</td>
           <td class="text-center fw-bold" style="background-color: #f4b6e6;">${calc.totalPlannedDate}</td>
           <td class="p-1" style="background-color: #9ae5c3;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
           <td class="text-center fw-bold" style="background-color: #9ae5c3;" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
@@ -1123,7 +1121,7 @@ function renderMilestoneTracker() {
         } else if (key === "durationDays" || key === "activities") {
           const num = parseFloat(raw.replace(/[^0-9.]/g, ""));
           if (!isNaN(num)) ms[key] = num;
-        } else if (key === "planDayOverride" || key === "actualDayOverride") {
+        } else if (key === "actualDayOverride") {
           if (raw === "") {
             delete ms[key];
           } else {
