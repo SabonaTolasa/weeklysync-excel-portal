@@ -745,13 +745,38 @@ function formatUsShortDate(isoStr) {
   return `${m}/${d}/${y}`;
 }
 
+function getLastWorkingDayBeforeTodayIso(refDate = new Date()) {
+  const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+  d.setDate(d.getDate() - 1);
+  while (d.getDay() === 0 || d.getDay() === 6) {
+    d.setDate(d.getDate() - 1);
+  }
+  return toLocalIsoDate(d);
+}
+
+function resolveFinishSoFarIso(finishIso, fallbackIso = "") {
+  if (!finishIso || !/^\d{4}-\d{2}-\d{2}$/.test(finishIso)) return fallbackIso || "";
+  const [fy, fm, fd] = finishIso.split("-").map(Number);
+  const finishDt = new Date(fy, fm - 1, fd);
+  const now = new Date();
+  const todayDt = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (finishDt > todayDt) {
+    return getLastWorkingDayBeforeTodayIso(now);
+  }
+  return finishIso;
+}
+
 function computeMilestoneRowMetrics(m, denominatorDays) {
   const denom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const activities = Number(m.activities) || 0;
+  const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar);
+  if (effectiveFinishSoFar && m.finishSoFar !== effectiveFinishSoFar) {
+    m.finishSoFar = effectiveFinishSoFar;
+  }
   const planDay =
     typeof m.planDayOverride === "number" && !isNaN(m.planDayOverride)
       ? m.planDayOverride
-      : countWorkingDaysMonToFri(m.start, m.finishSoFar);
+      : countWorkingDaysMonToFri(m.start, effectiveFinishSoFar);
   const actualDay =
     typeof m.actualDayOverride === "number" && !isNaN(m.actualDayOverride)
       ? m.actualDayOverride
@@ -1120,6 +1145,10 @@ function renderMilestoneTracker() {
         const ms = state.milestoneTracker.scopes[sIdx]?.milestones[mIdx];
         if (!ms) return;
         ms[key] = inp.value;
+        if (key === "finish") {
+          ms.finishSoFar = resolveFinishSoFarIso(ms.finish, ms.finishSoFar);
+          delete ms.planDayOverride;
+        }
         if (key === "start" || key === "finishSoFar") delete ms.planDayOverride;
         if (key === "start" || key === "today") delete ms.actualDayOverride;
         saveMilestoneTrackerLocal();
@@ -4591,7 +4620,9 @@ function recalculateMainTaskRollups(rawRows) {
     const fDt = finishCol ? parseMainExcelDate(node.row[finishCol]) : null;
     const existingDur = durCol ? parseFloat(String(node.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
     let durDays = 0;
-    if (sDt && fDt && fDt >= sDt) {
+    if (node.row._manualDur && !isNaN(existingDur) && existingDur >= 0) {
+      durDays = existingDur;
+    } else if (sDt && fDt && fDt >= sDt) {
       durDays = Math.max(1, countMainExcelWorkDays(sDt, fDt));
       if (durCol) node.row[durCol] = String(durDays);
     } else if (!isNaN(existingDur) && existingDur > 0) {
@@ -4664,42 +4695,9 @@ function recalculateMainTaskRollups(rawRows) {
       node.row[finishCol] = formatIsoToMsProjectDate(toLocalIsoDate(maxFinish));
     }
 
-    // Check direct sub-activities / sub-cycles:
-    // - If non-overlapping: sum their durations
-    // - If overlapping: take the working-day range span (`minStart` to `maxFinish`)
-    const childRanges = directChildren
-      .map((dc) => {
-        const dVal = durCol ? parseFloat(String(dc.row[durCol] || "0").replace(/[^0-9.]/g, "")) : NaN;
-        const sD = startCol ? parseMainExcelDate(dc.row[startCol]) : null;
-        const fD = finishCol ? parseMainExcelDate(dc.row[finishCol]) : null;
-        return { dVal, sD, fD };
-      })
-      .filter((r) => !isNaN(r.dVal) && r.dVal > 0 && r.sD && r.fD);
-
-    let nonOverlappingChildSum = 0;
-    let childrenAreNonOverlapping = childRanges.length >= 2;
-    if (childrenAreNonOverlapping) {
-      const sortedRanges = [...childRanges].sort((a, b) => a.sD - b.sD);
-      for (let r = 1; r < sortedRanges.length; r++) {
-        if (sortedRanges[r].sD <= sortedRanges[r - 1].fD) {
-          childrenAreNonOverlapping = false;
-          break;
-        }
-      }
-      if (childrenAreNonOverlapping) {
-        nonOverlappingChildSum = sortedRanges.reduce((acc, r) => acc + r.dVal, 0);
-      }
-    }
-
-    const existingParentDur = durCol ? parseFloat(String(node.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
-    if (durCol) {
-      if (childrenAreNonOverlapping && nonOverlappingChildSum > 0) {
-        node.row[durCol] = String(nonOverlappingChildSum);
-      } else if (!childrenAreNonOverlapping && childRanges.length >= 2 && minStart && maxFinish) {
-        node.row[durCol] = String(Math.max(1, countMainExcelWorkDays(minStart, maxFinish)));
-      } else if ((isNaN(existingParentDur) || existingParentDur <= 0) && minStart && maxFinish) {
-        node.row[durCol] = String(Math.max(1, countMainExcelWorkDays(minStart, maxFinish)));
-      }
+    // Parent DURATION (DAYS) is always the working-day range from earliest Start to latest Finish
+    if (durCol && minStart && maxFinish && maxFinish >= minStart) {
+      node.row[durCol] = String(Math.max(1, countMainExcelWorkDays(minStart, maxFinish)));
     }
 
     const planShare = overallActivityDays > 0 ? Number(((sumPlannedDays / overallActivityDays) * 100).toFixed(2)) : 0;
@@ -4941,12 +4939,13 @@ function renderActiveTable() {
           const formattedDate = formatIsoToMsProjectDate(dateInput.value);
           state.sheets[state.activeSheet][node.index][col] = formattedDate;
 
+          delete state.sheets[state.activeSheet][node.index]._manualDur;
           if (durCol && startCol && finishCol) {
-            const sIso = parseMsProjectDateToIso(state.sheets[state.activeSheet][node.index][startCol]);
-            const fIso = parseMsProjectDateToIso(state.sheets[state.activeSheet][node.index][finishCol]);
-            if (sIso && fIso) {
-              const diffDays = Math.max(1, Math.round((new Date(fIso) - new Date(sIso)) / (1000 * 60 * 60 * 24)) + 1);
-              state.sheets[state.activeSheet][node.index][durCol] = String(diffDays);
+            const sDt = parseMainExcelDate(state.sheets[state.activeSheet][node.index][startCol]);
+            const fDt = parseMainExcelDate(state.sheets[state.activeSheet][node.index][finishCol]);
+            if (sDt && fDt && fDt >= sDt) {
+              const workDays = Math.max(1, countMainExcelWorkDays(sDt, fDt));
+              state.sheets[state.activeSheet][node.index][durCol] = String(workDays);
             }
           }
 
@@ -4959,10 +4958,11 @@ function renderActiveTable() {
       } else if (col === durCol) {
         const cleanDays = formatDurationNumber(cellText);
         td.textContent = cleanDays;
-        renderSlideDeckComparisonChart();
 
-  if (false) {
+        if (editable && !node.hasChildren) {
           td.contentEditable = "true";
+          td.style.cursor = "text";
+          td.title = "Click to edit activity duration (days)";
           attachZeroAutoClear(td);
           td.addEventListener("keydown", (e) => {
             if (e.key === "Enter") {
@@ -4975,6 +4975,7 @@ function renderActiveTable() {
             td.textContent = cleaned;
             if (String(state.sheets[state.activeSheet][node.index][col]) !== cleaned) {
               state.sheets[state.activeSheet][node.index][col] = cleaned;
+              state.sheets[state.activeSheet][node.index]._manualDur = true;
               markUnsaved(true);
               renderWorkspace();
             }
