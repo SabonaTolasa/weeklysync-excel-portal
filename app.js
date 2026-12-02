@@ -823,25 +823,24 @@ function injectMilestoneTrackerSection() {
 
   const card = document.createElement("div");
   card.id = "milestoneTrackerCard";
-  card.className = "card mb-3 shadow-sm border-0";
+  card.className = "card ws-mt-card mb-3 overflow-hidden bg-white";
   card.innerHTML = `
-    <div class="card-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
-         style="background-color: #6f1d6c; border-bottom: 3px solid #a88938;">
-      <div class="d-flex align-items-center gap-2">
+    <div class="card-header ws-mt-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="d-flex flex-wrap align-items-center gap-2">
         <i class="bi bi-calculator-fill" style="color: #f2c94c;"></i>
         <span class="fw-bold">CBS Upgrade Scope &amp; Milestone Completion Tracker</span>
-        <span id="milestoneViewModeBadge" class="badge bg-warning text-dark"></span>
+        <span id="milestoneViewModeBadge" class="badge rounded-pill bg-warning text-dark"></span>
       </div>
       <div id="milestoneAdminControls" class="d-flex flex-wrap align-items-center gap-2">
-        <div class="input-group input-group-sm" style="width: 195px;" title="Total project sum of days denominator">
+        <div class="input-group input-group-sm" style="min-width: 165px; max-width: 205px;" title="Total project sum of days denominator">
           <span class="input-group-text bg-light fw-semibold">Total Days</span>
           <input type="number" id="milestoneTotalDaysInput" class="form-control fw-bold" min="1" step="1" />
         </div>
-        <button type="button" id="addMilestoneScopeBtn" class="btn btn-sm btn-outline-light">
-          <i class="bi bi-folder-plus"></i> + Add Scope
+        <button type="button" id="addMilestoneScopeBtn" class="btn btn-sm btn-outline-light rounded-pill px-3">
+          <i class="bi bi-folder-plus"></i> Add Scope
         </button>
-        <button type="button" id="exportMilestoneExcelBtn" class="btn btn-sm btn-warning fw-semibold text-dark">
-          <i class="bi bi-file-earmark-spreadsheet"></i> Export Scope .xlsx
+        <button type="button" id="exportMilestoneExcelBtn" class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold text-dark shadow-sm">
+          <i class="bi bi-file-earmark-spreadsheet"></i> Export .xlsx
         </button>
       </div>
     </div>
@@ -991,22 +990,22 @@ function renderMilestoneTracker() {
   (state.milestoneTracker?.scopes || []).forEach((scope, sIdx) => {
     // Scope Header Row (e.g., Main Bank, Subsidiary Bank)
     const scopeTr = document.createElement("tr");
-    scopeTr.style.backgroundColor = "#a6a6a6";
+    scopeTr.className = "ws-mt-scope-row";
     if (editable) {
       scopeTr.innerHTML = `
-        <td style="background-color: #a6a6a6;"></td>
-        <td colspan="13" class="fw-bold text-dark" style="background-color: #a6a6a6;" data-scope-title="${sIdx}">${scope.title}</td>
-        <td style="background-color: #ff0000;"></td>
-        <td class="text-center text-nowrap" style="background-color: #a6a6a6;">
-          <button type="button" class="btn btn-sm btn-dark py-0 px-1 me-1" style="font-size: 0.7rem;" data-add-ms="${sIdx}" title="Add Milestone under ${scope.title}">+ MS</button>
-          <button type="button" class="btn btn-sm btn-danger py-0 px-1" style="font-size: 0.7rem;" data-del-scope="${sIdx}" title="Delete Scope ${scope.title}"><i class="bi bi-trash"></i></button>
+        <td></td>
+        <td colspan="13" class="fw-bold" data-scope-title="${sIdx}">${scope.title}</td>
+        <td class="ws-mt-dev-cell"></td>
+        <td class="text-center text-nowrap">
+          <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 me-1 rounded-pill" style="font-size: 0.7rem;" data-add-ms="${sIdx}" title="Add Milestone under ${scope.title}">+ MS</button>
+          <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 rounded-pill" style="font-size: 0.7rem;" data-del-scope="${sIdx}" title="Delete Scope ${scope.title}"><i class="bi bi-trash"></i></button>
         </td>
       `;
     } else {
       scopeTr.innerHTML = `
-        <td style="background-color: #a6a6a6;"></td>
-        <td colspan="6" class="fw-bold text-dark" style="background-color: #a6a6a6;">${scope.title}</td>
-        <td style="background-color: #ff0000;"></td>
+        <td></td>
+        <td colspan="6" class="fw-bold">${scope.title}</td>
+        <td class="ws-mt-dev-cell"></td>
       `;
     }
     bodyEl.appendChild(scopeTr);
@@ -1031,17 +1030,17 @@ function renderMilestoneTracker() {
           <td class="fw-medium" data-s="${sIdx}" data-m="${mIdx}" data-k="name">${m.name}</td>
           <td class="text-center" data-s="${sIdx}" data-m="${mIdx}" data-k="durationDays">${m.durationDays} days</td>
           <td class="text-center fw-semibold" data-s="${sIdx}" data-m="${mIdx}" data-k="activities">${m.activities}</td>
-          <td class="p-1" style="background-color: #fce4d6;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.start || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="start" /></td>
-          <td class="p-1" style="background-color: #fce4d6;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.finish || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="finish" /></td>
-          <td class="text-center fw-semibold" style="background-color: #f4b6e6;" title="Auto-calculated daily (Finish if past, or last working day before today if future)">${formatUsShortDate(m.finishSoFar)}</td>
-          <td class="text-center fw-bold" style="background-color: #f4b6e6;" title="Auto-counted Mon–Fri working days from Start to Finish So Far">${calc.planDay}</td>
-          <td class="text-center fw-bold" style="background-color: #f4b6e6;">${calc.totalPlannedDate}</td>
-          <td class="p-1" style="background-color: #9ae5c3;"><input type="date" class="form-control form-control-sm py-0 px-1" style="font-size: 0.74rem;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
-          <td class="text-center fw-bold" style="background-color: #9ae5c3;" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
-          <td class="text-center fw-bold" style="background-color: #9ae5c3;">${calc.totalActualDate}</td>
-          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}</td>
-          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${calc.actualCompleted.toFixed(2)}</td>
-          <td style="background-color: #ff0000;"></td>
+          <td class="p-1 ws-mt-date-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.start || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="start" /></td>
+          <td class="p-1 ws-mt-date-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.finish || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="finish" /></td>
+          <td class="text-center fw-semibold ws-mt-plan-cell" title="Cutoff date (Finish if past, or last working day before today)">${formatUsShortDate(m.finishSoFar)}</td>
+          <td class="text-center fw-bold ws-mt-plan-cell" title="Auto-counted Mon–Fri working days from Start to Cutoff">${calc.planDay}</td>
+          <td class="text-center fw-bold ws-mt-plan-cell">${calc.totalPlannedDate}</td>
+          <td class="p-1 ws-mt-actual-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
+          <td class="text-center fw-bold ws-mt-actual-cell" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
+          <td class="text-center fw-bold ws-mt-actual-cell">${calc.totalActualDate}</td>
+          <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}">${calc.actualCompleted.toFixed(2)}</td>
+          <td class="ws-mt-dev-cell"></td>
           <td class="text-center">
             <button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-ms-s="${sIdx}" data-del-ms-m="${mIdx}" title="Delete milestone"><i class="bi bi-trash"></i></button>
           </td>
@@ -1051,11 +1050,11 @@ function renderMilestoneTracker() {
           <td class="text-center fw-semibold">${m.sno || mIdx + 1}</td>
           <td class="fw-medium">${m.name}</td>
           <td class="text-center">${m.durationDays} days</td>
-          <td class="text-center" style="background-color: #fce4d6;">${formatUsShortDate(m.start)}</td>
-          <td class="text-center" style="background-color: #fce4d6;">${formatUsShortDate(m.finish)}</td>
-          <td class="text-end fw-bold" style="background-color: #f4b6e6;">${calc.plannedCompleted.toFixed(2)}</td>
-          <td class="text-end fw-bold ${actualBehind ? "text-danger" : ""}" style="background-color: #9ae5c3;">${calc.actualCompleted.toFixed(2)}</td>
-          <td style="background-color: #ff0000;"></td>
+          <td class="text-center ws-mt-date-cell">${formatUsShortDate(m.start)}</td>
+          <td class="text-center ws-mt-date-cell">${formatUsShortDate(m.finish)}</td>
+          <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}">${calc.actualCompleted.toFixed(2)}</td>
+          <td class="ws-mt-dev-cell"></td>
         `;
       }
 
@@ -1067,24 +1066,25 @@ function renderMilestoneTracker() {
   const totalActualPct = Number(grandActualRaw.toFixed(2));
   const totalDeviationPct = Number((grandPlannedRaw - grandActualRaw).toFixed(2));
 
-  // Status Summary Footer Row (matches blue "Status" row in image_62662a.jpg and image_626967.jpg)
+  // Status Summary Footer Row
   const statusTr = document.createElement("tr");
+  statusTr.className = "ws-mt-status-row";
   if (editable) {
     statusTr.innerHTML = `
-      <td style="background-color: #00b0f0;"></td>
-      <td colspan="11" class="fw-bold text-dark" style="background-color: #00b0f0;">Status</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}</td>
-      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}</td>
-      <td class="bg-white"></td>
+      <td></td>
+      <td colspan="11" class="fw-bold" style="color: #4a1047;">Status</td>
+      <td class="text-end fw-bold text-danger">${totalPlannedPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-success">${totalActualPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-danger">${totalDeviationPct.toFixed(2)}</td>
+      <td></td>
     `;
   } else {
     statusTr.innerHTML = `
-      <td style="background-color: #00b0f0;"></td>
-      <td colspan="4" class="fw-bold text-dark" style="background-color: #00b0f0;">Status</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalPlannedPct.toFixed(2)}</td>
-      <td class="text-end fw-bold text-success bg-white">${totalActualPct.toFixed(2)}</td>
-      <td class="text-end fw-bold text-danger bg-white">${totalDeviationPct.toFixed(2)}</td>
+      <td></td>
+      <td colspan="4" class="fw-bold" style="color: #4a1047;">Status</td>
+      <td class="text-end fw-bold text-danger">${totalPlannedPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-success">${totalActualPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-danger">${totalDeviationPct.toFixed(2)}</td>
     `;
   }
   bodyEl.appendChild(statusTr);
@@ -1706,6 +1706,77 @@ function injectStatusSlidesStyles() {
     .ws-rearrange-item:hover {
       background: #faf5fc;
       box-shadow: 0 2px 8px rgba(111, 29, 108, 0.08);
+    }
+    .ws-mt-card {
+      border-radius: 14px;
+      border: 1px solid #e4d8e8;
+      box-shadow: 0 10px 28px rgba(42, 10, 41, 0.08);
+    }
+    .ws-mt-header {
+      background: linear-gradient(125deg, #6f1d6c 0%, #521350 62%, #3c0b3b 100%);
+      border-bottom: 3px solid #c99a1e;
+    }
+    .ws-mt-scope-row td {
+      background-color: #f1eaf4 !important;
+      color: #3c0b3b !important;
+      border-top: 1.5px solid #c9b5d1 !important;
+      border-bottom: 1.5px solid #c9b5d1 !important;
+    }
+    .ws-mt-date-cell {
+      background-color: rgba(252, 228, 214, 0.55) !important;
+    }
+    .ws-mt-plan-cell {
+      background-color: rgba(244, 182, 230, 0.24) !important;
+    }
+    .ws-mt-actual-cell {
+      background-color: rgba(154, 229, 195, 0.28) !important;
+    }
+    .ws-mt-dev-cell {
+      background-color: rgba(220, 53, 69, 0.14) !important;
+    }
+    .ws-mt-date-input {
+      border: 1px solid #d5c7dc;
+      border-radius: 6px;
+      background-color: #ffffff;
+      color: #1f2937;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .ws-mt-date-input:focus {
+      border-color: #6f1d6c;
+      box-shadow: 0 0 0 0.18rem rgba(111, 29, 108, 0.16);
+    }
+    .ws-mt-status-row td {
+      background-color: #f6eef9 !important;
+      border-top: 2px solid #6f1d6c !important;
+    }
+    .btn, .form-control, .form-select, .card {
+      transition: transform 0.14s ease, box-shadow 0.16s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+    @media (max-width: 575.98px) {
+      #milestoneAdminControls,
+      #adminToolbar,
+      #projectSlidesSection .d-flex.flex-wrap.align-items-center.justify-content-between > div:last-child {
+        width: 100%;
+      }
+      #milestoneAdminControls > .btn,
+      #milestoneAdminControls > .input-group,
+      #adminToolbar > .btn,
+      #adminToolbar > .btn-group {
+        flex: 1 1 auto;
+      }
+      .ws-active-slide-pill {
+        min-width: 0;
+        flex: 1 1 180px;
+      }
+      #milestoneBarChartCanvas,
+      #milestonePieChartCanvas,
+      #wbsBarChartCanvas,
+      #wbsPieChartCanvas {
+        max-height: 225px;
+      }
     }
   `;
   document.head.appendChild(st);
