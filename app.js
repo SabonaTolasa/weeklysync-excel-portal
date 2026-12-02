@@ -1808,19 +1808,20 @@ function injectStatusSlidesStyles() {
       line-height: 1.35;
       padding: 2px 0;
     }
-    @media (max-width: 1199.98px) {
-      nav.cbe-main-navbar .container-fluid,
-      nav.cbe-main-navbar .navbar-collapse,
-      nav.cbe-main-navbar .d-flex.align-items-center.gap-2 {
-        flex-wrap: nowrap !important;
-      }
-      nav.cbe-main-navbar .navbar-collapse {
+    @media (min-width: 992px) and (max-width: 1199.98px) {
+      nav.cbe-main-navbar .navbar-collapse.collapse:not(.show) {
+        display: flex !important;
+        flex-basis: auto !important;
+        flex-grow: 1 !important;
+        align-items: center !important;
         overflow-x: auto !important;
         -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
+        scrollbar-width: thin;
       }
-      nav.cbe-main-navbar .navbar-collapse::-webkit-scrollbar {
-        display: none;
+      nav.cbe-main-navbar .navbar-collapse > ul,
+      nav.cbe-main-navbar .navbar-collapse > div {
+        flex-wrap: nowrap !important;
+        flex-shrink: 0 !important;
       }
       nav.cbe-main-navbar .cbe-nav-link,
       nav.cbe-main-navbar .btn,
