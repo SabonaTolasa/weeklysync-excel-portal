@@ -1775,6 +1775,35 @@ function injectStatusSlidesStyles() {
       flex: 0 0 auto !important;
       white-space: nowrap;
     }
+    .ws-slide-kpi-card {
+      min-height: 112px;
+      justify-content: center !important;
+    }
+    .ws-slide-kpi-row {
+      line-height: 1.35;
+      padding: 2px 0;
+    }
+    @media (max-width: 1199.98px) {
+      nav.cbe-main-navbar .container-fluid,
+      nav.cbe-main-navbar .navbar-collapse,
+      nav.cbe-main-navbar .d-flex.align-items-center.gap-2 {
+        flex-wrap: nowrap !important;
+      }
+      nav.cbe-main-navbar .navbar-collapse {
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+      }
+      nav.cbe-main-navbar .navbar-collapse::-webkit-scrollbar {
+        display: none;
+      }
+      nav.cbe-main-navbar .cbe-nav-link,
+      nav.cbe-main-navbar .btn,
+      nav.cbe-main-navbar .badge {
+        flex-shrink: 0 !important;
+        white-space: nowrap !important;
+      }
+    }
     @media (max-width: 575.98px) {
       .ws-active-slide-pill {
         min-width: 175px;
@@ -2363,14 +2392,14 @@ function renderProjectSlideDeck() {
 
         <div class="row g-2 mb-3 align-items-stretch">
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center" class="ws-slide-kpi-card">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center ws-slide-kpi-card">
               <div class="small text-secondary fw-semibold mb-2">CONTRACT SIGNED</div>
               <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="contractSigned">${p.contractSigned}</div>
             </div>
           </div>
 
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center" class="ws-slide-kpi-card">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center ws-slide-kpi-card">
               <div class="small text-secondary fw-semibold mb-1">KICK-OFF</div>
               <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="kickOff">${p.kickOff}</div>
               <div class="fw-bold text-secondary mt-1" style="font-size: 0.72rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
@@ -2378,13 +2407,13 @@ function renderProjectSlideDeck() {
           </div>
 
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" class="ws-slide-kpi-card">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
               ${p.kpiRows
                 .map(
                   (r, idx) => `
-                <div class="d-flex justify-content-between align-items-center">
+                <div class="ws-slide-kpi-row d-flex justify-content-between align-items-baseline gap-2">
                   <span class="small text-secondary fw-semibold" data-krow-idx="${idx}" data-krow-key="planLabel">${r.planLabel}</span>
-                  <span class="fs-6 fw-bold" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="planVal">${r.planVal}</span>
+                  <span class="fs-6 fw-bold text-nowrap" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="planVal">${r.planVal}</span>
                 </div>`
                 )
                 .join("")}
@@ -2392,13 +2421,13 @@ function renderProjectSlideDeck() {
           </div>
 
           <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" class="ws-slide-kpi-card">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
               ${p.kpiRows
                 .map(
                   (r, idx) => `
-                <div class="d-flex justify-content-between align-items-center">
+                <div class="ws-slide-kpi-row d-flex justify-content-between align-items-baseline gap-2">
                   <span class="small text-secondary fw-semibold" data-krow-idx="${idx}" data-krow-key="actualLabel">${r.actualLabel}</span>
-                  <span class="fs-6 fw-bold" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="actualVal">${r.actualVal}</span>
+                  <span class="fs-6 fw-bold text-nowrap" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="actualVal">${r.actualVal}</span>
                 </div>`
                 )
                 .join("")}
@@ -2406,21 +2435,23 @@ function renderProjectSlideDeck() {
           </div>
 
           <div class="col-12 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-between gap-1" class="ws-slide-kpi-card">
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
               ${
                 hasMultiRowDev
                   ? p.kpiRows
                       .map(
                         (r, idx) => `
-                      <div class="d-flex justify-content-between align-items-center">
+                      <div class="ws-slide-kpi-row d-flex justify-content-between align-items-baseline gap-2">
                         <span class="small text-secondary fw-semibold" data-krow-idx="${idx}" data-krow-key="devLabel">${r.devLabel || "DEVIATION"}</span>
-                        <span class="fs-6 fw-bold" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
+                        <span class="fs-6 fw-bold text-nowrap" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
                       </div>`
                       )
                       .join("")
                   : `
-                    <div class="small text-secondary fw-semibold mb-1" data-krow-idx="0" data-krow-key="devLabel">${p.kpiRows[0]?.devLabel || "DEVIATION"}</div>
-                    <div class="small fw-bold text-danger" data-krow-idx="0" data-krow-key="devVal">${p.kpiRows[0]?.devVal || ""}</div>
+                    <div class="ws-slide-kpi-row d-flex justify-content-between align-items-baseline gap-2">
+                      <span class="small text-secondary fw-semibold" data-krow-idx="0" data-krow-key="devLabel">${p.kpiRows[0]?.devLabel || "DEVIATION"}</span>
+                      <span class="small fw-bold text-danger text-end" data-krow-idx="0" data-krow-key="devVal">${p.kpiRows[0]?.devVal || ""}</span>
+                    </div>
                   `
               }
             </div>
