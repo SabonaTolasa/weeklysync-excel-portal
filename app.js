@@ -997,8 +997,9 @@ function renderMilestoneTracker() {
         <td style="background-color: #a6a6a6;"></td>
         <td colspan="13" class="fw-bold text-dark" style="background-color: #a6a6a6;" data-scope-title="${sIdx}">${scope.title}</td>
         <td style="background-color: #ff0000;"></td>
-        <td class="text-center" style="background-color: #a6a6a6;">
-          <button type="button" class="btn btn-sm btn-dark py-0 px-1" style="font-size: 0.7rem;" data-add-ms="${sIdx}" title="Add Milestone under ${scope.title}">+ MS</button>
+        <td class="text-center text-nowrap" style="background-color: #a6a6a6;">
+          <button type="button" class="btn btn-sm btn-dark py-0 px-1 me-1" style="font-size: 0.7rem;" data-add-ms="${sIdx}" title="Add Milestone under ${scope.title}">+ MS</button>
+          <button type="button" class="btn btn-sm btn-danger py-0 px-1" style="font-size: 0.7rem;" data-del-scope="${sIdx}" title="Delete Scope ${scope.title}"><i class="bi bi-trash"></i></button>
         </td>
       `;
     } else {
@@ -1159,6 +1160,23 @@ function renderMilestoneTracker() {
         }
         if (key === "start" || key === "finishSoFar") delete ms.planDayOverride;
         if (key === "start" || key === "today") delete ms.actualDayOverride;
+        saveMilestoneTrackerLocal();
+        markUnsaved(true);
+        renderMilestoneTracker();
+      });
+    });
+
+    bodyEl.querySelectorAll("[data-del-scope]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sIdx = Number(btn.dataset.delScope);
+        const targetScope = state.milestoneTracker.scopes[sIdx];
+        if (!targetScope) return;
+        if (state.milestoneTracker.scopes.length <= 1) {
+          alert("At least one scope must remain in the tracker.");
+          return;
+        }
+        if (!confirm(`Delete scope "${targetScope.title}" and all of its milestones?`)) return;
+        state.milestoneTracker.scopes.splice(sIdx, 1);
         saveMilestoneTrackerLocal();
         markUnsaved(true);
         renderMilestoneTracker();
