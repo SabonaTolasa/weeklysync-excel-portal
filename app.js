@@ -4540,6 +4540,12 @@ function renderExecBrief() {
   const briefEl = document.getElementById("execBriefText");
   if (!briefEl) return;
 
+  const homeSec = document.getElementById("homeSection");
+  const execCard = briefEl.closest(".card") || briefEl.closest(".alert") || briefEl.parentElement?.parentElement;
+  if (homeSec && execCard && execCard.parentElement === homeSec && homeSec.firstElementChild !== execCard) {
+    homeSec.prepend(execCard);
+  }
+
   const text = String(state.execBrief || "").trim();
   const parent = briefEl.parentElement;
   if (parent) {
@@ -4874,59 +4880,120 @@ function injectWbsFilterBar() {
 }
 
 function showPasswordWarningBanner() {
-  let banner = document.getElementById("passwordChangeBanner");
-  const homeSec = document.getElementById("homeSection");
-  if (!homeSec || !state.user) return;
+  document.getElementById("passwordChangeBanner")?.remove();
+  if (!state.user) return;
 
   const account = findRegisteredUser(state.user.name);
+  const accountBtn = document.getElementById("userAccountDropdownBtn");
+
+  // Add/remove a compact Change Password option inside the top-right Account dropdown
+  let menuChangePwdLi = document.getElementById("menuChangePwdItem");
+  const accountMenuUl = document.querySelector("#userAccountMenuWrap ul");
+  if (accountMenuUl && !menuChangePwdLi) {
+    menuChangePwdLi = document.createElement("li");
+    menuChangePwdLi.id = "menuChangePwdItem";
+    menuChangePwdLi.innerHTML = `
+      <button type="button" id="menuChangePwdBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold">
+        <i class="bi bi-key-fill text-warning"></i> Change Password
+      </button>
+    `;
+    accountMenuUl.insertBefore(menuChangePwdLi, accountMenuUl.firstChild);
+  }
+
   if (!account || !account.mustChangePassword) {
-    banner?.remove();
+    accountBtn?.querySelector(".ws-pwd-warn-dot")?.remove();
     return;
   }
 
-  if (!banner) {
-    banner = document.createElement("div");
-    banner.id = "passwordChangeBanner";
-    banner.className =
-      "alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3 mb-3 border-warning shadow-sm";
-    homeSec.prepend(banner);
+  // Show a small gold/red dot on the Account icon while default password is active
+  if (accountBtn && !accountBtn.querySelector(".ws-pwd-warn-dot")) {
+    const dot = document.createElement("span");
+    dot.className = "ws-pwd-warn-dot rounded-circle bg-warning border border-dark";
+    dot.style.cssText = "width: 8px; height: 8px; display: inline-block;";
+    dot.title = "Default password active — click Change Password";
+    accountBtn.appendChild(dot);
   }
 
-  banner.innerHTML = `
-    <div class="d-flex align-items-center gap-2 small">
-      <i class="bi bi-shield-exclamation fs-5 text-warning"></i>
-      <span><strong>Security Warning:</strong> You are using the default password (<code>${DEFAULT_TEMP_PASSWORD}</code>). Change your password now so others cannot access your account.</span>
-    </div>
-    <button type="button" id="changePasswordNowBtn" class="btn btn-sm btn-warning fw-semibold">
-      <i class="bi bi-key-fill"></i> Change Password Now
-    </button>
-  `;
+  let modal = document.getElementById("defaultPasswordPopupModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "defaultPasswordPopupModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 400px;">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
+            <h6 class="modal-title fw-bold mb-0">
+              <i class="bi bi-shield-exclamation me-2" style="color: #f2c94c;"></i>Security Reminder
+            </h6>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-3">
+            <p class="small text-dark mb-3">
+              You are signed in with the default password (<code>${DEFAULT_TEMP_PASSWORD}</code>). Set a personal password now to keep your account secure.
+            </p>
+            <form id="popupChangePwdForm" class="vstack gap-2">
+              <input type="password" id="popupNewPwdInput" class="form-control form-control-sm" placeholder="Enter new password (min 4 characters)" minlength="4" required />
+              <div class="d-flex gap-2 mt-1">
+                <button type="submit" class="btn btn-sm btn-warning fw-semibold text-dark flex-grow-1">
+                  <i class="bi bi-key-fill me-1"></i>Update Password
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">
+                  Later
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
 
-  document.getElementById("changePasswordNowBtn")?.addEventListener("click", async () => {
-    const newPass = prompt(`Enter a new personal password for ${account.username} (minimum 4 characters):`);
-    if (!newPass || newPass.trim().length < 4) {
-      alert("Password must be at least 4 characters.");
-      return;
-    }
-    if (newPass.trim() === DEFAULT_TEMP_PASSWORD) {
-      alert("New password must be different from the default password.");
-      return;
-    }
-    const cleanNewPass = newPass.trim();
-    account.password = cleanNewPass;
-    account.mustChangePassword = false;
-    account.passwordUpdatedAt = Date.now();
-    saveUsersRegistryLocal();
-    banner.remove();
+    document.getElementById("popupChangePwdForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const curAcc = findRegisteredUser(state.user?.name);
+      if (!curAcc) return;
+      const newPass = (document.getElementById("popupNewPwdInput")?.value || "").trim();
+      if (newPass.length < 4) {
+        alert("Password must be at least 4 characters.");
+        return;
+      }
+      if (newPass === DEFAULT_TEMP_PASSWORD) {
+        alert("New password must be different from the default password.");
+        return;
+      }
+      curAcc.password = newPass;
+      curAcc.mustChangePassword = false;
+      curAcc.passwordUpdatedAt = Date.now();
+      saveUsersRegistryLocal();
 
-    try {
-      await publishWorkbookToFirestore(state, account.username);
-    } catch (_) {}
-    try {
-      await syncWorkbookToJavaBackend();
-    } catch (_) {}
-    alert("Your password has been updated and synced to cloud.");
+      accountBtn?.querySelector(".ws-pwd-warn-dot")?.remove();
+      document.getElementById("popupNewPwdInput").value = "";
+      bootstrap.Modal.getInstance(modal)?.hide();
+
+      try {
+        await publishWorkbookToFirestore(state, curAcc.username);
+      } catch (_) {}
+      try {
+        await syncWorkbookToJavaBackend();
+      } catch (_) {}
+      alert("Your password has been updated and synced to cloud.");
+    });
+  }
+
+  document.getElementById("menuChangePwdBtn")?.addEventListener("click", () => {
+    bootstrap.Modal.getOrCreateInstance(modal).show();
   });
+
+  // Show popup once per login session so it stays clean and unobtrusive
+  const warnSessionKey = `weeklysync_pwd_popup_shown_${account.username}`;
+  if (!sessionStorage.getItem(warnSessionKey) && window.bootstrap) {
+    sessionStorage.setItem(warnSessionKey, "1");
+    setTimeout(() => {
+      bootstrap.Modal.getOrCreateInstance(modal).show();
+    }, 350);
+  }
 }
 
 function normalizeSheetsMap(rawSheets) {
