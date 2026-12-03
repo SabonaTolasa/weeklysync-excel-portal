@@ -1800,6 +1800,9 @@ function injectStatusSlidesStyles() {
     .d-none {
       display: none !important;
     }
+    .dropdown-menu.show {
+      z-index: 1080 !important;
+    }
     .ws-hscroll-toolbar::-webkit-scrollbar,
     .table-responsive::-webkit-scrollbar {
       height: 8px;
@@ -3527,7 +3530,7 @@ function injectAdminStructureButtons() {
     <button type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
       <i class="bi bi-table"></i> Sheets &amp; Columns
     </button>
-    <ul class="dropdown-menu shadow-sm border-0 rounded-3 py-1" style="min-width: 220px; max-height: 220px; overflow-y: auto; font-size: 0.83rem;">
+    <ul class="dropdown-menu shadow-lg border rounded-3 py-1" style="min-width: 220px; max-height: 260px; overflow-y: auto; font-size: 0.83rem; z-index: 1080 !important;">
       <li>
         <button type="button" id="menuNewSheetBtn" class="dropdown-item d-flex align-items-center gap-2 py-1">
           <i class="bi bi-folder-plus" style="color: #6f1d6c;"></i> New Sheet Tab
@@ -4554,7 +4557,7 @@ function injectHeaderRefreshButton() {
       <i class="bi bi-person-circle fs-6" style="color: #6f1d6c;"></i>
       <span id="userAccountPillLabel" class="d-none"></span>
     </button>
-    <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 rounded-3 py-1" style="min-width: 195px; font-size: 0.84rem;">
+    <ul class="dropdown-menu dropdown-menu-end shadow-lg border rounded-3 py-1" style="min-width: 195px; font-size: 0.84rem; z-index: 1080 !important;">
       <li id="menuManageUsersItem" class="d-none">
         <button type="button" id="topNavManageUsersBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold">
           <i class="bi bi-people-fill text-warning"></i> Manage Users
