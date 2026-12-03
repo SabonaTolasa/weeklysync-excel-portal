@@ -317,8 +317,31 @@ function getDefaultProjectSlides() {
   ];
 }
 
+function getSlideScopeName(p) {
+  if (!p) return "Main Bank";
+  if (p.scopeName && String(p.scopeName).trim()) return String(p.scopeName).trim();
+  if (/cbs-upgrade/i.test(p.id || "") || /core banking/i.test(p.projectName || "")) return "Main Bank";
+  return p.projectName || "General Scope";
+}
+
+function getUniqueSlideScopes(slidesList) {
+  const seen = new Set();
+  const out = [];
+  (slidesList || []).forEach((s) => {
+    const sc = getSlideScopeName(s);
+    if (!seen.has(sc)) {
+      seen.add(sc);
+      out.push(sc);
+    }
+  });
+  return out;
+}
+
 function normalizeProjectSlide(p) {
   if (!p) return p;
+  if (!p.scopeName) {
+    p.scopeName = getSlideScopeName(p);
+  }
   if (!Array.isArray(p.kpiRows) || p.kpiRows.length === 0) {
     const k = p.kpis || {};
     p.kpiRows = [
@@ -366,6 +389,7 @@ const state = {
   },
   cbeLogoDataUrl: localStorage.getItem("weeklysync_cbe_logo") || "./cbe-logo.png",
   hasUnpublishedSlideDraft: localStorage.getItem("weeklysync_slides_dirty") === "1",
+  activeSlideScope: "__ALL__",
   activeProjectIndex: 0,
   deletedSheets: JSON.parse(localStorage.getItem("weeklysync_deleted_sheets") || "[]"),
   sheets: getDefaultStarterWorkbook(),
@@ -1228,6 +1252,60 @@ function renderMilestoneTracker() {
   renderMilestoneTrackerCharts(chartLabels, chartPlannedSeries, chartActualSeries, totalPlannedPct, totalActualPct, totalDeviationPct);
 }
 
+const wsDecimalValueLabelsPlugin = {
+  id: "wsDecimalValueLabelsPlugin",
+  afterDatasetsDraw(chart) {
+    const { ctx, config } = chart;
+    const isPieLike = config.type === "pie" || config.type === "doughnut";
+    ctx.save();
+    ctx.font = "700 12px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    chart.data.datasets.forEach((dataset, dsIndex) => {
+      const meta = chart.getDatasetMeta(dsIndex);
+      if (!meta || meta.hidden) return;
+
+      meta.data.forEach((element, index) => {
+        const rawVal = Number(dataset.data[index]);
+        if (isNaN(rawVal)) return;
+        const decimalText = (rawVal / 100).toFixed(2);
+        const bgColors = Array.isArray(dataset.backgroundColor)
+          ? dataset.backgroundColor
+          : [dataset.backgroundColor];
+        const sliceColor = bgColors[index] || bgColors[0] || "#4a1047";
+
+        if (isPieLike) {
+          if (Math.abs(rawVal) < 0.01) return;
+          const props = element.getProps(["x", "y", "startAngle", "endAngle", "innerRadius", "outerRadius"], true);
+          const midAngle = (props.startAngle + props.endAngle) / 2;
+          const r = props.innerRadius + (props.outerRadius - props.innerRadius) * 0.62;
+          const tx = props.x + Math.cos(midAngle) * r;
+          const ty = props.y + Math.sin(midAngle) * r;
+
+          ctx.lineWidth = 3.5;
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.95)";
+          ctx.strokeText(decimalText, tx, ty);
+          ctx.fillStyle = sliceColor;
+          ctx.fillText(decimalText, tx, ty);
+        } else {
+          const pos = element.tooltipPosition();
+          const isNegative = rawVal < 0;
+          const ty = isNegative ? pos.y + 13 : Math.max(14, pos.y - 10);
+
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+          ctx.strokeText(decimalText, pos.x, ty);
+          ctx.fillStyle = sliceColor;
+          ctx.fillText(decimalText, pos.x, ty);
+        }
+      });
+    });
+
+    ctx.restore();
+  }
+};
+
 function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, totalPlannedPct, totalActualPct, totalDeviationPct) {
   if (!window.Chart) return;
   const barCanvas = document.getElementById("milestoneBarChartCanvas");
@@ -1236,6 +1314,7 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
 
   if (milestoneBarChartInstance) milestoneBarChartInstance.destroy();
   milestoneBarChartInstance = new window.Chart(barCanvas, {
+    plugins: [wsDecimalValueLabelsPlugin],
     type: "bar",
     data: {
       labels: ["Program Completion"],
@@ -1261,6 +1340,7 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: { padding: { top: 18 } },
       plugins: {
         title: {
           display: true,
@@ -1288,6 +1368,7 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
 
   if (milestonePieChartInstance) milestonePieChartInstance.destroy();
   milestonePieChartInstance = new window.Chart(pieCanvas, {
+    plugins: [wsDecimalValueLabelsPlugin],
     type: "pie",
     data: {
       labels: [
@@ -1649,6 +1730,50 @@ function injectStatusSlidesStyles() {
       border: 1px solid #e4d8e8;
       box-shadow: 0 10px 28px rgba(42, 10, 41, 0.08);
       transition: box-shadow 0.2s ease;
+      width: 1140px;
+      min-width: 1140px;
+      max-width: none;
+    }
+    .ws-slide-scroll-frame {
+      width: 100%;
+      overflow-x: auto;
+      overflow-y: visible;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: auto;
+      scrollbar-color: #842580 #f1eaf4;
+      padding-bottom: 8px;
+    }
+    .ws-slide-scroll-frame::-webkit-scrollbar {
+      height: 8px;
+    }
+    .ws-slide-scroll-frame::-webkit-scrollbar-track {
+      background: #f1eaf4;
+      border-radius: 999px;
+    }
+    .ws-slide-scroll-frame::-webkit-scrollbar-thumb {
+      background: #842580;
+      border-radius: 999px;
+    }
+    .ws-slide-scroll-frame::-webkit-scrollbar-thumb:hover {
+      background: #4a1047;
+    }
+    .ws-slide-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 0.6rem;
+      align-items: stretch;
+    }
+    .ws-slide-tables-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.9rem;
+      align-items: start;
+    }
+    .ws-slide-quads-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.65rem;
+      align-items: stretch;
     }
     .ws-slide-hero-banner {
       background: linear-gradient(125deg, #6f1d6c 0%, #521350 62%, #3c0b3b 100%);
@@ -2045,16 +2170,20 @@ function injectProjectStatusSlideSection() {
 
     <div id="slideControlsUnifiedBar" class="ws-hscroll-toolbar align-items-center justify-content-between mb-3">
       <div id="projectSlideTabs" class="ws-slide-tabs-rail d-inline-flex flex-nowrap align-items-center flex-shrink-0">
+        <div class="d-inline-flex align-items-center gap-1 bg-white border rounded-pill px-2 py-1" title="Filter or switch Scope">
+          <i class="bi bi-layers-fill" style="color: #6f1d6c; font-size: 0.8rem;"></i>
+          <select id="projectSlideScopeSelect" class="form-select form-select-sm border-0 bg-transparent fw-bold py-0 ps-1 pe-4" style="color: #4a1047; font-size: 0.82rem; box-shadow: none; width: auto; max-width: 210px;"></select>
+        </div>
         <div class="ws-active-slide-pill d-inline-flex align-items-center gap-2">
           <span id="activeSlideStatusDot" class="ws-status-dot" style="background-color: #9fd674;"></span>
-          <select id="projectSlideJumpSelect" class="ws-slide-jump-select" title="Jump directly to any slide"></select>
+          <select id="projectSlideJumpSelect" class="ws-slide-jump-select" title="Jump directly to any page in this scope"></select>
         </div>
         <div class="d-inline-flex align-items-center gap-1 bg-white border rounded-pill px-2 py-1">
-          <button type="button" id="prevProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Previous slide">
+          <button type="button" id="prevProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Previous page">
             <i class="bi bi-chevron-left"></i>
           </button>
           <span id="slideDeckCounterBadge" class="small fw-semibold px-1 text-nowrap" style="color: #4a1047;">1 / 1</span>
-          <button type="button" id="nextProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Next slide">
+          <button type="button" id="nextProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Next page">
             <i class="bi bi-chevron-right"></i>
           </button>
         </div>
@@ -2084,6 +2213,15 @@ function injectProjectStatusSlideSection() {
   mainEl.appendChild(sec);
 
   document.getElementById("approveSlidesBtn")?.addEventListener("click", approveAndPublishSlides);
+  document.getElementById("projectSlideScopeSelect")?.addEventListener("change", (e) => {
+    state.activeSlideScope = e.target.value || "__ALL__";
+    const slides = getVisibleSlidesForCurrentUser();
+    if (state.activeSlideScope !== "__ALL__") {
+      const firstMatchIdx = slides.findIndex((s) => getSlideScopeName(s) === state.activeSlideScope);
+      if (firstMatchIdx !== -1) state.activeProjectIndex = firstMatchIdx;
+    }
+    renderProjectSlideDeck();
+  });
   document.getElementById("projectSlideJumpSelect")?.addEventListener("change", (e) => {
     const idx = parseInt(e.target.value, 10);
     if (!isNaN(idx)) {
@@ -2094,45 +2232,34 @@ function injectProjectStatusSlideSection() {
   document.getElementById("prevProjectSlideBtn")?.addEventListener("click", () => {
     const slides = getVisibleSlidesForCurrentUser();
     if (!slides.length) return;
-    state.activeProjectIndex = (state.activeProjectIndex - 1 + slides.length) % slides.length;
+    const scopedIndices = slides
+      .map((s, idx) => ({ s, idx }))
+      .filter(({ s }) => state.activeSlideScope === "__ALL__" || getSlideScopeName(s) === state.activeSlideScope)
+      .map(({ idx }) => idx);
+    if (!scopedIndices.length) return;
+    const posInScope = scopedIndices.indexOf(state.activeProjectIndex);
+    const nextPos = posInScope === -1 ? 0 : (posInScope - 1 + scopedIndices.length) % scopedIndices.length;
+    state.activeProjectIndex = scopedIndices[nextPos];
     renderProjectSlideDeck();
   });
   document.getElementById("nextProjectSlideBtn")?.addEventListener("click", () => {
     const slides = getVisibleSlidesForCurrentUser();
     if (!slides.length) return;
-    state.activeProjectIndex = (state.activeProjectIndex + 1) % slides.length;
+    const scopedIndices = slides
+      .map((s, idx) => ({ s, idx }))
+      .filter(({ s }) => state.activeSlideScope === "__ALL__" || getSlideScopeName(s) === state.activeSlideScope)
+      .map(({ idx }) => idx);
+    if (!scopedIndices.length) return;
+    const posInScope = scopedIndices.indexOf(state.activeProjectIndex);
+    const nextPos = posInScope === -1 ? 0 : (posInScope + 1) % scopedIndices.length;
+    state.activeProjectIndex = scopedIndices[nextPos];
     renderProjectSlideDeck();
   });
   document.getElementById("rearrangeSlidesBtn")?.addEventListener("click", openRearrangeSlidesModal);
   document.getElementById("discardSlideDraftBtn")?.addEventListener("click", discardSlideDraft);
   document.getElementById("exportOfficialDeckBtn")?.addEventListener("click", exportOfficialCbeSlidesPptx);
 
-  document.getElementById("addProjectSlideBtn")?.addEventListener("click", () => {
-    if (!canCurrentUserEdit()) return;
-    const name = prompt("Enter new CBE Project Title:");
-    if (!name || !name.trim()) return;
-    state.draftProjectSlides.push({
-      id: `proj-${Date.now()}`,
-      projectName: name.trim(),
-      vendorLine: "Vendor: TBD | Implementer: TBD | PM: TBD",
-      weekPeriod: "Weekly Status Update",
-      contractSigned: "TBD",
-      kickOff: "TBD",
-      statusBanner: "IN PROGRESS",
-      contractDetails: "Contract Period: TBD | Value: TBD",
-      weeklyActivities: ["Enter weekly activity..."],
-      plannedActivities: [{ activity: "Milestone 1", weight: "10%", actual: "0%", remark: "In progress" }],
-      issueLog: [{ issue: "No issues logged", date: "-", owner: "-", status: "Open" }],
-      nextWeekPlan: ["Enter next week plan..."],
-      reasonForDeviation: ["On schedule"],
-      escalations: ["None"],
-      keyBlockers: ["None"],
-      kpis: { cumPlan: "0%", cumActual: "0%", cumDeviation: "0%", weeklyPlan: "0%", weeklyActual: "0%", weeklyDeviation: "0%" }
-    });
-    state.activeProjectIndex = state.draftProjectSlides.length - 1;
-    saveSlideDraftLocally(true);
-    renderProjectSlideDeck();
-  });
+  document.getElementById("addProjectSlideBtn")?.addEventListener("click", openAddScopedSlideModal);
 
   document.getElementById("deleteProjectSlideBtn")?.addEventListener("click", () => {
     if (!canCurrentUserEdit()) return;
@@ -2157,16 +2284,22 @@ function injectProjectStatusSlideSection() {
         alert("No readable slides found in the uploaded .pptx file.");
         return;
       }
-      const replaceExisting = confirm(
-        `Extracted ${importedSlides.length} project slide(s) from "${file.name}".\n\nClick OK to replace current draft slides with these imported slides, or Cancel to append them.`
+      const existingScopes = getUniqueSlideScopes(state.draftProjectSlides);
+      const defaultImpScope =
+        state.activeSlideScope && state.activeSlideScope !== "__ALL__"
+          ? state.activeSlideScope
+          : file.name.replace(/\.pptx$/i, "").trim() || existingScopes[0] || "Main Bank";
+      const chosenScope = prompt(
+        `Extracted ${importedSlides.length} page(s) from "${file.name}".\n\nEnter Scope Name for these slides (existing scopes: ${existingScopes.join(", ")}):`,
+        defaultImpScope
       );
-      if (replaceExisting) {
-        state.draftProjectSlides = importedSlides;
-        state.activeProjectIndex = 0;
-      } else {
-        state.draftProjectSlides.push(...importedSlides);
-        state.activeProjectIndex = state.draftProjectSlides.length - importedSlides.length;
-      }
+      const finalScope = (chosenScope && chosenScope.trim()) ? chosenScope.trim() : defaultImpScope;
+      importedSlides.forEach((sl) => {
+        sl.scopeName = finalScope;
+      });
+      state.draftProjectSlides.push(...importedSlides);
+      state.activeSlideScope = finalScope;
+      state.activeProjectIndex = state.draftProjectSlides.length - importedSlides.length;
       saveSlideDraftLocally(true);
       renderProjectSlideDeck();
       alert(
@@ -2429,6 +2562,151 @@ function getStatusBadgeStyle(statusText) {
   return { bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" };
 }
 
+function openAddScopedSlideModal() {
+  if (!canCurrentUserEdit()) return;
+  const existingScopes = getUniqueSlideScopes(state.draftProjectSlides);
+  const currentActiveSlide = state.draftProjectSlides[state.activeProjectIndex];
+  const defaultScope =
+    state.activeSlideScope && state.activeSlideScope !== "__ALL__"
+      ? state.activeSlideScope
+      : getSlideScopeName(currentActiveSlide) || existingScopes[0] || "Main Bank";
+
+  let modal = document.getElementById("addScopedSlideModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "addScopedSlideModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 460px;">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
+            <h6 class="modal-title fw-bold mb-0">
+              <i class="bi bi-plus-circle-fill me-2" style="color: #f2c94c;"></i>Add New Slide / Page Under Scope
+            </h6>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-3">
+            <form id="addScopedSlideForm" class="vstack gap-3">
+              <div>
+                <label class="form-label small fw-semibold mb-1">1. Choose Existing Scope or Create New Scope</label>
+                <select id="newSlideScopeModeSelect" class="form-select form-select-sm mb-2"></select>
+                <input type="text" id="newSlideCustomScopeInput" class="form-control form-control-sm d-none" placeholder="Enter new scope name (e.g. Subsidiary Bank, Main Bank, Digital)..." />
+              </div>
+              <div>
+                <label class="form-label small fw-semibold mb-1">2. Slide / Page Title</label>
+                <input type="text" id="newSlidePageTitleInput" class="form-control form-control-sm" placeholder="e.g. Main Bank — Environment Preparation (Page 2)" required />
+              </div>
+              <div>
+                <label class="form-label small fw-semibold mb-1">3. Initial Status</label>
+                <select id="newSlideStatusSelect" class="form-select form-select-sm">
+                  <option value="On track">On track (Green)</option>
+                  <option value="IN PROGRESS" selected>IN PROGRESS (Amber)</option>
+                  <option value="DELAYED">DELAYED (Red)</option>
+                  <option value="OVERALL: Green">OVERALL: Green</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2">
+                <i class="bi bi-check2-circle me-1"></i>Create Slide Page
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    document.getElementById("newSlideScopeModeSelect")?.addEventListener("change", (e) => {
+      const customInp = document.getElementById("newSlideCustomScopeInput");
+      if (!customInp) return;
+      const isNew = e.target.value === "__NEW_SCOPE__";
+      customInp.classList.toggle("d-none", !isNew);
+      customInp.required = isNew;
+      if (isNew) customInp.focus();
+    });
+
+    document.getElementById("addScopedSlideForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const modeVal = document.getElementById("newSlideScopeModeSelect").value;
+      const customVal = (document.getElementById("newSlideCustomScopeInput").value || "").trim();
+      const targetScope = modeVal === "__NEW_SCOPE__" ? (customVal || "General Scope") : modeVal;
+      const pageTitle = (document.getElementById("newSlidePageTitleInput").value || "").trim();
+      const statusBanner = document.getElementById("newSlideStatusSelect").value || "IN PROGRESS";
+      if (!pageTitle) return;
+
+      const existingInScope = state.draftProjectSlides.filter((s) => getSlideScopeName(s) === targetScope);
+      const templateSlide = existingInScope[existingInScope.length - 1] || state.draftProjectSlides[state.activeProjectIndex];
+
+      const newSlideObj = {
+        id: `proj-${Date.now()}`,
+        scopeName: targetScope,
+        projectName: pageTitle,
+        vendorLine: templateSlide?.vendorLine || "Vendor: TBD | Implementer: TBD | PM: TBD",
+        weekPeriod: templateSlide?.weekPeriod || "Weekly Status Update",
+        contractSigned: templateSlide?.contractSigned || "TBD",
+        kickOff: templateSlide?.kickOff || "TBD",
+        kickSubNote: templateSlide?.kickSubNote || "FORMAL PROJECT KICK-OFF HELD",
+        statusBanner,
+        contractDetails: templateSlide?.contractDetails || "Contract Period: TBD | Value: TBD",
+        weeklyActivities: ["Enter weekly activity..."],
+        plannedActivities: [{ activity: "Milestone 1", weight: "10%", actual: "0%", remark: "In progress" }],
+        issueLog: [{ issue: "No issues logged", date: "-", owner: "-", status: "Open" }],
+        nextWeekPlan: ["Enter next week plan..."],
+        reasonForDeviation: ["On schedule"],
+        escalations: ["None"],
+        keyBlockers: ["None"],
+        kpis: { cumPlan: "0%", cumActual: "0%", cumDeviation: "0%", weeklyPlan: "0%", weeklyActual: "0%", weeklyDeviation: "0%" }
+      };
+
+      // Insert right after the last page of the same scope so scope pages stay grouped together
+      let insertIdx = state.draftProjectSlides.length;
+      for (let i = state.draftProjectSlides.length - 1; i >= 0; i--) {
+        if (getSlideScopeName(state.draftProjectSlides[i]) === targetScope) {
+          insertIdx = i + 1;
+          break;
+        }
+      }
+      state.draftProjectSlides.splice(insertIdx, 0, newSlideObj);
+      state.activeSlideScope = targetScope;
+      state.activeProjectIndex = insertIdx;
+
+      saveSlideDraftLocally(true);
+      bootstrap.Modal.getInstance(modal)?.hide();
+      renderProjectSlideDeck();
+    });
+  }
+
+  const scopeSel = document.getElementById("newSlideScopeModeSelect");
+  const customInp = document.getElementById("newSlideCustomScopeInput");
+  if (scopeSel) {
+    scopeSel.innerHTML = "";
+    existingScopes.forEach((sc) => {
+      const count = state.draftProjectSlides.filter((s) => getSlideScopeName(s) === sc).length;
+      const opt = document.createElement("option");
+      opt.value = sc;
+      opt.textContent = `${sc} (${count} ${count === 1 ? "page" : "pages"})`;
+      if (sc === defaultScope) opt.selected = true;
+      scopeSel.appendChild(opt);
+    });
+    const newOpt = document.createElement("option");
+    newOpt.value = "__NEW_SCOPE__";
+    newOpt.textContent = "+ Create New Scope...";
+    scopeSel.appendChild(newOpt);
+  }
+  if (customInp) {
+    customInp.value = "";
+    customInp.classList.add("d-none");
+    customInp.required = false;
+  }
+  const pagesInDefault = state.draftProjectSlides.filter((s) => getSlideScopeName(s) === defaultScope).length;
+  const titleInp = document.getElementById("newSlidePageTitleInput");
+  if (titleInp) {
+    titleInp.value = `${defaultScope} — Page ${pagesInDefault + 1}`;
+  }
+
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+
 function renderProjectSlideDeck() {
   const tabsEl = document.getElementById("projectSlideTabs");
   const canvasEl = document.getElementById("activeProjectSlideCanvas");
@@ -2436,6 +2714,7 @@ function renderProjectSlideDeck() {
 
   const editable = canCurrentUserEdit();
   const slidesList = getVisibleSlidesForCurrentUser();
+  slidesList.forEach((sl) => normalizeProjectSlide(sl));
 
   const approvalBar = document.getElementById("slideApprovalBar");
   const statusBadge = document.getElementById("slideDraftStatusBadge");
@@ -2469,20 +2748,56 @@ function renderProjectSlideDeck() {
     state.activeProjectIndex = 0;
   }
 
+  const allScopes = getUniqueSlideScopes(slidesList);
+  if (state.activeSlideScope !== "__ALL__" && !allScopes.includes(state.activeSlideScope)) {
+    state.activeSlideScope = "__ALL__";
+  }
+
+  // Populate Scope Dropdown Selector
+  const scopeSelect = document.getElementById("projectSlideScopeSelect");
+  if (scopeSelect) {
+    scopeSelect.innerHTML = "";
+    const allOpt = document.createElement("option");
+    allOpt.value = "__ALL__";
+    allOpt.textContent = `All Scopes (${allScopes.length} Scopes • ${slidesList.length} Pages)`;
+    if (state.activeSlideScope === "__ALL__") allOpt.selected = true;
+    scopeSelect.appendChild(allOpt);
+
+    allScopes.forEach((scName) => {
+      const count = slidesList.filter((s) => getSlideScopeName(s) === scName).length;
+      const opt = document.createElement("option");
+      opt.value = scName;
+      opt.textContent = `${scName} (${count} ${count === 1 ? "Page" : "Pages"})`;
+      if (state.activeSlideScope === scName) opt.selected = true;
+      scopeSelect.appendChild(opt);
+    });
+  }
+
+  // Build filtered page list for the active scope
+  const scopedEntries = slidesList
+    .map((proj, globalIdx) => ({ proj, globalIdx }))
+    .filter(({ proj }) => state.activeSlideScope === "__ALL__" || getSlideScopeName(proj) === state.activeSlideScope);
+
+  if (scopedEntries.length > 0 && !scopedEntries.some((e) => e.globalIdx === state.activeProjectIndex)) {
+    state.activeProjectIndex = scopedEntries[0].globalIdx;
+  }
+
+  const posInScope = Math.max(0, scopedEntries.findIndex((e) => e.globalIdx === state.activeProjectIndex));
   const counterBadge = document.getElementById("slideDeckCounterBadge");
   if (counterBadge) {
-    counterBadge.textContent = slidesList.length ? `${state.activeProjectIndex + 1} / ${slidesList.length}` : "0 / 0";
+    counterBadge.textContent = scopedEntries.length ? `Page ${posInScope + 1} / ${scopedEntries.length}` : "0 / 0";
   }
 
   const jumpSelect = document.getElementById("projectSlideJumpSelect");
   const activeDot = document.getElementById("activeSlideStatusDot");
   if (jumpSelect) {
     jumpSelect.innerHTML = "";
-    slidesList.forEach((proj, idx) => {
+    scopedEntries.forEach(({ proj, globalIdx }, localIdx) => {
       const opt = document.createElement("option");
-      opt.value = String(idx);
-      opt.textContent = `${idx + 1}. ${proj.projectName}`;
-      if (idx === state.activeProjectIndex) opt.selected = true;
+      opt.value = String(globalIdx);
+      const scPrefix = state.activeSlideScope === "__ALL__" ? `[${getSlideScopeName(proj)}] ` : "";
+      opt.textContent = `P${localIdx + 1}. ${scPrefix}${proj.projectName}`;
+      if (globalIdx === state.activeProjectIndex) opt.selected = true;
       jumpSelect.appendChild(opt);
     });
   }
@@ -2494,8 +2809,11 @@ function renderProjectSlideDeck() {
   const p = normalizeProjectSlide(slidesList[state.activeProjectIndex] || slidesList[0]);
   if (!p) return;
 
+  const currentScopeName = getSlideScopeName(p);
+  const pagesInCurrentScope = slidesList.filter((s) => getSlideScopeName(s) === currentScopeName);
+  const pageNumInScope = Math.max(1, pagesInCurrentScope.indexOf(p) + 1);
+  const totalScopesCount = allScopes.length;
   const badgeColors = getStatusBadgeStyle(p.statusBanner);
-
 
   const paddedPlanned = [...p.plannedActivities];
   while (paddedPlanned.length < 4) {
@@ -2509,26 +2827,34 @@ function renderProjectSlideDeck() {
   const hasMultiRowDev = p.kpiRows.filter((r) => r.devVal).length > 1;
 
   canvasEl.innerHTML = `
-    <div class="table-responsive pb-1">
-    <div class="card ws-slide-deck-shell border-0 overflow-hidden bg-white ${editable ? "ws-slide-editable" : ""}" style="min-width: 960px;">
-      <div class="ws-slide-hero-banner px-3 px-md-4 py-3 text-white d-flex flex-nowrap align-items-center justify-content-between gap-3 overflow-x-auto">
-        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+    <div class="ws-slide-scroll-frame">
+    <div class="card ws-slide-deck-shell border-0 overflow-hidden bg-white ${editable ? "ws-slide-editable" : ""}">
+      <div class="ws-slide-hero-banner px-4 py-3 text-white d-flex flex-nowrap align-items-center justify-content-between gap-3">
+        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 0;">
           <div class="cbe-logo-badge bg-white flex-shrink-0">
             ${getCbeLogoHtml(38)}
           </div>
           <div class="flex-grow-1" style="min-width: 0;">
+            <div class="d-flex align-items-center gap-2 mb-1">
+              <span class="badge rounded-pill px-2 py-1 fw-bold" style="background-color: rgba(242, 201, 76, 0.22); color: #f2c94c; border: 1px solid rgba(242, 201, 76, 0.55); font-size: 0.72rem;" data-slide-field="scopeName" title="Click to rename this slide's Scope">${currentScopeName}</span>
+              <span class="badge rounded-pill px-2 py-1 fw-semibold" style="background-color: rgba(255,255,255,0.14); color: #ffffff; font-size: 0.72rem;">Page ${pageNumInScope} of ${pagesInCurrentScope.length}</span>
+            </div>
             <h4 class="fw-bold mb-0 text-white" data-slide-field="projectName">${p.projectName}</h4>
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small mt-1">
+            <div class="d-flex flex-nowrap align-items-center justify-content-between gap-3 small mt-1">
               <span class="text-white-50 fw-medium" data-slide-field="vendorLine">${p.vendorLine}</span>
-              <span class="text-white fw-medium text-nowrap" data-slide-field="weekPeriod">${p.weekPeriod}</span>
+              <span class="text-white fw-medium text-nowrap flex-shrink-0" data-slide-field="weekPeriod">${p.weekPeriod}</span>
             </div>
           </div>
         </div>
 
         <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
-          <div class="d-flex flex-nowrap align-items-center gap-1">
+          <div class="d-flex flex-nowrap align-items-center gap-2">
             <div class="px-3 py-2 fw-bold text-center text-nowrap"
-                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 145px; border-radius: 4px;"
+                 style="background-color: #f2c94c; color: #3c0b3b; border-radius: 4px; font-size: 0.88rem;"
+                 data-slide-field="scopeCountBadge"
+                 title="Total Scopes badge (click to edit)">${p.scopeCountBadge || `${totalScopesCount} Scopes`}</div>
+            <div class="px-4 py-2 fw-bold text-center text-nowrap"
+                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 155px; border-radius: 4px;"
                  data-slide-field="statusBanner">${p.statusBanner}</div>
             ${
               editable
@@ -2569,239 +2895,217 @@ function renderProjectSlideDeck() {
             : ""
         }
 
-        <div class="row g-2 mb-3 align-items-stretch">
-          <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center ws-slide-kpi-card">
-              <div class="small text-secondary fw-semibold mb-2">CONTRACT SIGNED</div>
-              <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="contractSigned">${p.contractSigned}</div>
-            </div>
+        <div class="ws-slide-kpi-grid mb-3">
+          <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center ws-slide-kpi-card">
+            <div class="small text-secondary fw-semibold mb-2">CONTRACT SIGNED</div>
+            <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="contractSigned">${p.contractSigned}</div>
           </div>
 
-          <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center ws-slide-kpi-card">
-              <div class="small text-secondary fw-semibold mb-1">KICK-OFF</div>
-              <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="kickOff">${p.kickOff}</div>
-              <div class="fw-bold text-secondary mt-1" style="font-size: 0.72rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
-            </div>
+          <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center ws-slide-kpi-card">
+            <div class="small text-secondary fw-semibold mb-1">KICK-OFF</div>
+            <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="kickOff">${p.kickOff}</div>
+            <div class="fw-bold text-secondary mt-1" style="font-size: 0.72rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
           </div>
 
-          <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
-              ${p.kpiRows
-                .map(
-                  (r, idx) => `
-                <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
-                  <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="planLabel">${r.planLabel}</span>
-                  <span class="fw-bold text-nowrap" style="font-size: 0.92rem; color: #6f1d6c; flex-shrink: 0;" data-krow-idx="${idx}" data-krow-key="planVal">${r.planVal}</span>
-                </div>`
-                )
-                .join("")}
-            </div>
+          <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
+            ${p.kpiRows
+              .map(
+                (r, idx) => `
+              <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
+                <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="planLabel">${r.planLabel}</span>
+                <span class="fw-bold text-nowrap" style="font-size: 0.92rem; color: #6f1d6c; flex-shrink: 0;" data-krow-idx="${idx}" data-krow-key="planVal">${r.planVal}</span>
+              </div>`
+              )
+              .join("")}
           </div>
 
-          <div class="col-6 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
-              ${p.kpiRows
-                .map(
-                  (r, idx) => `
-                <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
-                  <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="actualLabel">${r.actualLabel}</span>
-                  <span class="fw-bold text-nowrap" style="font-size: 0.92rem; color: #6f1d6c; flex-shrink: 0;" data-krow-idx="${idx}" data-krow-key="actualVal">${r.actualVal}</span>
-                </div>`
-                )
-                .join("")}
-            </div>
+          <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
+            ${p.kpiRows
+              .map(
+                (r, idx) => `
+              <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
+                <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="actualLabel">${r.actualLabel}</span>
+                <span class="fw-bold text-nowrap" style="font-size: 0.92rem; color: #6f1d6c; flex-shrink: 0;" data-krow-idx="${idx}" data-krow-key="actualVal">${r.actualVal}</span>
+              </div>`
+              )
+              .join("")}
           </div>
 
-          <div class="col-12 col-lg">
-            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
-              ${
-                hasMultiRowDev
-                  ? p.kpiRows
-                      .map(
-                        (r, idx) => `
-                      <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
-                        <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="devLabel">${r.devLabel || "DEVIATION"}</span>
-                        <span class="fw-bold text-nowrap" style="font-size: 0.92rem; color: #6f1d6c; flex-shrink: 0;" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
-                      </div>`
-                      )
-                      .join("")
-                  : `
-                    <div class="ws-slide-kpi-row d-flex justify-content-between align-items-baseline gap-2">
-                      <span class="small text-secondary fw-semibold" data-krow-idx="0" data-krow-key="devLabel">${p.kpiRows[0]?.devLabel || "DEVIATION"}</span>
-                      <span class="small fw-bold text-danger text-end" data-krow-idx="0" data-krow-key="devVal">${p.kpiRows[0]?.devVal || ""}</span>
-                    </div>
-                  `
-              }
-            </div>
+          <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
+            ${
+              hasMultiRowDev
+                ? p.kpiRows
+                    .map(
+                      (r, idx) => `
+                    <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
+                      <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="devLabel">${r.devLabel || "DEVIATION"}</span>
+                      <span class="fw-bold text-end" style="font-size: 0.84rem; line-height: 1.15; color: #6f1d6c; max-width: 115px;" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
+                    </div>`
+                    )
+                    .join("")
+                : `
+                  <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
+                    <span class="text-secondary fw-semibold" style="font-size: 0.72rem;" data-krow-idx="0" data-krow-key="devLabel">${p.kpiRows[0]?.devLabel || "DEVIATION"}</span>
+                    <span class="fw-bold text-danger text-end" style="font-size: 0.84rem; line-height: 1.2; max-width: 120px;" data-krow-idx="0" data-krow-key="devVal">${p.kpiRows[0]?.devVal || ""}</span>
+                  </div>
+                `
+            }
           </div>
         </div>
 
-        <div class="row g-3 mb-3">
-          <div class="col-lg-6">
+        <div class="ws-slide-tables-grid mb-3">
+          <div>
             <div class="d-flex justify-content-between align-items-center mb-1">
               <h6 class="fw-bold mb-0" style="color: #d96b00;">WEEKLY ACTIVITIES</h6>
               ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addPlannedActBtn">+ Add Row</button>` : ""}
             </div>
-            <div class="table-responsive">
-              <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
-                <thead style="background-color: #6f1d6c; color: #ffffff;">
-                  <tr>
-                    <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;">PLANNED ACTIVITIES</th>
-                    <th class="py-2" style="width: 85px; background-color: #6f1d6c; color: #ffffff;">WEIGHT</th>
-                    <th class="py-2" style="width: 85px; background-color: #6f1d6c; color: #ffffff;">ACTUAL</th>
-                    <th class="py-2" style="width: 115px; background-color: #6f1d6c; color: #ffffff;">REMARK</th>
-                    ${editable ? `<th class="py-2" style="width: 34px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
-                  </tr>
-                </thead>
-                <tbody>
-                  ${paddedPlanned
-                    .map(
-                      (row, i) => `
-                    <tr style="height: 36px;">
-                      <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
-                      <td data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
-                      <td data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
-                      <td data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
-                      ${
-                        editable
-                          ? `<td class="text-center">${
-                              i < p.plannedActivities.length
-                                ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-plan="${i}"><i class="bi bi-trash"></i></button>`
-                                : ""
-                            }</td>`
-                          : ""
-                      }
-                    </tr>`
-                    )
-                    .join("")}
-                </tbody>
-              </table>
-            </div>
+            <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
+              <thead style="background-color: #6f1d6c; color: #ffffff;">
+                <tr>
+                  <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;">PLANNED ACTIVITIES</th>
+                  <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;">WEIGHT</th>
+                  <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;">ACTUAL</th>
+                  <th class="py-2" style="width: 108px; background-color: #6f1d6c; color: #ffffff;">REMARK</th>
+                  ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
+                </tr>
+              </thead>
+              <tbody>
+                ${paddedPlanned
+                  .map(
+                    (row, i) => `
+                  <tr style="height: 36px;">
+                    <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
+                    <td class="text-center" data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
+                    <td class="text-center" data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
+                    <td data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
+                    ${
+                      editable
+                        ? `<td class="text-center">${
+                            i < p.plannedActivities.length
+                              ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-plan="${i}"><i class="bi bi-trash"></i></button>`
+                              : ""
+                          }</td>`
+                        : ""
+                    }
+                  </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
           </div>
 
-          <div class="col-lg-6">
+          <div>
             <div class="d-flex justify-content-between align-items-center mb-1">
               <h6 class="fw-bold mb-0" style="color: #d96b00;">ISSUE LOG</h6>
               ${editable ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" id="addIssueRowBtn">+ Add Issue</button>` : ""}
             </div>
-            <div class="table-responsive">
-              <table class="table table-bordered align-middle mb-0 small bg-white text-center" style="border-color: #c8b6d0;">
-                <thead style="background-color: #6f1d6c; color: #ffffff;">
-                  <tr>
-                    <th class="py-2 text-start" style="background-color: #6f1d6c; color: #ffffff;">LIST OF ISSUE</th>
-                    <th class="py-2" style="width: 115px; background-color: #6f1d6c; color: #ffffff;">DATE REPORTED</th>
-                    <th class="py-2" style="width: 120px; background-color: #6f1d6c; color: #ffffff;">RESPONSIBLE PERSON</th>
-                    <th class="py-2" style="width: 95px; background-color: #6f1d6c; color: #ffffff;">STATUS</th>
-                    ${editable ? `<th class="py-2" style="width: 34px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
-                  </tr>
-                </thead>
-                <tbody>
-                  ${paddedIssues
-                    .map(
-                      (iss, i) => `
-                    <tr style="height: 36px;">
-                      <td class="text-start" data-iss-idx="${i}" data-iss-key="issue">${iss.issue}</td>
-                      <td data-iss-idx="${i}" data-iss-key="date">${iss.date}</td>
-                      <td data-iss-idx="${i}" data-iss-key="owner">${iss.owner}</td>
-                      <td data-iss-idx="${i}" data-iss-key="status">${iss.status}</td>
-                      ${
-                        editable
-                          ? `<td class="text-center">${
-                              i < p.issueLog.length
-                                ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-iss="${i}"><i class="bi bi-trash"></i></button>`
-                                : ""
-                            }</td>`
-                          : ""
-                      }
-                    </tr>`
-                    )
-                    .join("")}
-                </tbody>
-              </table>
-            </div>
+            <table class="table table-bordered align-middle mb-0 small bg-white text-center" style="border-color: #c8b6d0;">
+              <thead style="background-color: #6f1d6c; color: #ffffff;">
+                <tr>
+                  <th class="py-2 text-start" style="background-color: #6f1d6c; color: #ffffff;">LIST OF ISSUE</th>
+                  <th class="py-2" style="width: 105px; background-color: #6f1d6c; color: #ffffff;">DATE REPORTED</th>
+                  <th class="py-2" style="width: 112px; background-color: #6f1d6c; color: #ffffff;">RESPONSIBLE PERSON</th>
+                  <th class="py-2" style="width: 90px; background-color: #6f1d6c; color: #ffffff;">STATUS</th>
+                  ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
+                </tr>
+              </thead>
+              <tbody>
+                ${paddedIssues
+                  .map(
+                    (iss, i) => `
+                  <tr style="height: 36px;">
+                    <td class="text-start" data-iss-idx="${i}" data-iss-key="issue">${iss.issue}</td>
+                    <td data-iss-idx="${i}" data-iss-key="date">${iss.date}</td>
+                    <td data-iss-idx="${i}" data-iss-key="owner">${iss.owner}</td>
+                    <td data-iss-idx="${i}" data-iss-key="status">${iss.status}</td>
+                    ${
+                      editable
+                        ? `<td class="text-center">${
+                            i < p.issueLog.length
+                              ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-iss="${i}"><i class="bi bi-trash"></i></button>`
+                              : ""
+                          }</td>`
+                        : ""
+                    }
+                  </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
           </div>
         </div>
 
-        <div class="row g-2">
-          <div class="col-md-6 col-lg-3">
-            <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <div class="fw-bold small" style="color: #8c2d7a;">REASON FOR DEVIATION</div>
-                ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="reasonForDeviation">+ Add</button>` : ""}
-              </div>
-              <ul class="small mb-0 ps-3 vstack gap-1">
-                ${p.reasonForDeviation
-                  .map(
-                    (x, i) => `
-                  <li class="d-flex justify-content-between align-items-start gap-1">
-                    <span class="flex-grow-1" data-arr="reasonForDeviation" data-idx="${i}">${x}</span>
-                    ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="reasonForDeviation" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
-                  </li>`
-                  )
-                  .join("")}
-              </ul>
+        <div class="ws-slide-quads-grid">
+          <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <div class="fw-bold small" style="color: #8c2d7a;">REASON FOR DEVIATION</div>
+              ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="reasonForDeviation">+ Add</button>` : ""}
             </div>
+            <ul class="small mb-0 ps-3 vstack gap-1">
+              ${p.reasonForDeviation
+                .map(
+                  (x, i) => `
+                <li class="d-flex justify-content-between align-items-start gap-1">
+                  <span class="flex-grow-1" data-arr="reasonForDeviation" data-idx="${i}">${x}</span>
+                  ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="reasonForDeviation" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
+                </li>`
+                )
+                .join("")}
+            </ul>
           </div>
 
-          <div class="col-md-6 col-lg-3">
-            <div class="p-2 px-3 h-100" style="background-color: #f2f8f1; border: 1px solid #b7d7b4; min-height: 150px;">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <div class="fw-bold small" style="color: #8c2d7a;">KEY BLOCKERS /CHALLENGES</div>
-                ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="keyBlockers">+ Add</button>` : ""}
-              </div>
-              <ul class="small mb-0 ps-3 vstack gap-1">
-                ${p.keyBlockers
-                  .map(
-                    (x, i) => `
-                  <li class="d-flex justify-content-between align-items-start gap-1">
-                    <span class="flex-grow-1" data-arr="keyBlockers" data-idx="${i}">${x}</span>
-                    ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="keyBlockers" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
-                  </li>`
-                  )
-                  .join("")}
-              </ul>
+          <div class="p-2 px-3 h-100" style="background-color: #f2f8f1; border: 1px solid #b7d7b4; min-height: 150px;">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <div class="fw-bold small" style="color: #8c2d7a;">KEY BLOCKERS /CHALLENGES</div>
+              ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="keyBlockers">+ Add</button>` : ""}
             </div>
+            <ul class="small mb-0 ps-3 vstack gap-1">
+              ${p.keyBlockers
+                .map(
+                  (x, i) => `
+                <li class="d-flex justify-content-between align-items-start gap-1">
+                  <span class="flex-grow-1" data-arr="keyBlockers" data-idx="${i}">${x}</span>
+                  ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="keyBlockers" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
+                </li>`
+                )
+                .join("")}
+            </ul>
           </div>
 
-          <div class="col-md-6 col-lg-3">
-            <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <div class="fw-bold small" style="color: #8c2d7a;">ESCALATIONS</div>
-                ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="escalations">+ Add</button>` : ""}
-              </div>
-              <ul class="small mb-0 ps-3 vstack gap-1">
-                ${p.escalations
-                  .map(
-                    (x, i) => `
-                  <li class="d-flex justify-content-between align-items-start gap-1">
-                    <span class="flex-grow-1" data-arr="escalations" data-idx="${i}">${x}</span>
-                    ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="escalations" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
-                  </li>`
-                  )
-                  .join("")}
-              </ul>
+          <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <div class="fw-bold small" style="color: #8c2d7a;">ESCALATIONS</div>
+              ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="escalations">+ Add</button>` : ""}
             </div>
+            <ul class="small mb-0 ps-3 vstack gap-1">
+              ${p.escalations
+                .map(
+                  (x, i) => `
+                <li class="d-flex justify-content-between align-items-start gap-1">
+                  <span class="flex-grow-1" data-arr="escalations" data-idx="${i}">${x}</span>
+                  ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="escalations" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
+                </li>`
+                )
+                .join("")}
+            </ul>
           </div>
 
-          <div class="col-md-6 col-lg-3">
-            <div class="p-2 px-3 h-100" style="background-color: #f2f8f1; border: 1px solid #b7d7b4; min-height: 150px;">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <div class="fw-bold small" style="color: #8c2d7a;">NEXT WEEK PLAN(INCLUDING BACK-LOG)</div>
-                ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="nextWeekPlan">+ Add</button>` : ""}
-              </div>
-              <ul class="small mb-0 ps-3 vstack gap-1">
-                ${p.nextWeekPlan
-                  .map(
-                    (x, i) => `
-                  <li class="d-flex justify-content-between align-items-start gap-1">
-                    <span class="flex-grow-1" data-arr="nextWeekPlan" data-idx="${i}">${x}</span>
-                    ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="nextWeekPlan" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
-                  </li>`
-                  )
-                  .join("")}
-              </ul>
+          <div class="p-2 px-3 h-100" style="background-color: #f2f8f1; border: 1px solid #b7d7b4; min-height: 150px;">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <div class="fw-bold small" style="color: #8c2d7a;">NEXT WEEK PLAN(INCLUDING BACK-LOG)</div>
+              ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="nextWeekPlan">+ Add</button>` : ""}
             </div>
+            <ul class="small mb-0 ps-3 vstack gap-1">
+              ${p.nextWeekPlan
+                .map(
+                  (x, i) => `
+                <li class="d-flex justify-content-between align-items-start gap-1">
+                  <span class="flex-grow-1" data-arr="nextWeekPlan" data-idx="${i}">${x}</span>
+                  ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="nextWeekPlan" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
+                </li>`
+                )
+                .join("")}
+            </ul>
           </div>
         </div>
       </div>
@@ -2858,9 +3162,14 @@ function renderProjectSlideDeck() {
     canvasEl.querySelectorAll("[data-slide-field]").forEach((el) => {
       el.contentEditable = "true";
       el.addEventListener("blur", () => {
-        if (p[el.dataset.slideField] !== el.textContent.trim()) {
-          p[el.dataset.slideField] = el.textContent.trim();
-          if (el.dataset.slideField === "statusBanner") {
+        const field = el.dataset.slideField;
+        const val = el.textContent.trim();
+        if (p[field] !== val) {
+          p[field] = val;
+          if (field === "statusBanner" || field === "scopeName") {
+            if (field === "scopeName" && state.activeSlideScope !== "__ALL__") {
+              state.activeSlideScope = val || "General Scope";
+            }
             saveSlideDraftLocally(true);
             renderProjectSlideDeck();
           } else {
@@ -3001,13 +3310,13 @@ function openRearrangeSlidesModal() {
         <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
           <div class="modal-header text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
             <h5 class="modal-title fw-bold">
-              <i class="bi bi-arrow-down-up me-2" style="color: #f2c94c;"></i>Rearrange Status Slides Order
+              <i class="bi bi-arrow-down-up me-2" style="color: #f2c94c;"></i>Rearrange Status Slides &amp; Scopes
             </h5>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
           <div class="modal-body p-3">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 small text-muted">
-              <span>Move any slide to <strong>First</strong>, <strong>Last</strong>, <strong>Up/Down</strong>, drag rows, or pick an exact position number.</span>
+              <span>Reorder slides or assign any slide page to a different <strong>Scope</strong>.</span>
               <button type="button" id="reverseAllSlidesOrderBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3">
                 <i class="bi bi-arrow-repeat"></i> Reverse All Order
               </button>
@@ -3044,6 +3353,7 @@ function renderRearrangeSlidesList() {
 
   const slides = state.draftProjectSlides;
   const total = slides.length;
+  const scopes = getUniqueSlideScopes(slides);
   let dragFromIdx = null;
 
   const moveSlide = (fromIdx, toIdx) => {
@@ -3060,6 +3370,7 @@ function renderRearrangeSlidesList() {
   listEl.innerHTML = "";
   slides.forEach((proj, idx) => {
     const stColors = getStatusBadgeStyle(proj.statusBanner);
+    const curScope = getSlideScopeName(proj);
     const row = document.createElement("div");
     row.className = "ws-rearrange-item p-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2";
     row.draggable = true;
@@ -3085,16 +3396,25 @@ function renderRearrangeSlidesList() {
       `<option value="${i}" ${i === idx ? "selected" : ""}>#${i + 1}</option>`
     ).join("");
 
+    const scopeOptions = scopes.map((sc) =>
+      `<option value="${sc}" ${sc === curScope ? "selected" : ""}>${sc}</option>`
+    ).join("");
+
     row.innerHTML = `
-      <div class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 220px;">
+      <div class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 240px;">
         <i class="bi bi-grip-vertical text-muted" style="cursor: grab;" title="Drag to reorder"></i>
         <select class="form-select form-select-sm fw-bold" style="width: 72px;" data-pos-select="${idx}" title="Move directly to position">
           ${posOptions}
         </select>
         <span class="ws-status-dot" style="background-color: ${stColors.bg};"></span>
-        <div class="text-truncate">
+        <div class="text-truncate flex-grow-1">
           <div class="fw-semibold small text-dark text-truncate">${proj.projectName}</div>
-          <div class="text-muted text-truncate" style="font-size: 0.72rem;">${proj.weekPeriod || ""}</div>
+          <div class="d-flex align-items-center gap-1 mt-1">
+            <span class="text-muted" style="font-size: 0.7rem;">Scope:</span>
+            <select class="form-select form-select-sm py-0 px-2" style="width: auto; max-width: 170px; font-size: 0.72rem;" data-scope-assign="${idx}">
+              ${scopeOptions}
+            </select>
+          </div>
         </div>
       </div>
       <div class="d-flex align-items-center gap-1 flex-shrink-0">
@@ -3115,6 +3435,11 @@ function renderRearrangeSlidesList() {
 
     row.querySelector("[data-pos-select]")?.addEventListener("change", (e) => {
       moveSlide(idx, parseInt(e.target.value, 10));
+    });
+    row.querySelector("[data-scope-assign]")?.addEventListener("change", (e) => {
+      proj.scopeName = e.target.value;
+      saveSlideDraftLocally(true);
+      renderProjectSlideDeck();
     });
     row.querySelector("[data-move-first]")?.addEventListener("click", () => moveSlide(idx, 0));
     row.querySelector("[data-move-up]")?.addEventListener("click", () => moveSlide(idx, idx - 1));
@@ -3202,6 +3527,26 @@ async function exportOfficialCbeSlidesPptx() {
       bold: true,
       color: "FFFFFF",
       align: "right"
+    });
+
+    const scopePillLabel = p.scopeCountBadge || `${getUniqueSlideScopes(slidesToExport).length} Scopes`;
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 9.05,
+      y: 0.24,
+      w: 1.32,
+      h: 0.44,
+      fill: { color: "F2C94C" }
+    });
+    slide.addText(scopePillLabel, {
+      x: 9.05,
+      y: 0.24,
+      w: 1.32,
+      h: 0.44,
+      fontSize: 10.5,
+      bold: true,
+      color: "3C0B3B",
+      align: "center",
+      valign: "middle"
     });
 
     slide.addShape(pptx.ShapeType.rect, {
@@ -6773,6 +7118,7 @@ function renderDashboardStatusCharts() {
 
   if (statusBarChartInstance) statusBarChartInstance.destroy();
   statusBarChartInstance = new window.Chart(barCanvas, {
+    plugins: [wsDecimalValueLabelsPlugin],
     type: "bar",
     data: {
       labels: [
@@ -6793,6 +7139,7 @@ function renderDashboardStatusCharts() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      layout: { padding: { top: 18, bottom: 14 } },
       plugins: {
         title: {
           display: true,
@@ -6819,6 +7166,7 @@ function renderDashboardStatusCharts() {
 
   if (statusPieChartInstance) statusPieChartInstance.destroy();
   statusPieChartInstance = new window.Chart(pieCanvas, {
+    plugins: [wsDecimalValueLabelsPlugin],
     type: "doughnut",
     data: {
       labels: [
