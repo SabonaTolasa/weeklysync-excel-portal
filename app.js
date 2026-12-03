@@ -1860,8 +1860,8 @@ function injectStatusSlidesStyles() {
       font-size: 0.84rem;
       font-weight: 600;
       box-shadow: 0 3px 10px rgba(111, 29, 108, 0.24);
-      min-width: 260px;
-      max-width: 520px;
+      min-width: 170px;
+      max-width: 250px;
     }
     .ws-slide-jump-select {
       border: none;
@@ -2650,20 +2650,26 @@ function openAddScopedSlideModal() {
         <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
           <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
             <h6 class="modal-title fw-bold mb-0">
-              <i class="bi bi-plus-circle-fill me-2" style="color: #f2c94c;"></i>Add New Slide / Page Under Scope
+              <i class="bi bi-plus-circle-fill me-2" style="color: #f2c94c;"></i>Add Slide Page(s) Under Scope
             </h6>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
           <div class="modal-body p-3">
             <form id="addScopedSlideForm" class="vstack gap-3">
               <div>
-                <label class="form-label small fw-semibold mb-1">1. Choose Existing Scope or Create New Scope</label>
+                <label class="form-label small fw-semibold mb-1">1. Choose Scope or Create New Scope</label>
                 <select id="newSlideScopeModeSelect" class="form-select form-select-sm mb-2"></select>
-                <input type="text" id="newSlideCustomScopeInput" class="form-control form-control-sm d-none" placeholder="Enter new scope name (e.g. Digital, IRIS, Channels)..." />
+                <input type="text" id="newSlideCustomScopeInput" class="form-control form-control-sm d-none" placeholder="New scope name (e.g. Digital, IRIS)..." />
               </div>
-              <div>
-                <label class="form-label small fw-semibold mb-1">2. Slide / Page Title</label>
-                <input type="text" id="newSlidePageTitleInput" class="form-control form-control-sm" placeholder="e.g. Main Bank — Environment Preparation (Page 2)" required />
+              <div class="row g-2">
+                <div class="col-8">
+                  <label class="form-label small fw-semibold mb-1">2. Base Slide Title</label>
+                  <input type="text" id="newSlidePageTitleInput" class="form-control form-control-sm" placeholder="e.g. Transact Main" required />
+                </div>
+                <div class="col-4">
+                  <label class="form-label small fw-semibold mb-1">Pages Count</label>
+                  <input type="number" id="newSlidePageCountInput" class="form-control form-control-sm fw-bold" min="1" max="50" value="1" required title="Create 1, 10, 20, etc. pages at once under this scope" />
+                </div>
               </div>
               <div>
                 <label class="form-label small fw-semibold mb-1">3. Initial Status</label>
@@ -2675,7 +2681,7 @@ function openAddScopedSlideModal() {
                 </select>
               </div>
               <button type="submit" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2">
-                <i class="bi bi-check2-circle me-1"></i>Create Slide Page
+                <i class="bi bi-check2-circle me-1"></i>Create Slide Page(s)
               </button>
             </form>
           </div>
@@ -2690,7 +2696,12 @@ function openAddScopedSlideModal() {
       const isNew = e.target.value === "__NEW_SCOPE__";
       customInp.classList.toggle("d-none", !isNew);
       customInp.required = isNew;
-      if (isNew) customInp.focus();
+      if (isNew) {
+        customInp.focus();
+      } else {
+        const titleInp = document.getElementById("newSlidePageTitleInput");
+        if (titleInp) titleInp.value = e.target.value;
+      }
     });
 
     document.getElementById("addScopedSlideForm")?.addEventListener("submit", (e) => {
@@ -2699,33 +2710,38 @@ function openAddScopedSlideModal() {
       const customVal = (document.getElementById("newSlideCustomScopeInput").value || "").trim();
       const targetScope = modeVal === "__NEW_SCOPE__" ? (customVal || "Transact Main") : modeVal;
       registerCustomSlideScope(targetScope);
-      const pageTitle = (document.getElementById("newSlidePageTitleInput").value || "").trim();
+      const baseTitle = (document.getElementById("newSlidePageTitleInput").value || "").trim() || targetScope;
+      const pageCount = Math.min(50, Math.max(1, parseInt(document.getElementById("newSlidePageCountInput").value, 10) || 1));
       const statusBanner = document.getElementById("newSlideStatusSelect").value || "IN PROGRESS";
-      if (!pageTitle) return;
 
       const existingInScope = state.draftProjectSlides.filter((s) => getSlideScopeName(s) === targetScope);
       const templateSlide = existingInScope[existingInScope.length - 1] || state.draftProjectSlides[state.activeProjectIndex];
+      const startPageNum = existingInScope.length + 1;
 
-      const newSlideObj = {
-        id: `proj-${Date.now()}`,
-        scopeName: targetScope,
-        projectName: pageTitle,
-        vendorLine: templateSlide?.vendorLine || "Vendor: TBD | Implementer: TBD | PM: TBD",
-        weekPeriod: templateSlide?.weekPeriod || "Weekly Status Update",
-        contractSigned: templateSlide?.contractSigned || "TBD",
-        kickOff: templateSlide?.kickOff || "TBD",
-        kickSubNote: templateSlide?.kickSubNote || "FORMAL PROJECT KICK-OFF HELD",
-        statusBanner,
-        contractDetails: templateSlide?.contractDetails || "Contract Period: TBD | Value: TBD",
-        weeklyActivities: ["Enter weekly activity..."],
-        plannedActivities: [{ activity: "Milestone 1", weight: "10%", actual: "0%", remark: "In progress" }],
-        issueLog: [{ issue: "No issues logged", date: "-", owner: "-", status: "Open" }],
-        nextWeekPlan: ["Enter next week plan..."],
-        reasonForDeviation: ["On schedule"],
-        escalations: ["None"],
-        keyBlockers: ["None"],
-        kpis: { cumPlan: "0%", cumActual: "0%", cumDeviation: "0%", weeklyPlan: "0%", weeklyActual: "0%", weeklyDeviation: "0%" }
-      };
+      const createdBatch = [];
+      for (let k = 0; k < pageCount; k++) {
+        const pageLabel = pageCount > 1 ? `${baseTitle} (Page ${startPageNum + k})` : baseTitle;
+        createdBatch.push({
+          id: `proj-${Date.now()}-${k}`,
+          scopeName: targetScope,
+          projectName: pageLabel,
+          vendorLine: templateSlide?.vendorLine || "Vendor: TBD | Implementer: TBD | PM: TBD",
+          weekPeriod: templateSlide?.weekPeriod || "Weekly Status Update",
+          contractSigned: templateSlide?.contractSigned || "TBD",
+          kickOff: templateSlide?.kickOff || "TBD",
+          kickSubNote: templateSlide?.kickSubNote || "FORMAL PROJECT KICK-OFF HELD",
+          statusBanner,
+          contractDetails: templateSlide?.contractDetails || "Contract Period: TBD | Value: TBD",
+          weeklyActivities: ["Enter weekly activity..."],
+          plannedActivities: [{ activity: "Milestone 1", weight: "10%", actual: "0%", remark: "In progress" }],
+          issueLog: [{ issue: "No issues logged", date: "-", owner: "-", status: "Open" }],
+          nextWeekPlan: ["Enter next week plan..."],
+          reasonForDeviation: ["On schedule"],
+          escalations: ["None"],
+          keyBlockers: ["None"],
+          kpis: { cumPlan: "0%", cumActual: "0%", cumDeviation: "0%", weeklyPlan: "0%", weeklyActual: "0%", weeklyDeviation: "0%" }
+        });
+      }
 
       // Insert right after the last page of the same scope so scope pages stay grouped together
       let insertIdx = state.draftProjectSlides.length;
@@ -2735,7 +2751,7 @@ function openAddScopedSlideModal() {
           break;
         }
       }
-      state.draftProjectSlides.splice(insertIdx, 0, newSlideObj);
+      state.draftProjectSlides.splice(insertIdx, 0, ...createdBatch);
       state.activeSlideScope = targetScope;
       state.activeProjectIndex = insertIdx;
 
@@ -2753,13 +2769,13 @@ function openAddScopedSlideModal() {
       const count = state.draftProjectSlides.filter((s) => getSlideScopeName(s) === sc).length;
       const opt = document.createElement("option");
       opt.value = sc;
-      opt.textContent = `${sc} (${count} ${count === 1 ? "page" : "pages"})`;
+      opt.textContent = `${sc} (${count}p)`;
       if (sc === defaultScope) opt.selected = true;
       scopeSel.appendChild(opt);
     });
     const newOpt = document.createElement("option");
     newOpt.value = "__NEW_SCOPE__";
-    newOpt.textContent = "+ Create New Scope...";
+    newOpt.textContent = "+ New Scope...";
     scopeSel.appendChild(newOpt);
   }
   if (customInp) {
@@ -2767,10 +2783,13 @@ function openAddScopedSlideModal() {
     customInp.classList.add("d-none");
     customInp.required = false;
   }
-  const pagesInDefault = state.draftProjectSlides.filter((s) => getSlideScopeName(s) === defaultScope).length;
   const titleInp = document.getElementById("newSlidePageTitleInput");
   if (titleInp) {
-    titleInp.value = `${defaultScope} — Page ${pagesInDefault + 1}`;
+    titleInp.value = defaultScope;
+  }
+  const countInp = document.getElementById("newSlidePageCountInput");
+  if (countInp) {
+    countInp.value = "1";
   }
 
   bootstrap.Modal.getOrCreateInstance(modal).show();
@@ -2823,13 +2842,14 @@ function renderProjectSlideDeck() {
     state.activeSlideScope = "__ALL__";
   }
 
-  // Populate Scope Dropdown Selector
+  // Populate Scope Dropdown Selector ("Scopes" short label)
   const scopeSelect = document.getElementById("projectSlideScopeSelect");
   if (scopeSelect) {
+    scopeSelect.style.maxWidth = "155px";
     scopeSelect.innerHTML = "";
     const allOpt = document.createElement("option");
     allOpt.value = "__ALL__";
-    allOpt.textContent = `All Scopes (${allScopes.length} Scopes • ${slidesList.length} Pages)`;
+    allOpt.textContent = "Scopes";
     if (state.activeSlideScope === "__ALL__") allOpt.selected = true;
     scopeSelect.appendChild(allOpt);
 
@@ -2837,7 +2857,7 @@ function renderProjectSlideDeck() {
       const count = slidesList.filter((s) => getSlideScopeName(s) === scName).length;
       const opt = document.createElement("option");
       opt.value = scName;
-      opt.textContent = `${scName} (${count} ${count === 1 ? "Page" : "Pages"})`;
+      opt.textContent = count > 0 ? `${scName} (${count}p)` : scName;
       if (state.activeSlideScope === scName) opt.selected = true;
       scopeSelect.appendChild(opt);
     });
@@ -2865,8 +2885,7 @@ function renderProjectSlideDeck() {
     scopedEntries.forEach(({ proj, globalIdx }, localIdx) => {
       const opt = document.createElement("option");
       opt.value = String(globalIdx);
-      const scPrefix = state.activeSlideScope === "__ALL__" ? `[${getSlideScopeName(proj)}] ` : "";
-      opt.textContent = `P${localIdx + 1}. ${scPrefix}${proj.projectName}`;
+      opt.textContent = `${localIdx + 1}. ${proj.projectName}`;
       if (globalIdx === state.activeProjectIndex) opt.selected = true;
       jumpSelect.appendChild(opt);
     });
@@ -2919,10 +2938,6 @@ function renderProjectSlideDeck() {
 
         <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
           <div class="d-flex flex-nowrap align-items-center gap-2">
-            <div class="px-3 py-2 fw-bold text-center text-nowrap"
-                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; border-radius: 4px; font-size: 0.88rem;"
-                 data-slide-field="scopeName"
-                 title="Active Scope (click to edit)">${currentScopeName}</div>
             <div class="px-4 py-2 fw-bold text-center text-nowrap"
                  style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 155px; border-radius: 4px;"
                  data-slide-field="statusBanner">${p.statusBanner}</div>
@@ -3598,26 +3613,6 @@ async function exportOfficialCbeSlidesPptx() {
       bold: true,
       color: "FFFFFF",
       align: "right"
-    });
-
-    const scopePillLabel = getSlideScopeName(p);
-    slide.addShape(pptx.ShapeType.rect, {
-      x: 8.85,
-      y: 0.22,
-      w: 1.52,
-      h: 0.48,
-      fill: { color: badgeColors.pptFill }
-    });
-    slide.addText(scopePillLabel, {
-      x: 8.85,
-      y: 0.22,
-      w: 1.52,
-      h: 0.48,
-      fontSize: 11,
-      bold: true,
-      color: badgeColors.pptColor,
-      align: "center",
-      valign: "middle"
     });
 
     slide.addShape(pptx.ShapeType.rect, {
