@@ -2001,25 +2001,23 @@ function injectProjectStatusSlideSection() {
       </div>
     </div>
 
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-      <div class="ws-hscroll-toolbar align-items-center">
-        <div id="projectSlideTabs" class="ws-slide-tabs-rail d-inline-flex flex-nowrap align-items-center">
-          <div class="ws-active-slide-pill d-inline-flex align-items-center gap-2">
-            <span id="activeSlideStatusDot" class="ws-status-dot" style="background-color: #9fd674;"></span>
-            <select id="projectSlideJumpSelect" class="ws-slide-jump-select" title="Jump directly to any slide"></select>
-          </div>
-          <div class="d-inline-flex align-items-center gap-1 bg-white border rounded-pill px-2 py-1">
-            <button type="button" id="prevProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Previous slide">
-              <i class="bi bi-chevron-left"></i>
-            </button>
-            <span id="slideDeckCounterBadge" class="small fw-semibold px-1 text-nowrap" style="color: #4a1047;">1 / 1</span>
-            <button type="button" id="nextProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Next slide">
-              <i class="bi bi-chevron-right"></i>
-            </button>
-          </div>
+    <div id="slideControlsUnifiedBar" class="ws-hscroll-toolbar align-items-center justify-content-between mb-3">
+      <div id="projectSlideTabs" class="ws-slide-tabs-rail d-inline-flex flex-nowrap align-items-center flex-shrink-0">
+        <div class="ws-active-slide-pill d-inline-flex align-items-center gap-2">
+          <span id="activeSlideStatusDot" class="ws-status-dot" style="background-color: #9fd674;"></span>
+          <select id="projectSlideJumpSelect" class="ws-slide-jump-select" title="Jump directly to any slide"></select>
+        </div>
+        <div class="d-inline-flex align-items-center gap-1 bg-white border rounded-pill px-2 py-1">
+          <button type="button" id="prevProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Previous slide">
+            <i class="bi bi-chevron-left"></i>
+          </button>
+          <span id="slideDeckCounterBadge" class="small fw-semibold px-1 text-nowrap" style="color: #4a1047;">1 / 1</span>
+          <button type="button" id="nextProjectSlideBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Next slide">
+            <i class="bi bi-chevron-right"></i>
+          </button>
         </div>
       </div>
-      <div class="ws-hscroll-toolbar align-items-center">
+      <div class="d-inline-flex flex-nowrap align-items-center gap-2 flex-shrink-0 ms-auto">
         <label for="importPptxInput" id="importPptxLabel" class="btn btn-sm btn-warning fw-semibold text-dark mb-0 rounded-pill px-3 d-none" title="Import an already prepared .pptx presentation into Private Draft">
           <i class="bi bi-upload"></i> Import .pptx
         </label>
@@ -2469,25 +2467,26 @@ function renderProjectSlideDeck() {
   const hasMultiRowDev = p.kpiRows.filter((r) => r.devVal).length > 1;
 
   canvasEl.innerHTML = `
-    <div class="card ws-slide-deck-shell border-0 overflow-hidden bg-white ${editable ? "ws-slide-editable" : ""}">
-      <div class="ws-slide-hero-banner px-4 py-3 text-white d-flex flex-wrap align-items-center justify-content-between gap-3">
-        <div class="d-flex align-items-center gap-3 flex-grow-1">
-          <div class="cbe-logo-badge bg-white">
+    <div class="table-responsive pb-1">
+    <div class="card ws-slide-deck-shell border-0 overflow-hidden bg-white ${editable ? "ws-slide-editable" : ""}" style="min-width: 960px;">
+      <div class="ws-slide-hero-banner px-3 px-md-4 py-3 text-white d-flex flex-nowrap align-items-center justify-content-between gap-3 overflow-x-auto">
+        <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 260px;">
+          <div class="cbe-logo-badge bg-white flex-shrink-0">
             ${getCbeLogoHtml(38)}
           </div>
-          <div class="flex-grow-1">
+          <div class="flex-grow-1" style="min-width: 0;">
             <h4 class="fw-bold mb-0 text-white" data-slide-field="projectName">${p.projectName}</h4>
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small mt-1">
               <span class="text-white-50 fw-medium" data-slide-field="vendorLine">${p.vendorLine}</span>
-              <span class="text-white fw-medium" data-slide-field="weekPeriod">${p.weekPeriod}</span>
+              <span class="text-white fw-medium text-nowrap" data-slide-field="weekPeriod">${p.weekPeriod}</span>
             </div>
           </div>
         </div>
 
-        <div class="d-flex flex-column align-items-end gap-1">
-          <div class="d-flex align-items-center gap-1">
-            <div class="px-4 py-2 fw-bold text-center"
-                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 170px; border-radius: 2px;"
+        <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
+          <div class="d-flex flex-nowrap align-items-center gap-1">
+            <div class="px-3 py-2 fw-bold text-center text-nowrap"
+                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 145px; border-radius: 4px;"
                  data-slide-field="statusBanner">${p.statusBanner}</div>
             ${
               editable
@@ -2768,6 +2767,7 @@ function renderProjectSlideDeck() {
       <div class="px-3 py-2 text-white small fw-medium" style="background-color: #6f1d6c;" data-slide-field="contractDetails">
         ${p.contractDetails}
       </div>
+    </div>
     </div>
   `;
 
