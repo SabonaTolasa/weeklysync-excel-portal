@@ -1836,26 +1836,108 @@ function injectStatusSlidesStyles() {
       line-height: 1.35;
       padding: 2px 0;
     }
-    @media (min-width: 992px) and (max-width: 1199.98px) {
-      nav.cbe-main-navbar .navbar-collapse.collapse:not(.show) {
+    /* Unified CBE Button Hierarchy & Single-Line Toolbars */
+    .ws-btn-pill {
+      border-radius: 999px !important;
+      height: 34px;
+      padding: 0 14px !important;
+      font-size: 0.82rem !important;
+      font-weight: 600 !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 6px;
+      white-space: nowrap !important;
+      flex: 0 0 auto !important;
+    }
+    .ws-btn-soft-cbe {
+      background-color: #f6eef6 !important;
+      color: #6f1d6c !important;
+      border: 1px solid #d8bfd8 !important;
+    }
+    .ws-btn-soft-cbe:hover {
+      background-color: #ebdbeb !important;
+      color: #4a1047 !important;
+      border-color: #842580 !important;
+    }
+    .ws-btn-soft-danger {
+      background-color: #fdf3f2 !important;
+      color: #c00000 !important;
+      border: 1px solid #f1c0bd !important;
+    }
+    .ws-btn-soft-danger:hover:not(:disabled) {
+      background-color: #fbe2e0 !important;
+      color: #990000 !important;
+      border-color: #dc3545 !important;
+    }
+    .ws-btn-gold {
+      background-color: #f2c94c !important;
+      color: #2b092a !important;
+      border: 1px solid #d4aa2a !important;
+    }
+    .ws-btn-gold:hover {
+      background-color: #eab925 !important;
+      color: #1f061e !important;
+    }
+    .ws-hscroll-toolbar > .btn-group > .btn {
+      height: 34px;
+      font-size: 0.82rem !important;
+      font-weight: 600 !important;
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+    }
+    .ws-hscroll-toolbar > .btn-group > .btn:first-child {
+      border-top-left-radius: 999px !important;
+      border-bottom-left-radius: 999px !important;
+      padding-left: 14px !important;
+    }
+    .ws-hscroll-toolbar > .btn-group > .btn:last-child {
+      border-top-right-radius: 999px !important;
+      border-bottom-right-radius: 999px !important;
+      padding-right: 14px !important;
+    }
+    .ws-hscroll-toolbar .input-group-sm > .form-control,
+    .ws-hscroll-toolbar .input-group-sm > .input-group-text {
+      height: 34px;
+      font-size: 0.82rem;
+    }
+    .ws-user-pill-btn {
+      background-color: #f6eef6 !important;
+      color: #4a1047 !important;
+      border: 1px solid #d5b9d5 !important;
+      border-radius: 999px !important;
+      height: 34px;
+      padding: 0 12px !important;
+      font-size: 0.82rem !important;
+      font-weight: 600 !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 6px;
+      white-space: nowrap !important;
+    }
+    .ws-user-pill-btn:hover {
+      background-color: #ebdbeb !important;
+    }
+    #passwordChangeBanner {
+      margin-top: 4px;
+      border-radius: 12px;
+    }
+    @media (min-width: 992px) {
+      nav.cbe-main-navbar .navbar-collapse {
         display: flex !important;
-        flex-basis: auto !important;
-        flex-grow: 1 !important;
+        flex-wrap: nowrap !important;
         align-items: center !important;
-        overflow-x: auto !important;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: thin;
+        justify-content: space-between !important;
+        gap: 0.5rem;
       }
-      nav.cbe-main-navbar .navbar-collapse > ul,
-      nav.cbe-main-navbar .navbar-collapse > div {
+      nav.cbe-main-navbar .navbar-nav {
         flex-wrap: nowrap !important;
         flex-shrink: 0 !important;
       }
-      nav.cbe-main-navbar .cbe-nav-link,
-      nav.cbe-main-navbar .btn,
-      nav.cbe-main-navbar .badge {
-        flex-shrink: 0 !important;
+      nav.cbe-main-navbar .cbe-nav-link {
         white-space: nowrap !important;
+        flex-shrink: 0 !important;
       }
     }
     @media (max-width: 575.98px) {
@@ -3319,11 +3401,11 @@ function updateRolePowerPointButtons() {
   const editable = canCurrentUserEdit();
 
   if (editable) {
-    pptBtn.className = "btn btn-sm btn-warning fw-semibold text-dark";
+    pptBtn.className = "btn btn-sm ws-btn-pill ws-btn-gold shadow-sm";
     pptBtn.title = "Open Draft Slide Editor to modify and approve weekly PowerPoint report";
     pptBtn.innerHTML = '<i class="bi bi-pencil-square"></i> Prepare PowerPoint';
   } else {
-    pptBtn.className = "btn btn-sm btn-outline-cbe fw-semibold";
+    pptBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-cbe";
     pptBtn.title = "View Manager-approved Weekly Project Status Slides";
     pptBtn.innerHTML = '<i class="bi bi-easel2-fill"></i> View PowerPoint';
   }
@@ -3404,28 +3486,95 @@ function attachZeroAutoClear(el) {
 /* ==================== 4. MANUAL EXCEL, SHEET PROTECTION & FLEXIBLE COLUMNS ==================== */
 
 function injectAdminStructureButtons() {
+  const adminBar = document.getElementById("adminToolbar");
   const addRowBtn = document.getElementById("addRowBtn");
   const addSheetBtn = document.getElementById("addSheetBtn");
-  const leftControls = addSheetBtn?.parentElement;
-  if (!leftControls || document.getElementById("manualExcelBtn")) return;
+  const uploadLabel = document.querySelector('label[for="excelFileInput"]');
+  const publishBtn = document.getElementById("publishCloudBtn");
+  if (!adminBar || !publishBtn || document.getElementById("sheetsColumnsMenuWrap")) return;
 
-  if (addRowBtn) {
-    addRowBtn.classList.add("d-none");
+  if (addRowBtn) addRowBtn.classList.add("d-none");
+  if (addSheetBtn) addSheetBtn.classList.add("d-none");
+
+  // Flatten adminToolbar into one single-row horizontal scroll track (no nested wrapping boxes)
+  adminBar.classList.remove("flex-wrap");
+  adminBar.classList.add("ws-hscroll-toolbar", "align-items-center", "justify-content-between");
+
+  if (uploadLabel) {
+    uploadLabel.className = "btn btn-sm ws-btn-pill ws-btn-soft-cbe mb-0";
+    adminBar.insertBefore(uploadLabel, adminBar.firstChild);
   }
 
-  const manualExcelBtn = document.createElement("button");
-  manualExcelBtn.type = "button";
-  manualExcelBtn.id = "manualExcelBtn";
-  manualExcelBtn.className = "btn btn-sm btn-outline-cbe fw-semibold";
-  manualExcelBtn.innerHTML = '<i class="bi bi-file-earmark-spreadsheet"></i> Create Manual Excel';
-  manualExcelBtn.addEventListener("click", openManualExcelBuilderModal);
+  // Remove any empty wrapper divs inside adminBar so all items sit directly on the single flex row
+  Array.from(adminBar.children).forEach((ch) => {
+    if (ch.tagName === "DIV" && ch !== publishBtn.parentElement && !ch.contains(publishBtn)) {
+      ch.classList.add("d-contents");
+    }
+  });
 
-  const delSheetBtn = document.createElement("button");
-  delSheetBtn.type = "button";
-  delSheetBtn.id = "deleteSheetBtn";
-  delSheetBtn.className = "btn btn-sm btn-outline-danger";
-  delSheetBtn.innerHTML = '<i class="bi bi-folder-x"></i> Delete Sheet';
-  delSheetBtn.addEventListener("click", () => {
+  const menuWrap = document.createElement("div");
+  menuWrap.id = "sheetsColumnsMenuWrap";
+  menuWrap.className = "dropdown d-inline-flex";
+  menuWrap.innerHTML = `
+    <button type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+      <i class="bi bi-table"></i> Sheets &amp; Columns
+    </button>
+    <ul class="dropdown-menu shadow-sm border-0 rounded-3 py-1" style="min-width: 215px; font-size: 0.84rem;">
+      <li>
+        <button type="button" id="menuNewSheetBtn" class="dropdown-item d-flex align-items-center gap-2 py-2">
+          <i class="bi bi-folder-plus" style="color: #6f1d6c;"></i> New Sheet Tab
+        </button>
+      </li>
+      <li>
+        <button type="button" id="manualExcelBtn" class="dropdown-item d-flex align-items-center gap-2 py-2">
+          <i class="bi bi-file-earmark-spreadsheet" style="color: #6f1d6c;"></i> Create Manual Excel
+        </button>
+      </li>
+      <li>
+        <button type="button" id="addColumnBtn" class="dropdown-item d-flex align-items-center gap-2 py-2">
+          <i class="bi bi-layout-three-columns" style="color: #6f1d6c;"></i> + Add Column
+        </button>
+      </li>
+      <li>
+        <button type="button" id="loadSampleBtn" class="dropdown-item d-flex align-items-center gap-2 py-2">
+          <i class="bi bi-arrow-counterclockwise text-secondary"></i> Load Sample Plan
+        </button>
+      </li>
+      <li><hr class="dropdown-divider my-1"></li>
+      <li>
+        <button type="button" id="delColumnBtn" class="dropdown-item d-flex align-items-center gap-2 py-2 text-danger">
+          <i class="bi bi-dash-square"></i> Delete Column
+        </button>
+      </li>
+      <li>
+        <button type="button" id="deleteSheetBtn" class="dropdown-item d-flex align-items-center gap-2 py-2 text-danger">
+          <i class="bi bi-folder-x"></i> Delete Current Sheet
+        </button>
+      </li>
+    </ul>
+  `;
+
+  if (uploadLabel) {
+    uploadLabel.insertAdjacentElement("afterend", menuWrap);
+  } else {
+    adminBar.prepend(menuWrap);
+  }
+
+  document.getElementById("menuNewSheetBtn")?.addEventListener("click", () => {
+    document.getElementById("addSheetBtn")?.click();
+  });
+  document.getElementById("manualExcelBtn")?.addEventListener("click", openManualExcelBuilderModal);
+  document.getElementById("addColumnBtn")?.addEventListener("click", openAddColumnModal);
+  document.getElementById("loadSampleBtn")?.addEventListener("click", () => {
+    state.sheets["Program Plan"] = getDefaultStarterWorkbook()["Program Plan"];
+    state.activeSheet = "Program Plan";
+    state.collapsedNodes.clear();
+    _defaultCollapsedSheets.delete(state.activeSheet);
+    markUnsaved(true);
+    renderWorkspace();
+  });
+
+  document.getElementById("deleteSheetBtn")?.addEventListener("click", () => {
     if (!canCurrentUserEdit()) {
       alert("Only Manager or Developer can delete an existing Excel sheet.");
       return;
@@ -3445,24 +3594,13 @@ function injectAdminStructureButtons() {
     }
     delete state.sheets[deletedName];
     state.activeSheet = Object.keys(state.sheets)[0];
-    state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
+    state.collapsedNodes.clear();
+    _defaultCollapsedSheets.delete(state.activeSheet);
     markUnsaved(true);
     renderWorkspace();
   });
 
-  const addColBtn = document.createElement("button");
-  addColBtn.type = "button";
-  addColBtn.id = "addColumnBtn";
-  addColBtn.className = "btn btn-sm btn-outline-secondary";
-  addColBtn.innerHTML = '<i class="bi bi-layout-three-columns"></i> + Add Column';
-  addColBtn.addEventListener("click", openAddColumnModal);
-
-  const delColBtn = document.createElement("button");
-  delColBtn.type = "button";
-  delColBtn.id = "delColumnBtn";
-  delColBtn.className = "btn btn-sm btn-outline-danger";
-  delColBtn.innerHTML = '<i class="bi bi-dash-square"></i> Delete Column';
-  delColBtn.addEventListener("click", () => {
+  document.getElementById("delColumnBtn")?.addEventListener("click", () => {
     const rows = state.sheets[state.activeSheet] || [];
     const cols = rows.length > 0 ? Object.keys(rows[0]) : [];
     if (cols.length <= 1) {
@@ -3485,20 +3623,16 @@ function injectAdminStructureButtons() {
     renderWorkspace();
   });
 
-  leftControls.appendChild(manualExcelBtn);
-  leftControls.appendChild(delSheetBtn);
-  leftControls.appendChild(addColBtn);
-  leftControls.appendChild(delColBtn);
+  publishBtn.className = "btn btn-sm btn-success ws-btn-pill shadow-sm ms-auto";
 
-  const publishBtn = document.getElementById("publishCloudBtn");
-  if (publishBtn && !document.getElementById("discardWorkspaceChangesBtn")) {
+  if (!document.getElementById("discardWorkspaceChangesBtn")) {
     const discardBtn = document.createElement("button");
     discardBtn.type = "button";
     discardBtn.id = "discardWorkspaceChangesBtn";
-    discardBtn.className = "btn btn-sm btn-outline-danger fw-semibold";
+    discardBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-danger";
     discardBtn.disabled = !state.hasUnsavedChanges;
     discardBtn.title = "Discard unsaved edits and revert to last published cloud state";
-    discardBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Discard Changes';
+    discardBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Discard';
     discardBtn.addEventListener("click", discardUnsavedWorkspaceChanges);
     publishBtn.insertAdjacentElement("beforebegin", discardBtn);
   }
@@ -3861,17 +3995,17 @@ function injectMeetingCountdownCard() {
           <div id="meetingCountdownBoxes" class="d-inline-flex align-items-center gap-2"></div>
         </div>
 
-        <div class="col-lg-3 d-flex flex-wrap justify-content-lg-end align-items-center gap-2">
-          <a id="joinZoomBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-cbe-primary fw-semibold disabled">
-            <i class="bi bi-camera-video"></i> Join Zoom Meeting
+        <div class="col-lg-3 ws-hscroll-toolbar justify-content-lg-end align-items-center">
+          <a id="joinZoomBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-cbe-primary ws-btn-pill disabled">
+            <i class="bi bi-camera-video"></i> Join Zoom
           </a>
-          <button id="copyZoomBtn" type="button" class="btn btn-sm btn-outline-secondary d-none" title="Copy Zoom Link">
+          <button id="copyZoomBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe d-none" title="Copy Zoom Link">
             <i class="bi bi-clipboard"></i>
           </button>
-          <button id="scheduleMeetingBtn" type="button" class="btn btn-sm btn-outline-cbe d-none" title="Schedule or Edit Zoom Meeting">
+          <button id="scheduleMeetingBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe d-none" title="Schedule or Edit Zoom Meeting">
             <i class="bi bi-calendar-plus"></i> Schedule
           </button>
-          <button id="deleteMeetingBtn" type="button" class="btn btn-sm btn-outline-danger d-none" title="Cancel / Delete Scheduled Meeting">
+          <button id="deleteMeetingBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-danger d-none" title="Cancel / Delete Scheduled Meeting">
             <i class="bi bi-calendar-x"></i>
           </button>
         </div>
@@ -4027,7 +4161,7 @@ function renderMeetingCard() {
     if (state.meeting.zoomUrl) {
       joinBtn.href = state.meeting.zoomUrl;
       joinBtn.classList.remove("disabled");
-      joinBtn.innerHTML = '<i class="bi bi-camera-video-fill"></i> Join Zoom Meeting';
+      joinBtn.innerHTML = '<i class="bi bi-camera-video-fill"></i> Join Zoom';
       copyBtn?.classList.remove("d-none");
     } else {
       joinBtn.href = "#";
@@ -4392,41 +4526,66 @@ function upgradeAuthModalUI() {
 
 function injectHeaderRefreshButton() {
   const switchBtn = document.getElementById("switchUserBtn");
-  if (switchBtn) {
-    switchBtn.innerHTML = '<i class="bi bi-box-arrow-right"></i> Logout';
-    if (!document.getElementById("mobileQuickRefreshBtn")) {
-      const refBtn = document.createElement("button");
-      refBtn.type = "button";
-      refBtn.id = "mobileQuickRefreshBtn";
-      refBtn.className = "btn btn-sm btn-outline-cbe ms-1";
-      refBtn.title = "Refresh latest data from cloud";
-      refBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Refresh';
-      refBtn.addEventListener("click", async () => {
-        forceUnblockPageOverlay();
-        refBtn.disabled = true;
-        refBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
-        try {
-          const fbState = await fetchPortalStateFromFirestore();
-          if (fbState) applyRemoteWorkbook(fbState);
-          await fetchLatestFromJavaBackend(true, 1);
-        } finally {
-          refBtn.disabled = false;
-          refBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Refresh';
-        }
-      });
-      switchBtn.insertAdjacentElement("afterend", refBtn);
+  const userBadge = document.getElementById("currentUserBadge");
+  const rightCluster = switchBtn?.parentElement;
+  if (!rightCluster || document.getElementById("userAccountMenuWrap")) return;
+
+  // Hide legacy separate badge & switch button in favor of a single clean User Account Pill Dropdown
+  if (userBadge) userBadge.classList.add("d-none");
+  if (switchBtn) switchBtn.classList.add("d-none");
+
+  const wrap = document.createElement("div");
+  wrap.id = "userAccountMenuWrap";
+  wrap.className = "dropdown d-inline-flex align-items-center";
+  wrap.innerHTML = `
+    <button type="button" id="userAccountDropdownBtn" class="btn btn-sm ws-user-pill-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+      <i class="bi bi-person-circle" style="color: #6f1d6c;"></i>
+      <span id="userAccountPillLabel">Account</span>
+    </button>
+    <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 rounded-3 py-1" style="min-width: 195px; font-size: 0.84rem;">
+      <li id="menuManageUsersItem" class="d-none">
+        <button type="button" id="topNavManageUsersBtn" class="dropdown-item d-flex align-items-center gap-2 py-2 fw-semibold">
+          <i class="bi bi-people-fill text-warning"></i> Manage Users
+        </button>
+      </li>
+      <li>
+        <button type="button" id="mobileQuickRefreshBtn" class="dropdown-item d-flex align-items-center gap-2 py-2">
+          <i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Sync / Refresh Now
+        </button>
+      </li>
+      <li><hr class="dropdown-divider my-1"></li>
+      <li>
+        <button type="button" id="menuLogoutBtn" class="dropdown-item d-flex align-items-center gap-2 py-2 text-danger fw-semibold">
+          <i class="bi bi-box-arrow-right"></i> Logout
+        </button>
+      </li>
+    </ul>
+  `;
+
+  rightCluster.appendChild(wrap);
+
+  document.getElementById("topNavManageUsersBtn")?.addEventListener("click", openUserManagementModal);
+  document.getElementById("mobileQuickRefreshBtn")?.addEventListener("click", async () => {
+    const refBtn = document.getElementById("mobileQuickRefreshBtn");
+    forceUnblockPageOverlay();
+    if (refBtn) {
+      refBtn.disabled = true;
+      refBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Refreshing...';
     }
-    if (!document.getElementById("topNavManageUsersBtn")) {
-      const topUsersBtn = document.createElement("button");
-      topUsersBtn.type = "button";
-      topUsersBtn.id = "topNavManageUsersBtn";
-      topUsersBtn.className = "btn btn-sm btn-warning fw-semibold ms-1 d-none";
-      topUsersBtn.title = "Create and manage authorized portal users";
-      topUsersBtn.innerHTML = '<i class="bi bi-people-fill"></i> Manage Users';
-      topUsersBtn.addEventListener("click", openUserManagementModal);
-      switchBtn.insertAdjacentElement("beforebegin", topUsersBtn);
+    try {
+      const fbState = await fetchPortalStateFromFirestore();
+      if (fbState) applyRemoteWorkbook(fbState);
+      await fetchLatestFromJavaBackend(true, 1);
+    } finally {
+      if (refBtn) {
+        refBtn.disabled = false;
+        refBtn.innerHTML = '<i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Sync / Refresh Now';
+      }
     }
-  }
+  });
+  document.getElementById("menuLogoutBtn")?.addEventListener("click", () => {
+    document.getElementById("switchUserBtn")?.click();
+  });
 }
 
 function openUserManagementModal() {
@@ -4595,6 +4754,20 @@ function injectWbsFilterBar() {
   const toolbarContainer = searchInput?.closest(".d-flex.flex-wrap.align-items-center.gap-2");
   if (!toolbarContainer || document.getElementById("wbsFilterGroup")) return;
 
+  toolbarContainer.classList.remove("flex-wrap");
+  toolbarContainer.classList.add("ws-hscroll-toolbar", "align-items-center");
+
+  const searchGroup = searchInput.closest(".input-group");
+  if (searchGroup) {
+    searchGroup.style.minWidth = "175px";
+    searchGroup.style.maxWidth = "230px";
+  }
+
+  const exportExcelBtn = document.getElementById("exportExcelBtn");
+  if (exportExcelBtn) {
+    exportExcelBtn.className = "btn btn-sm btn-cbe-primary ws-btn-pill shadow-sm";
+  }
+
   const group = document.createElement("div");
   group.id = "wbsFilterGroup";
   group.className = "btn-group btn-group-sm";
@@ -4614,20 +4787,6 @@ function injectWbsFilterBar() {
     });
   });
 
-  const loadSampleBtn = document.createElement("button");
-  loadSampleBtn.type = "button";
-  loadSampleBtn.id = "loadSampleBtn";
-  loadSampleBtn.className = "btn btn-sm btn-outline-secondary";
-  loadSampleBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Load Sample Plan';
-  loadSampleBtn.addEventListener("click", () => {
-    state.sheets["Program Plan"] = getDefaultStarterWorkbook()["Program Plan"];
-    state.activeSheet = "Program Plan";
-    state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
-    markUnsaved(true);
-    renderWorkspace();
-  });
-
-  toolbarContainer.prepend(loadSampleBtn);
   toolbarContainer.prepend(group);
 }
 
@@ -4981,15 +5140,17 @@ function applySessionUI() {
 
   const userBadge = document.getElementById("currentUserBadge");
   if (userBadge) userBadge.textContent = `${state.user.name} (${state.user.role})`;
+  const pillLabel = document.getElementById("userAccountPillLabel");
+  if (pillLabel) pillLabel.textContent = `${state.user.name} (${state.user.role})`;
 
   const editable = canCurrentUserEdit();
   document.getElementById("adminToolbar")?.classList.toggle("d-none", !editable);
   document.getElementById("editBriefBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("scheduleMeetingBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("deleteMeetingBtn")?.classList.toggle("d-none", !editable || !state.meeting);
-  document.getElementById("topNavManageUsersBtn")?.classList.toggle("d-none", !canCurrentUserEdit());
+  document.getElementById("menuManageUsersItem")?.classList.toggle("d-none", !editable);
+  document.getElementById("topNavManageUsersBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("discardWorkspaceChangesBtn")?.classList.toggle("d-none", !editable);
-  document.getElementById("loadSampleBtn")?.classList.toggle("d-none", !editable);
 
   if (state.user.role === "VP") {
     state.viewFilter = "summary";
