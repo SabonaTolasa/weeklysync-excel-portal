@@ -26,6 +26,7 @@ function getDefaultProjectSlides() {
   return [
     {
       id: "cbs-upgrade",
+      scopeName: "Transact Main",
       projectName: "Core Banking System Upgrade",
       vendorLine: "Vendor: Temenos | Implementer: Inlaks | PM: Habtamu Tassew",
       weekPeriod: "Weekly Nov 16 to Nov 19, 2026",
@@ -317,16 +318,32 @@ function getDefaultProjectSlides() {
   ];
 }
 
+const DEFAULT_CBS_SLIDE_SCOPES = [
+  "Transact Main",
+  "Transact Subs",
+  "AC to AA",
+  "MM to AD",
+  "TPH",
+  "OCP Main",
+  "OCP Subs"
+];
+
 function getSlideScopeName(p) {
-  if (!p) return "Main Bank";
+  if (!p) return "Transact Main";
   if (p.scopeName && String(p.scopeName).trim()) return String(p.scopeName).trim();
-  if (/cbs-upgrade/i.test(p.id || "") || /core banking/i.test(p.projectName || "")) return "Main Bank";
-  return p.projectName || "General Scope";
+  if (/cbs-upgrade/i.test(p.id || "") || /core banking/i.test(p.projectName || "")) return "Transact Main";
+  return p.projectName || "Transact Main";
 }
 
-function getUniqueSlideScopes(slidesList) {
+function getUniqueSlideScopes(slidesList, includePredefined = true) {
   const seen = new Set();
   const out = [];
+  if (includePredefined) {
+    DEFAULT_CBS_SLIDE_SCOPES.forEach((sc) => {
+      seen.add(sc);
+      out.push(sc);
+    });
+  }
   (slidesList || []).forEach((s) => {
     const sc = getSlideScopeName(s);
     if (!seen.has(sc)) {
@@ -2564,12 +2581,12 @@ function getStatusBadgeStyle(statusText) {
 
 function openAddScopedSlideModal() {
   if (!canCurrentUserEdit()) return;
-  const existingScopes = getUniqueSlideScopes(state.draftProjectSlides);
+  const existingScopes = getUniqueSlideScopes(state.draftProjectSlides, true);
   const currentActiveSlide = state.draftProjectSlides[state.activeProjectIndex];
   const defaultScope =
     state.activeSlideScope && state.activeSlideScope !== "__ALL__"
       ? state.activeSlideScope
-      : getSlideScopeName(currentActiveSlide) || existingScopes[0] || "Main Bank";
+      : getSlideScopeName(currentActiveSlide) || existingScopes[0] || "Transact Main";
 
   let modal = document.getElementById("addScopedSlideModal");
   if (!modal) {
@@ -2591,7 +2608,7 @@ function openAddScopedSlideModal() {
               <div>
                 <label class="form-label small fw-semibold mb-1">1. Choose Existing Scope or Create New Scope</label>
                 <select id="newSlideScopeModeSelect" class="form-select form-select-sm mb-2"></select>
-                <input type="text" id="newSlideCustomScopeInput" class="form-control form-control-sm d-none" placeholder="Enter new scope name (e.g. Subsidiary Bank, Main Bank, Digital)..." />
+                <input type="text" id="newSlideCustomScopeInput" class="form-control form-control-sm d-none" placeholder="Enter new scope name (e.g. Digital, IRIS, Channels)..." />
               </div>
               <div>
                 <label class="form-label small fw-semibold mb-1">2. Slide / Page Title</label>
@@ -2850,9 +2867,9 @@ function renderProjectSlideDeck() {
         <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
           <div class="d-flex flex-nowrap align-items-center gap-2">
             <div class="px-3 py-2 fw-bold text-center text-nowrap"
-                 style="background-color: #f2c94c; color: #3c0b3b; border-radius: 4px; font-size: 0.88rem;"
-                 data-slide-field="scopeCountBadge"
-                 title="Total Scopes badge (click to edit)">${p.scopeCountBadge || `${totalScopesCount} Scopes`}</div>
+                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; border-radius: 4px; font-size: 0.88rem;"
+                 data-slide-field="scopeName"
+                 title="Active Scope (click to edit)">${currentScopeName}</div>
             <div class="px-4 py-2 fw-bold text-center text-nowrap"
                  style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 155px; border-radius: 4px;"
                  data-slide-field="statusBanner">${p.statusBanner}</div>
@@ -3353,7 +3370,7 @@ function renderRearrangeSlidesList() {
 
   const slides = state.draftProjectSlides;
   const total = slides.length;
-  const scopes = getUniqueSlideScopes(slides);
+  const scopes = getUniqueSlideScopes(slides, true);
   let dragFromIdx = null;
 
   const moveSlide = (fromIdx, toIdx) => {
@@ -3529,22 +3546,22 @@ async function exportOfficialCbeSlidesPptx() {
       align: "right"
     });
 
-    const scopePillLabel = p.scopeCountBadge || `${getUniqueSlideScopes(slidesToExport).length} Scopes`;
+    const scopePillLabel = getSlideScopeName(p);
     slide.addShape(pptx.ShapeType.rect, {
-      x: 9.05,
-      y: 0.24,
-      w: 1.32,
-      h: 0.44,
-      fill: { color: "F2C94C" }
+      x: 8.85,
+      y: 0.22,
+      w: 1.52,
+      h: 0.48,
+      fill: { color: badgeColors.pptFill }
     });
     slide.addText(scopePillLabel, {
-      x: 9.05,
-      y: 0.24,
-      w: 1.32,
-      h: 0.44,
-      fontSize: 10.5,
+      x: 8.85,
+      y: 0.22,
+      w: 1.52,
+      h: 0.48,
+      fontSize: 11,
       bold: true,
-      color: "3C0B3B",
+      color: badgeColors.pptColor,
       align: "center",
       valign: "middle"
     });
