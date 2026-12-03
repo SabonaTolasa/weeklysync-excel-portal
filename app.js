@@ -1750,6 +1750,34 @@ function injectStatusSlidesStyles() {
       background-color: #f6eef9 !important;
       border-top: 2px solid #6f1d6c !important;
     }
+    .ws-pc-phone-card {
+      border-radius: 14px;
+      border: 1px solid #e4d8e8;
+      box-shadow: 0 8px 24px rgba(42, 10, 41, 0.07);
+      overflow: hidden;
+    }
+    .ws-pc-phone-header {
+      background: linear-gradient(125deg, #6f1d6c 0%, #521350 62%, #3c0b3b 100%);
+      border-bottom: 3px solid #c99a1e;
+    }
+    #kpiRow > div > .card {
+      border-radius: 12px;
+      border: 1px solid #e4d8e8;
+      border-left: 5px solid #6f1d6c;
+      box-shadow: 0 4px 14px rgba(42, 10, 41, 0.06);
+      height: 100%;
+    }
+    @media (min-width: 992px) {
+      #homeSection .table-responsive {
+        max-height: 520px;
+        overflow-y: auto;
+      }
+      #homeSection thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+      }
+    }
     .btn, .form-control, .form-select, .card {
       transition: transform 0.14s ease, box-shadow 0.16s ease, background-color 0.15s ease, border-color 0.15s ease;
     }
@@ -5014,10 +5042,9 @@ function renderWorkspace() {
   if (homeSec && kpiRow && !document.getElementById("mainExcelSectionHeader")) {
     const hdr = document.createElement("div");
     hdr.id = "mainExcelSectionHeader";
-    hdr.className = "card mb-3 border-0 shadow-sm";
+    hdr.className = "card ws-pc-phone-card mb-3 bg-white";
     hdr.innerHTML = `
-      <div class="card-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
-           style="background-color: #4a1047; border-bottom: 3px solid #a88938;">
+      <div class="card-header ws-pc-phone-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="fw-bold text-uppercase" style="letter-spacing: 0.03em;">
           <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #f2c94c;"></i>
           MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
@@ -6320,13 +6347,13 @@ function injectDashboardStatusCharts() {
 
   const card = document.createElement("div");
   card.id = "wbsVisualChartsCard";
-  card.className = "card mt-3 shadow-sm";
+  card.className = "card ws-pc-phone-card mt-3 bg-white";
   card.innerHTML = `
-    <div class="card-header bg-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div class="card-header ws-pc-phone-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div class="fw-bold cbe-purple-text">
         <i class="bi bi-bar-chart-line-fill me-2"></i>Project &amp; WBS Status Analytics
       </div>
-      <span class="small text-muted">Live visual breakdown of actual vs. planned progress and milestone status</span>
+      <span class="small text-white-50">Actual vs. planned progress &amp; status breakdown</span>
     </div>
     <div class="card-body p-3">
       <div class="row g-3 align-items-center">
