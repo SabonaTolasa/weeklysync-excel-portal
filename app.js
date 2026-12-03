@@ -1677,12 +1677,12 @@ function injectStatusSlidesStyles() {
       background: linear-gradient(135deg, #6f1d6c 0%, #4a1047 100%);
       color: #ffffff;
       border-radius: 10px;
-      padding: 6px 14px;
-      font-size: 0.85rem;
+      padding: 6px 12px;
+      font-size: 0.84rem;
       font-weight: 600;
       box-shadow: 0 3px 10px rgba(111, 29, 108, 0.24);
-      min-width: 240px;
-      max-width: 420px;
+      min-width: 260px;
+      max-width: 520px;
     }
     .ws-slide-jump-select {
       border: none;
@@ -1831,6 +1831,8 @@ function injectStatusSlidesStyles() {
     .ws-slide-kpi-card {
       min-height: 112px;
       justify-content: center !important;
+      padding-left: 0.7rem !important;
+      padding-right: 0.7rem !important;
     }
     .ws-slide-kpi-row {
       line-height: 1.35;
@@ -2547,9 +2549,9 @@ function renderProjectSlideDeck() {
               ${p.kpiRows
                 .map(
                   (r, idx) => `
-                <div class="ws-slide-kpi-row d-flex justify-content-between align-items-baseline gap-2">
-                  <span class="small text-secondary fw-semibold" data-krow-idx="${idx}" data-krow-key="planLabel">${r.planLabel}</span>
-                  <span class="fs-6 fw-bold text-nowrap" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="planVal">${r.planVal}</span>
+                <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
+                  <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="planLabel">${r.planLabel}</span>
+                  <span class="fw-bold text-nowrap" style="font-size: 0.92rem; color: #6f1d6c; flex-shrink: 0;" data-krow-idx="${idx}" data-krow-key="planVal">${r.planVal}</span>
                 </div>`
                 )
                 .join("")}
@@ -2561,9 +2563,9 @@ function renderProjectSlideDeck() {
               ${p.kpiRows
                 .map(
                   (r, idx) => `
-                <div class="ws-slide-kpi-row d-flex justify-content-between align-items-baseline gap-2">
-                  <span class="small text-secondary fw-semibold" data-krow-idx="${idx}" data-krow-key="actualLabel">${r.actualLabel}</span>
-                  <span class="fs-6 fw-bold text-nowrap" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="actualVal">${r.actualVal}</span>
+                <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
+                  <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="actualLabel">${r.actualLabel}</span>
+                  <span class="fw-bold text-nowrap" style="font-size: 0.92rem; color: #6f1d6c; flex-shrink: 0;" data-krow-idx="${idx}" data-krow-key="actualVal">${r.actualVal}</span>
                 </div>`
                 )
                 .join("")}
@@ -2577,9 +2579,9 @@ function renderProjectSlideDeck() {
                   ? p.kpiRows
                       .map(
                         (r, idx) => `
-                      <div class="ws-slide-kpi-row d-flex justify-content-between align-items-baseline gap-2">
-                        <span class="small text-secondary fw-semibold" data-krow-idx="${idx}" data-krow-key="devLabel">${r.devLabel || "DEVIATION"}</span>
-                        <span class="fs-6 fw-bold text-nowrap" style="color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
+                      <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
+                        <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="devLabel">${r.devLabel || "DEVIATION"}</span>
+                        <span class="fw-bold text-nowrap" style="font-size: 0.92rem; color: #6f1d6c; flex-shrink: 0;" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
                       </div>`
                       )
                       .join("")
