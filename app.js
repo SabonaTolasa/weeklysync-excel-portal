@@ -2910,11 +2910,13 @@ function renderProjectSlideDeck() {
             ${getCbeLogoHtml(38)}
           </div>
           <div class="flex-grow-1" style="min-width: 0;">
-            <div class="d-flex align-items-center gap-2 mb-1">
-              <span class="badge rounded-pill px-2 py-1 fw-bold" style="background-color: rgba(242, 201, 76, 0.22); color: #f2c94c; border: 1px solid rgba(242, 201, 76, 0.55); font-size: 0.72rem;" data-slide-field="scopeName" title="Click to rename this slide's Scope">${currentScopeName}</span>
-              <span class="badge rounded-pill px-2 py-1 fw-semibold" style="background-color: rgba(255,255,255,0.14); color: #ffffff; font-size: 0.72rem;">Page ${pageNumInScope} of ${pagesInCurrentScope.length}</span>
+            <div class="d-flex flex-nowrap align-items-center justify-content-between gap-3">
+              <h4 class="fw-bold mb-0 text-white text-truncate" data-slide-field="projectName">${p.projectName}</h4>
+              <div class="d-inline-flex align-items-center gap-2 flex-shrink-0">
+                <span class="badge rounded-pill px-2 py-1 fw-bold" style="background-color: rgba(242, 201, 76, 0.24); color: #f2c94c; border: 1px solid rgba(242, 201, 76, 0.6); font-size: 0.74rem;" data-slide-field="scopeName" title="Click to rename this slide's Scope">${currentScopeName}</span>
+                <span class="badge rounded-pill px-2 py-1 fw-semibold" style="background-color: rgba(255,255,255,0.16); color: #ffffff; font-size: 0.74rem;">Page ${pageNumInScope} of ${pagesInCurrentScope.length}</span>
+              </div>
             </div>
-            <h4 class="fw-bold mb-0 text-white" data-slide-field="projectName">${p.projectName}</h4>
             <div class="d-flex flex-nowrap align-items-center justify-content-between gap-3 small mt-1">
               <span class="text-white-50 fw-medium" data-slide-field="vendorLine">${p.vendorLine}</span>
               <span class="text-white fw-medium text-nowrap flex-shrink-0" data-slide-field="weekPeriod">${p.weekPeriod}</span>
@@ -4426,8 +4428,8 @@ function injectMeetingCountdownCard() {
   card.style.borderLeft = "4px solid #842580";
   card.innerHTML = `
     <div class="card-body py-2 px-3">
-      <div class="row g-2 align-items-center">
-        <div class="col-lg-5">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="flex-grow-1" style="min-width: 240px;">
           <div class="d-flex align-items-center gap-2 mb-1">
             <span class="badge" style="background-color: #842580; color: #fff;">
               <i class="bi bi-camera-video-fill me-1"></i> Next Zoom Review
@@ -4438,23 +4440,22 @@ function injectMeetingCountdownCard() {
           <div id="meetingAgendaDisplay" class="small text-muted text-truncate"></div>
         </div>
 
-        <div class="col-lg-3 text-lg-center">
-          <div id="meetingCountdownBoxes" class="d-inline-flex align-items-center gap-2"></div>
-        </div>
-
-        <div class="col-lg-4 ws-hscroll-toolbar justify-content-lg-end align-items-center" style="justify-content: flex-start !important;">
-          <a id="joinZoomBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-cbe-primary ws-btn-pill disabled">
-            <i class="bi bi-camera-video"></i> Join Zoom
-          </a>
-          <button id="copyZoomBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe d-none" title="Copy Zoom Link">
-            <i class="bi bi-clipboard"></i>
-          </button>
-          <button id="scheduleMeetingBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe d-none" title="Schedule or Edit Zoom Meeting">
-            <i class="bi bi-calendar-plus"></i> Schedule
-          </button>
-          <button id="deleteMeetingBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-danger d-none" title="Cancel / Delete Scheduled Meeting">
-            <i class="bi bi-calendar-x"></i>
-          </button>
+        <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+          <div id="meetingCountdownBoxes" class="d-inline-flex align-items-center gap-2 flex-shrink-0"></div>
+          <div class="ws-hscroll-toolbar align-items-center mb-0 pb-0 flex-shrink-0">
+            <a id="joinZoomBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-cbe-primary ws-btn-pill disabled">
+              <i class="bi bi-camera-video"></i> Join Zoom
+            </a>
+            <button id="copyZoomBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe d-none" title="Copy Zoom Link">
+              <i class="bi bi-clipboard"></i>
+            </button>
+            <button id="scheduleMeetingBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe d-none" title="Schedule or Edit Zoom Meeting">
+              <i class="bi bi-calendar-plus"></i> Schedule
+            </button>
+            <button id="deleteMeetingBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-danger d-none" title="Cancel / Delete Scheduled Meeting">
+              <i class="bi bi-calendar-x"></i>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -4634,7 +4635,7 @@ function updateCountdownTick() {
   }
 
   if (diff <= -2 * 60 * 60 * 1000) {
-    boxesEl.innerHTML = `<span class="badge text-bg-secondary px-3 py-2">Session Completed — Awaiting Next Schedule</span>`;
+    boxesEl.innerHTML = `<span class="badge text-bg-secondary px-3 py-2">Session Completed</span>`;
     return;
   }
 
