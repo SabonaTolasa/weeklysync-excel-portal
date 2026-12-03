@@ -1784,8 +1784,9 @@ function injectStatusSlidesStyles() {
     .btn:active:not(:disabled) {
       transform: scale(0.97);
     }
-    .ws-hscroll-toolbar {
+    .ws-hscroll-toolbar:not(.d-none) {
       display: flex !important;
+      flex-direction: row !important;
       flex-wrap: nowrap !important;
       overflow-x: auto !important;
       overflow-y: visible;
@@ -1795,6 +1796,9 @@ function injectStatusSlidesStyles() {
       gap: 0.45rem;
       padding-bottom: 6px;
       max-width: 100%;
+    }
+    .d-none {
+      display: none !important;
     }
     .ws-hscroll-toolbar::-webkit-scrollbar,
     .table-responsive::-webkit-scrollbar {
@@ -5158,7 +5162,11 @@ function applySessionUI() {
   }
 
   const editable = canCurrentUserEdit();
-  document.getElementById("adminToolbar")?.classList.toggle("d-none", !editable);
+  const adminBarEl = document.getElementById("adminToolbar");
+  if (adminBarEl) {
+    adminBarEl.classList.toggle("d-none", !editable);
+    adminBarEl.style.display = editable ? "" : "none";
+  }
   document.getElementById("editBriefBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("scheduleMeetingBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("deleteMeetingBtn")?.classList.toggle("d-none", !editable || !state.meeting);
@@ -5212,6 +5220,12 @@ function markUnsaved(flag) {
 }
 
 function renderWorkspace() {
+  const adminBarCheck = document.getElementById("adminToolbar");
+  if (adminBarCheck) {
+    const canEdit = canCurrentUserEdit();
+    adminBarCheck.classList.toggle("d-none", !canEdit);
+    adminBarCheck.style.display = canEdit ? "" : "none";
+  }
   const homeSec = document.getElementById("homeSection");
   const kpiRow = document.getElementById("kpiRow");
   if (homeSec && kpiRow && !document.getElementById("mainExcelSectionHeader")) {
