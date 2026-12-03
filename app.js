@@ -1788,7 +1788,7 @@ function injectStatusSlidesStyles() {
       display: flex !important;
       flex-wrap: nowrap !important;
       overflow-x: auto !important;
-      overflow-y: hidden;
+      overflow-y: visible;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: auto;
       scrollbar-color: #842580 #f1eaf4;
@@ -3496,21 +3496,23 @@ function injectAdminStructureButtons() {
   if (addRowBtn) addRowBtn.classList.add("d-none");
   if (addSheetBtn) addSheetBtn.classList.add("d-none");
 
-  // Flatten adminToolbar into one single-row horizontal scroll track (no nested wrapping boxes)
+  // Ensure #adminToolbar stays one clean horizontal scroll row on both PC and phone
   adminBar.classList.remove("flex-wrap");
-  adminBar.classList.add("ws-hscroll-toolbar", "align-items-center", "justify-content-between");
+  adminBar.classList.add("ws-hscroll-toolbar", "align-items-center");
+
+  // Unwrap any inner flex wrapper divs inside #adminToolbar so all buttons/menus are direct flex children
+  Array.from(adminBar.querySelectorAll("div")).forEach((innerDiv) => {
+    if (innerDiv.id === "sheetsColumnsMenuWrap" || innerDiv.closest("#sheetsColumnsMenuWrap")) return;
+    while (innerDiv.firstChild) {
+      adminBar.insertBefore(innerDiv.firstChild, innerDiv);
+    }
+    innerDiv.remove();
+  });
 
   if (uploadLabel) {
     uploadLabel.className = "btn btn-sm ws-btn-pill ws-btn-soft-cbe mb-0";
     adminBar.insertBefore(uploadLabel, adminBar.firstChild);
   }
-
-  // Remove any empty wrapper divs inside adminBar so all items sit directly on the single flex row
-  Array.from(adminBar.children).forEach((ch) => {
-    if (ch.tagName === "DIV" && ch !== publishBtn.parentElement && !ch.contains(publishBtn)) {
-      ch.classList.add("d-contents");
-    }
-  });
 
   const menuWrap = document.createElement("div");
   menuWrap.id = "sheetsColumnsMenuWrap";
@@ -3519,35 +3521,35 @@ function injectAdminStructureButtons() {
     <button type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
       <i class="bi bi-table"></i> Sheets &amp; Columns
     </button>
-    <ul class="dropdown-menu shadow-sm border-0 rounded-3 py-1" style="min-width: 215px; font-size: 0.84rem;">
+    <ul class="dropdown-menu shadow-sm border-0 rounded-3 py-1" style="min-width: 220px; max-height: 220px; overflow-y: auto; font-size: 0.83rem;">
       <li>
-        <button type="button" id="menuNewSheetBtn" class="dropdown-item d-flex align-items-center gap-2 py-2">
+        <button type="button" id="menuNewSheetBtn" class="dropdown-item d-flex align-items-center gap-2 py-1">
           <i class="bi bi-folder-plus" style="color: #6f1d6c;"></i> New Sheet Tab
         </button>
       </li>
       <li>
-        <button type="button" id="manualExcelBtn" class="dropdown-item d-flex align-items-center gap-2 py-2">
+        <button type="button" id="manualExcelBtn" class="dropdown-item d-flex align-items-center gap-2 py-1">
           <i class="bi bi-file-earmark-spreadsheet" style="color: #6f1d6c;"></i> Create Manual Excel
         </button>
       </li>
       <li>
-        <button type="button" id="addColumnBtn" class="dropdown-item d-flex align-items-center gap-2 py-2">
+        <button type="button" id="addColumnBtn" class="dropdown-item d-flex align-items-center gap-2 py-1">
           <i class="bi bi-layout-three-columns" style="color: #6f1d6c;"></i> + Add Column
         </button>
       </li>
       <li>
-        <button type="button" id="loadSampleBtn" class="dropdown-item d-flex align-items-center gap-2 py-2">
+        <button type="button" id="loadSampleBtn" class="dropdown-item d-flex align-items-center gap-2 py-1">
           <i class="bi bi-arrow-counterclockwise text-secondary"></i> Load Sample Plan
         </button>
       </li>
       <li><hr class="dropdown-divider my-1"></li>
       <li>
-        <button type="button" id="delColumnBtn" class="dropdown-item d-flex align-items-center gap-2 py-2 text-danger">
+        <button type="button" id="delColumnBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 text-danger">
           <i class="bi bi-dash-square"></i> Delete Column
         </button>
       </li>
       <li>
-        <button type="button" id="deleteSheetBtn" class="dropdown-item d-flex align-items-center gap-2 py-2 text-danger">
+        <button type="button" id="deleteSheetBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 text-danger">
           <i class="bi bi-folder-x"></i> Delete Current Sheet
         </button>
       </li>
@@ -3560,6 +3562,10 @@ function injectAdminStructureButtons() {
     adminBar.prepend(menuWrap);
   }
 
+  const menuBtnEl = menuWrap.querySelector('[data-bs-toggle="dropdown"]');
+  if (menuBtnEl && window.bootstrap?.Dropdown) {
+    window.bootstrap.Dropdown.getOrCreateInstance(menuBtnEl, { popperConfig: { strategy: "fixed" } });
+  }
   document.getElementById("menuNewSheetBtn")?.addEventListener("click", () => {
     document.getElementById("addSheetBtn")?.click();
   });
@@ -3991,11 +3997,11 @@ function injectMeetingCountdownCard() {
           <div id="meetingAgendaDisplay" class="small text-muted text-truncate"></div>
         </div>
 
-        <div class="col-lg-4 text-lg-center">
+        <div class="col-lg-3 text-lg-center">
           <div id="meetingCountdownBoxes" class="d-inline-flex align-items-center gap-2"></div>
         </div>
 
-        <div class="col-lg-3 ws-hscroll-toolbar justify-content-lg-end align-items-center">
+        <div class="col-lg-4 ws-hscroll-toolbar justify-content-lg-end align-items-center" style="justify-content: flex-start !important;">
           <a id="joinZoomBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-cbe-primary ws-btn-pill disabled">
             <i class="bi bi-camera-video"></i> Join Zoom
           </a>
@@ -4538,24 +4544,24 @@ function injectHeaderRefreshButton() {
   wrap.id = "userAccountMenuWrap";
   wrap.className = "dropdown d-inline-flex align-items-center";
   wrap.innerHTML = `
-    <button type="button" id="userAccountDropdownBtn" class="btn btn-sm ws-user-pill-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
-      <i class="bi bi-person-circle" style="color: #6f1d6c;"></i>
-      <span id="userAccountPillLabel">Account</span>
+    <button type="button" id="userAccountDropdownBtn" class="btn btn-sm ws-user-pill-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" title="Account">
+      <i class="bi bi-person-circle fs-6" style="color: #6f1d6c;"></i>
+      <span id="userAccountPillLabel" class="d-none"></span>
     </button>
     <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 rounded-3 py-1" style="min-width: 195px; font-size: 0.84rem;">
       <li id="menuManageUsersItem" class="d-none">
-        <button type="button" id="topNavManageUsersBtn" class="dropdown-item d-flex align-items-center gap-2 py-2 fw-semibold">
+        <button type="button" id="topNavManageUsersBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold">
           <i class="bi bi-people-fill text-warning"></i> Manage Users
         </button>
       </li>
       <li>
-        <button type="button" id="mobileQuickRefreshBtn" class="dropdown-item d-flex align-items-center gap-2 py-2">
+        <button type="button" id="mobileQuickRefreshBtn" class="dropdown-item d-flex align-items-center gap-2 py-1">
           <i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Sync / Refresh Now
         </button>
       </li>
       <li><hr class="dropdown-divider my-1"></li>
       <li>
-        <button type="button" id="menuLogoutBtn" class="dropdown-item d-flex align-items-center gap-2 py-2 text-danger fw-semibold">
+        <button type="button" id="menuLogoutBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 text-danger fw-semibold">
           <i class="bi bi-box-arrow-right"></i> Logout
         </button>
       </li>
@@ -5141,7 +5147,13 @@ function applySessionUI() {
   const userBadge = document.getElementById("currentUserBadge");
   if (userBadge) userBadge.textContent = `${state.user.name} (${state.user.role})`;
   const pillLabel = document.getElementById("userAccountPillLabel");
-  if (pillLabel) pillLabel.textContent = `${state.user.name} (${state.user.role})`;
+  const accountBtn = document.getElementById("userAccountDropdownBtn");
+  const fullIdentity = `${state.user.name} (${state.user.role})`;
+  if (pillLabel) pillLabel.textContent = "";
+  if (accountBtn) {
+    accountBtn.setAttribute("title", fullIdentity);
+    accountBtn.setAttribute("aria-label", fullIdentity);
+  }
 
   const editable = canCurrentUserEdit();
   document.getElementById("adminToolbar")?.classList.toggle("d-none", !editable);
