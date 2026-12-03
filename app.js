@@ -328,30 +328,59 @@ const DEFAULT_CBS_SLIDE_SCOPES = [
   "OCP Subs"
 ];
 
-function getSlideScopeName(p) {
-  if (!p) return "Transact Main";
-  if (p.scopeName && String(p.scopeName).trim()) return String(p.scopeName).trim();
-  if (/cbs-upgrade/i.test(p.id || "") || /core banking/i.test(p.projectName || "")) return "Transact Main";
-  return p.projectName || "Transact Main";
+function getCustomSlideScopes() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("weeklysync_custom_slide_scopes") || "[]");
+    return Array.isArray(saved) ? saved.map((s) => String(s || "").trim()).filter(Boolean) : [];
+  } catch (_) {
+    return [];
+  }
 }
 
-function getUniqueSlideScopes(slidesList, includePredefined = true) {
+function registerCustomSlideScope(scopeName) {
+  const clean = String(scopeName || "").trim();
+  if (!clean) return;
+  const allKnown = [...DEFAULT_CBS_SLIDE_SCOPES, ...getCustomSlideScopes()];
+  if (!allKnown.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+    const next = [...getCustomSlideScopes(), clean];
+    localStorage.setItem("weeklysync_custom_slide_scopes", JSON.stringify(next));
+  }
+}
+
+function getAllowedSlideScopes() {
   const seen = new Set();
   const out = [];
-  if (includePredefined) {
-    DEFAULT_CBS_SLIDE_SCOPES.forEach((sc) => {
-      seen.add(sc);
-      out.push(sc);
-    });
-  }
-  (slidesList || []).forEach((s) => {
-    const sc = getSlideScopeName(s);
-    if (!seen.has(sc)) {
-      seen.add(sc);
+  [...DEFAULT_CBS_SLIDE_SCOPES, ...getCustomSlideScopes()].forEach((sc) => {
+    const key = sc.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
       out.push(sc);
     }
   });
   return out;
+}
+
+function normalizeToAllowedScope(rawScope) {
+  const clean = String(rawScope || "").trim();
+  const allowed = getAllowedSlideScopes();
+  const exact = allowed.find((s) => s.toLowerCase() === clean.toLowerCase());
+  if (exact) return exact;
+  if (/transact.*sub/i.test(clean)) return "Transact Subs";
+  if (/ocp.*sub/i.test(clean)) return "OCP Subs";
+  if (/ocp/i.test(clean)) return "OCP Main";
+  if (/tph|payment/i.test(clean)) return "TPH";
+  if (/ac.*aa/i.test(clean)) return "AC to AA";
+  if (/mm.*ad/i.test(clean)) return "MM to AD";
+  return "Transact Main";
+}
+
+function getSlideScopeName(p) {
+  if (!p) return "Transact Main";
+  return normalizeToAllowedScope(p.scopeName);
+}
+
+function getUniqueSlideScopes(slidesList, includePredefined = true) {
+  return getAllowedSlideScopes();
 }
 
 function normalizeProjectSlide(p) {
@@ -385,10 +414,17 @@ function normalizeProjectSlide(p) {
 
 const cloneData = (obj) => JSON.parse(JSON.stringify(obj));
 
-const initialPublishedSlides =
-  JSON.parse(localStorage.getItem("weeklysync_published_slides") || "null") || getDefaultProjectSlides();
-const initialDraftSlides =
-  JSON.parse(localStorage.getItem("weeklysync_draft_slides") || "null") || cloneData(initialPublishedSlides);
+const rawSavedPublished = JSON.parse(localStorage.getItem("weeklysync_published_slides") || "null");
+const initialPublishedSlides = (Array.isArray(rawSavedPublished) && rawSavedPublished.length > 0
+  ? rawSavedPublished
+  : [getDefaultProjectSlides()[0]]
+).map((sl) => ({ ...sl, scopeName: normalizeToAllowedScope(sl.scopeName) }));
+
+const rawSavedDraft = JSON.parse(localStorage.getItem("weeklysync_draft_slides") || "null");
+const initialDraftSlides = (Array.isArray(rawSavedDraft) && rawSavedDraft.length > 0
+  ? rawSavedDraft
+  : cloneData(initialPublishedSlides)
+).map((sl) => ({ ...sl, scopeName: normalizeToAllowedScope(sl.scopeName) }));
 
 const state = {
   user: JSON.parse(localStorage.getItem("weeklysync_session") || "null"),
@@ -1750,6 +1786,7 @@ function injectStatusSlidesStyles() {
       width: 1140px;
       min-width: 1140px;
       max-width: none;
+      margin: 0 auto;
     }
     .ws-slide-scroll-frame {
       width: 100%;
@@ -2210,6 +2247,9 @@ function injectProjectStatusSlideSection() {
           <i class="bi bi-upload"></i> Import .pptx
         </label>
         <input type="file" id="importPptxInput" accept=".pptx" class="d-none" />
+        <button type="button" id="addNewSlideScopeBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none" title="Create a new Scope category for slides">
+          <i class="bi bi-folder-plus"></i> Add New Scope
+        </button>
         <button type="button" id="addProjectSlideBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none">
           <i class="bi bi-plus-circle"></i> Add Slide
         </button>
@@ -2276,6 +2316,16 @@ function injectProjectStatusSlideSection() {
   document.getElementById("discardSlideDraftBtn")?.addEventListener("click", discardSlideDraft);
   document.getElementById("exportOfficialDeckBtn")?.addEventListener("click", exportOfficialCbeSlidesPptx);
 
+  document.getElementById("addNewSlideScopeBtn")?.addEventListener("click", () => {
+    if (!canCurrentUserEdit()) return;
+    const scopeInput = prompt("Enter new Scope name (e.g. Digital, IRIS, Channels):");
+    if (!scopeInput || !scopeInput.trim()) return;
+    const cleanScope = scopeInput.trim();
+    registerCustomSlideScope(cleanScope);
+    state.activeSlideScope = cleanScope;
+    renderProjectSlideDeck();
+    openAddScopedSlideModal();
+  });
   document.getElementById("addProjectSlideBtn")?.addEventListener("click", openAddScopedSlideModal);
 
   document.getElementById("deleteProjectSlideBtn")?.addEventListener("click", () => {
@@ -2311,6 +2361,7 @@ function injectProjectStatusSlideSection() {
         defaultImpScope
       );
       const finalScope = (chosenScope && chosenScope.trim()) ? chosenScope.trim() : defaultImpScope;
+      registerCustomSlideScope(finalScope);
       importedSlides.forEach((sl) => {
         sl.scopeName = finalScope;
       });
@@ -2646,7 +2697,8 @@ function openAddScopedSlideModal() {
       e.preventDefault();
       const modeVal = document.getElementById("newSlideScopeModeSelect").value;
       const customVal = (document.getElementById("newSlideCustomScopeInput").value || "").trim();
-      const targetScope = modeVal === "__NEW_SCOPE__" ? (customVal || "General Scope") : modeVal;
+      const targetScope = modeVal === "__NEW_SCOPE__" ? (customVal || "Transact Main") : modeVal;
+      registerCustomSlideScope(targetScope);
       const pageTitle = (document.getElementById("newSlidePageTitleInput").value || "").trim();
       const statusBanner = document.getElementById("newSlideStatusSelect").value || "IN PROGRESS";
       if (!pageTitle) return;
@@ -2740,6 +2792,7 @@ function renderProjectSlideDeck() {
 
   if (approvalBar) approvalBar.classList.toggle("d-none", !editable);
   document.getElementById("importPptxLabel")?.classList.toggle("d-none", !editable);
+  document.getElementById("addNewSlideScopeBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("addProjectSlideBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("rearrangeSlidesBtn")?.classList.toggle("d-none", !editable || slidesList.length < 2);
   document.getElementById("deleteProjectSlideBtn")?.classList.toggle("d-none", !editable);
@@ -3184,8 +3237,9 @@ function renderProjectSlideDeck() {
         if (p[field] !== val) {
           p[field] = val;
           if (field === "statusBanner" || field === "scopeName") {
-            if (field === "scopeName" && state.activeSlideScope !== "__ALL__") {
-              state.activeSlideScope = val || "General Scope";
+            if (field === "scopeName") {
+              registerCustomSlideScope(val);
+              if (state.activeSlideScope !== "__ALL__") state.activeSlideScope = val || "Transact Main";
             }
             saveSlideDraftLocally(true);
             renderProjectSlideDeck();
@@ -5418,7 +5472,7 @@ function normalizeSheetsMap(rawSheets) {
     }
     if (sheetName === PROJECT_SLIDES_KEY) {
       if (rows.length > 0) {
-        state.publishedProjectSlides = rows;
+        state.publishedProjectSlides = rows.map((sl) => ({ ...sl, scopeName: normalizeToAllowedScope(sl.scopeName) }));
         localStorage.setItem("weeklysync_published_slides", JSON.stringify(state.publishedProjectSlides));
         if (!state.hasUnpublishedSlideDraft) {
           state.draftProjectSlides = cloneData(rows);
@@ -5487,7 +5541,7 @@ function applyRemoteWorkbook(remotePayload) {
     renderCommentsList();
   }
   if (Array.isArray(remotePayload.publishedProjectSlides) && remotePayload.publishedProjectSlides.length > 0) {
-    state.publishedProjectSlides = remotePayload.publishedProjectSlides;
+    state.publishedProjectSlides = remotePayload.publishedProjectSlides.map((sl) => ({ ...sl, scopeName: normalizeToAllowedScope(sl.scopeName) }));
     localStorage.setItem("weeklysync_published_slides", JSON.stringify(state.publishedProjectSlides));
     if (remotePayload.slidesApprovalMeta) {
       state.slidesApprovalMeta = remotePayload.slidesApprovalMeta;
