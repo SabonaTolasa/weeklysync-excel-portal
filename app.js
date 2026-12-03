@@ -914,10 +914,10 @@ function injectMilestoneTrackerSection() {
           <input type="number" id="milestoneTotalDaysInput" class="form-control fw-bold" min="1" step="1" />
         </div>
         <button type="button" id="addMilestoneScopeBtn" class="btn btn-sm btn-outline-light rounded-pill px-3">
-          <i class="bi bi-folder-plus"></i> Add Scope
+          <i class="bi bi-folder-plus"></i> + Scope
         </button>
         <button type="button" id="exportMilestoneExcelBtn" class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold text-dark shadow-sm">
-          <i class="bi bi-file-earmark-spreadsheet"></i> Export .xlsx
+          <i class="bi bi-file-earmark-spreadsheet"></i> Export
         </button>
       </div>
     </div>
@@ -1715,7 +1715,7 @@ async function approveAndPublishSlides() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '<i class="bi bi-check2-circle"></i> Approve &amp; Publish to Stakeholders';
+      btn.innerHTML = '<i class="bi bi-check2-circle"></i> Publish';
     }
   }
 }
@@ -2208,15 +2208,15 @@ function injectProjectStatusSlideSection() {
     <div id="slideApprovalBar" class="ws-slide-approval-bar mb-3 shadow-sm d-none">
       <div class="py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="d-flex flex-wrap align-items-center gap-2 small">
-          <span id="slideDraftStatusBadge" class="badge rounded-pill text-bg-success px-3 py-1">Published &amp; Live</span>
+          <span id="slideDraftStatusBadge" class="badge rounded-pill text-bg-success px-3 py-1">Live</span>
           <span id="slideApprovalInfoText" class="text-muted fw-medium"></span>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
           <button type="button" id="discardSlideDraftBtn" class="btn btn-sm btn-outline-danger rounded-pill px-3 d-none">
-            <i class="bi bi-arrow-counterclockwise"></i> Discard Draft
+            <i class="bi bi-arrow-counterclockwise"></i> Discard
           </button>
           <button type="button" id="approveSlidesBtn" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold shadow-sm">
-            <i class="bi bi-check2-circle"></i> Approve &amp; Publish
+            <i class="bi bi-check2-circle"></i> Publish
           </button>
         </div>
       </div>
@@ -2243,24 +2243,21 @@ function injectProjectStatusSlideSection() {
         </div>
       </div>
       <div class="d-inline-flex flex-nowrap align-items-center gap-2 flex-shrink-0 ms-auto">
-        <label for="importPptxInput" id="importPptxLabel" class="btn btn-sm btn-warning fw-semibold text-dark mb-0 rounded-pill px-3 d-none" title="Import an already prepared .pptx presentation into Private Draft">
-          <i class="bi bi-upload"></i> Import .pptx
+        <label for="importPptxInput" id="importPptxLabel" class="btn btn-sm btn-warning fw-semibold text-dark mb-0 rounded-pill px-3 d-none" title="Import .pptx presentation into Draft">
+          <i class="bi bi-upload"></i> Import
         </label>
         <input type="file" id="importPptxInput" accept=".pptx" class="d-none" />
-        <button type="button" id="addNewSlideScopeBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none" title="Create a new Scope category for slides">
-          <i class="bi bi-folder-plus"></i> Add New Scope
+        <button type="button" id="addProjectSlideBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none" title="Add slide page(s)">
+          <i class="bi bi-plus-circle"></i> Add
         </button>
-        <button type="button" id="addProjectSlideBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none">
-          <i class="bi bi-plus-circle"></i> Add Slide
+        <button type="button" id="rearrangeSlidesBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none" title="Reorder slides">
+          <i class="bi bi-arrow-down-up"></i> Order
         </button>
-        <button type="button" id="rearrangeSlidesBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none" title="Reorder slides (move to top, bottom, up, down, or exact position)">
-          <i class="bi bi-arrow-down-up"></i> Rearrange
-        </button>
-        <button type="button" id="deleteProjectSlideBtn" class="btn btn-sm btn-outline-danger rounded-pill px-3 d-none">
+        <button type="button" id="deleteProjectSlideBtn" class="btn btn-sm btn-outline-danger rounded-pill px-3 d-none" title="Delete current slide">
           <i class="bi bi-trash"></i> Delete
         </button>
-        <button type="button" id="exportOfficialDeckBtn" class="btn btn-sm btn-cbe-primary rounded-pill px-3 fw-semibold shadow-sm">
-          <i class="bi bi-file-earmark-slides-fill"></i> Export Official .pptx
+        <button type="button" id="exportOfficialDeckBtn" class="btn btn-sm btn-cbe-primary rounded-pill px-3 fw-semibold shadow-sm" title="Export Official .pptx">
+          <i class="bi bi-file-earmark-slides-fill"></i> Export
         </button>
       </div>
     </div>
@@ -2316,16 +2313,6 @@ function injectProjectStatusSlideSection() {
   document.getElementById("discardSlideDraftBtn")?.addEventListener("click", discardSlideDraft);
   document.getElementById("exportOfficialDeckBtn")?.addEventListener("click", exportOfficialCbeSlidesPptx);
 
-  document.getElementById("addNewSlideScopeBtn")?.addEventListener("click", () => {
-    if (!canCurrentUserEdit()) return;
-    const scopeInput = prompt("Enter new Scope name (e.g. Digital, IRIS, Channels):");
-    if (!scopeInput || !scopeInput.trim()) return;
-    const cleanScope = scopeInput.trim();
-    registerCustomSlideScope(cleanScope);
-    state.activeSlideScope = cleanScope;
-    renderProjectSlideDeck();
-    openAddScopedSlideModal();
-  });
   document.getElementById("addProjectSlideBtn")?.addEventListener("click", openAddScopedSlideModal);
 
   document.getElementById("deleteProjectSlideBtn")?.addEventListener("click", () => {
@@ -2811,7 +2798,6 @@ function renderProjectSlideDeck() {
 
   if (approvalBar) approvalBar.classList.toggle("d-none", !editable);
   document.getElementById("importPptxLabel")?.classList.toggle("d-none", !editable);
-  document.getElementById("addNewSlideScopeBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("addProjectSlideBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("rearrangeSlidesBtn")?.classList.toggle("d-none", !editable || slidesList.length < 2);
   document.getElementById("deleteProjectSlideBtn")?.classList.toggle("d-none", !editable);
@@ -2819,16 +2805,16 @@ function renderProjectSlideDeck() {
   if (editable && statusBadge && infoText) {
     if (state.hasUnpublishedSlideDraft) {
       statusBadge.className = "badge text-bg-warning text-dark";
-      statusBadge.innerHTML = '<i class="bi bi-eye-slash-fill me-1"></i> Private Draft (Not Yet Visible to Stakeholders)';
-      infoText.textContent = "Edit any field below, then click Approve & Publish to release to VPs, Directors, and Team.";
+      statusBadge.innerHTML = '<i class="bi bi-eye-slash-fill me-1"></i> Draft';
+      infoText.textContent = "Unpublished edits — click Publish when ready.";
       discardBtn?.classList.remove("d-none");
     } else {
       statusBadge.className = "badge text-bg-success";
-      statusBadge.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Approved &amp; Live';
+      statusBadge.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Live';
       const approvedDate = state.slidesApprovalMeta?.approvedAt
-        ? new Date(state.slidesApprovalMeta.approvedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
+        ? new Date(state.slidesApprovalMeta.approvedAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" })
         : "";
-      infoText.textContent = `Last approved by ${state.slidesApprovalMeta?.approvedBy || "Manager"} (${approvedDate})`;
+      infoText.textContent = `Published (${approvedDate})`;
       discardBtn?.classList.add("d-none");
     }
   }
@@ -3208,8 +3194,8 @@ function renderProjectSlideDeck() {
       saveSlideDraftLocally(true);
       if (statusBadge && infoText) {
         statusBadge.className = "badge text-bg-warning text-dark";
-        statusBadge.innerHTML = '<i class="bi bi-eye-slash-fill me-1"></i> Private Draft (Not Yet Visible to Stakeholders)';
-        infoText.textContent = "Edit any field below, then click Approve & Publish to release to VPs, Directors, and Team.";
+        statusBadge.innerHTML = '<i class="bi bi-eye-slash-fill me-1"></i> Draft';
+        infoText.textContent = "Unpublished edits — click Publish when ready.";
         discardBtn?.classList.remove("d-none");
       }
     };
@@ -3858,11 +3844,11 @@ function updateRolePowerPointButtons() {
   if (editable) {
     pptBtn.className = "btn btn-sm ws-btn-pill ws-btn-gold shadow-sm";
     pptBtn.title = "Open Draft Slide Editor to modify and approve weekly PowerPoint report";
-    pptBtn.innerHTML = '<i class="bi bi-pencil-square"></i> Prepare PowerPoint';
+    pptBtn.innerHTML = '<i class="bi bi-pencil-square"></i> Slides';
   } else {
     pptBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-cbe";
     pptBtn.title = "View Manager-approved Weekly Project Status Slides";
-    pptBtn.innerHTML = '<i class="bi bi-easel2-fill"></i> View PowerPoint';
+    pptBtn.innerHTML = '<i class="bi bi-easel2-fill"></i> Slides';
   }
 }
 
@@ -3875,7 +3861,7 @@ function injectPreparePowerPointButton() {
   pptBtn.type = "button";
   pptBtn.id = "exportPptBtn";
   pptBtn.className = "btn btn-sm btn-outline-cbe fw-semibold";
-  pptBtn.innerHTML = '<i class="bi bi-easel2-fill"></i> View PowerPoint';
+  pptBtn.innerHTML = '<i class="bi bi-easel2-fill"></i> Slides';
   pptBtn.addEventListener("click", () => {
     renderProjectSlideDeck();
     switchToPortalTab("projectSlidesSection");
@@ -6730,7 +6716,7 @@ function bindEvents() {
       }
     } finally {
       btn.disabled = false;
-      btn.innerHTML = '<i class="bi bi-cloud-arrow-up-fill"></i> Publish to Cloud';
+      btn.innerHTML = '<i class="bi bi-cloud-arrow-up-fill"></i> Publish';
     }
   });
 
