@@ -5288,23 +5288,73 @@ function renderSheetTabs() {
   const sheetTabsList = document.getElementById("sheetTabsList");
   if (!sheetTabsList) return;
 
-  sheetTabsList.innerHTML = "";
-  Object.keys(state.sheets).forEach((sheetName) => {
-    const li = document.createElement("li");
-    li.className = "nav-item";
+  const sheetNames = Object.keys(state.sheets);
+  if (sheetNames.length === 0) {
+    sheetTabsList.innerHTML = "";
+    return;
+  }
 
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `nav-link btn-sm ${sheetName === state.activeSheet ? "active" : ""}`;
-    btn.textContent = sheetName;
-    btn.onclick = () => {
-      state.activeSheet = sheetName;
-      state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
+  if (!state.sheets[state.activeSheet]) {
+    state.activeSheet = sheetNames[0];
+  }
+  const activeIdx = Math.max(0, sheetNames.indexOf(state.activeSheet));
+  const totalSheets = sheetNames.length;
+
+  sheetTabsList.className = "nav nav-pills align-items-center flex-nowrap mb-0";
+  sheetTabsList.innerHTML = `
+    <li class="nav-item">
+      <div class="ws-slide-tabs-rail d-inline-flex flex-nowrap align-items-center">
+        <div class="ws-active-slide-pill d-inline-flex align-items-center gap-2">
+          <i class="bi bi-file-earmark-spreadsheet-fill" style="color: #f2c94c; flex-shrink: 0;"></i>
+          <select id="sheetJumpSelect" class="ws-slide-jump-select" title="Switch active Excel sheet"></select>
+        </div>
+        <div class="d-inline-flex align-items-center gap-1 bg-white border rounded-pill px-2 py-1">
+          <button type="button" id="prevSheetTabBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Previous sheet" ${totalSheets <= 1 ? "disabled" : ""}>
+            <i class="bi bi-chevron-left"></i>
+          </button>
+          <span id="sheetCounterBadge" class="small fw-semibold px-1 text-nowrap" style="color: #4a1047;">${activeIdx + 1} / ${totalSheets}</span>
+          <button type="button" id="nextSheetTabBtn" class="btn btn-sm btn-link text-dark p-0 px-1" title="Next sheet" ${totalSheets <= 1 ? "disabled" : ""}>
+            <i class="bi bi-chevron-right"></i>
+          </button>
+        </div>
+      </div>
+    </li>
+  `;
+
+  const jumpSelect = document.getElementById("sheetJumpSelect");
+  if (jumpSelect) {
+    sheetNames.forEach((name, idx) => {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = `${idx + 1}. ${name}`;
+      if (name === state.activeSheet) opt.selected = true;
+      jumpSelect.appendChild(opt);
+    });
+
+    jumpSelect.addEventListener("change", (e) => {
+      state.activeSheet = e.target.value;
+      state.collapsedNodes.clear();
+      _defaultCollapsedSheets.delete(state.activeSheet);
       renderWorkspace();
-    };
+    });
+  }
 
-    li.appendChild(btn);
-    sheetTabsList.appendChild(li);
+  document.getElementById("prevSheetTabBtn")?.addEventListener("click", () => {
+    if (totalSheets <= 1) return;
+    const prevIdx = (activeIdx - 1 + totalSheets) % totalSheets;
+    state.activeSheet = sheetNames[prevIdx];
+    state.collapsedNodes.clear();
+    _defaultCollapsedSheets.delete(state.activeSheet);
+    renderWorkspace();
+  });
+
+  document.getElementById("nextSheetTabBtn")?.addEventListener("click", () => {
+    if (totalSheets <= 1) return;
+    const nextIdx = (activeIdx + 1) % totalSheets;
+    state.activeSheet = sheetNames[nextIdx];
+    state.collapsedNodes.clear();
+    _defaultCollapsedSheets.delete(state.activeSheet);
+    renderWorkspace();
   });
 }
 
