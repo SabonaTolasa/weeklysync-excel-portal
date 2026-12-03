@@ -1932,6 +1932,41 @@ function injectStatusSlidesStyles() {
       margin-top: 4px;
       border-radius: 12px;
     }
+    .ws-exec-marquee-viewport {
+      overflow: hidden !important;
+      white-space: nowrap !important;
+      position: relative;
+      display: block !important;
+      width: 100%;
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 2px 0;
+    }
+    .ws-exec-marquee-track {
+      display: inline-flex !important;
+      align-items: center;
+      gap: 3.5rem;
+      width: max-content !important;
+      font-weight: 700 !important;
+      font-size: 0.92rem !important;
+      color: #4a1047 !important;
+      opacity: 1 !important;
+      visibility: visible !important;
+      animation: wsExecHighlightMarquee 22s linear infinite !important;
+      will-change: transform;
+    }
+    .ws-exec-marquee-viewport:hover .ws-exec-marquee-track,
+    .ws-exec-marquee-viewport:active .ws-exec-marquee-track {
+      animation-play-state: paused;
+    }
+    @keyframes wsExecHighlightMarquee {
+      0% {
+        transform: translateX(0%);
+      }
+      100% {
+        transform: translateX(-50%);
+      }
+    }
     @media (min-width: 992px) {
       nav.cbe-main-navbar .navbar-collapse {
         display: flex !important;
@@ -4503,7 +4538,40 @@ function renderCommentsList() {
 
 function renderExecBrief() {
   const briefEl = document.getElementById("execBriefText");
-  if (briefEl) briefEl.textContent = state.execBrief;
+  if (!briefEl) return;
+
+  const text = String(state.execBrief || "").trim();
+  const parent = briefEl.parentElement;
+  if (parent) {
+    parent.style.minWidth = "0";
+    parent.style.overflow = "hidden";
+    parent.style.flex = "1 1 auto";
+  }
+
+  briefEl.classList.remove("text-muted", "text-secondary", "text-truncate");
+  briefEl.classList.add("ws-exec-marquee-viewport", "d-block", "fw-bold");
+  briefEl.style.color = "#4a1047";
+  briefEl.style.opacity = "1";
+  briefEl.innerHTML = "";
+
+  const track = document.createElement("span");
+  track.className = "ws-exec-marquee-track fw-bold";
+
+  const copy1 = document.createElement("span");
+  copy1.className = "fw-bold";
+  copy1.textContent = text;
+
+  const copy2 = document.createElement("span");
+  copy2.className = "fw-bold";
+  copy2.setAttribute("aria-hidden", "true");
+  copy2.textContent = text;
+
+  const durationSec = Math.max(16, Math.min(48, Math.round(text.length * 0.15)));
+  track.style.animationDuration = `${durationSec}s`;
+
+  track.appendChild(copy1);
+  track.appendChild(copy2);
+  briefEl.appendChild(track);
 }
 
 function ensureInitialUsersPresent() {
