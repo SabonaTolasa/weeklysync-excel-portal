@@ -694,7 +694,7 @@ function renderCustomLoginCardUI() {
     document.getElementById("resetNewPasswordInput").value = "";
 
     try {
-      await publishWorkbookToFirestore(state, account.username);
+      await publishPortalStateToCloud( account.username);
     } catch (_) {}
 
     alert(`Password for "${account.username}" has been reset to "${nextPass}". You can now sign in.`);
@@ -1116,7 +1116,7 @@ function renderMilestoneTracker() {
           <td class="text-center fw-bold ws-mt-actual-cell" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
           <td class="text-center fw-bold ws-mt-actual-cell">${calc.totalActualDate}</td>
           <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
-          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}">${calc.actualCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}" data-s="${sIdx}" data-m="${mIdx}" data-k="actualPctDirect" title="Click to edit % Actual directly (or edit TODAY / Actual Day)">${calc.actualCompleted.toFixed(2)}</td>
           <td class="ws-mt-dev-cell"></td>
           <td class="text-center">
             <button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-ms-s="${sIdx}" data-del-ms-m="${mIdx}" title="Delete milestone"><i class="bi bi-trash"></i></button>
@@ -1215,6 +1215,16 @@ function renderMilestoneTracker() {
           } else {
             const num = parseFloat(raw.replace(/[^0-9.]/g, ""));
             if (!isNaN(num)) ms[key] = num;
+          }
+        } else if (key === "actualPctDirect") {
+          if (raw === "") {
+            delete ms.actualDayOverride;
+          } else {
+            const pctNum = parseFloat(raw.replace(/[^0-9.]/g, ""));
+            const acts = Number(ms.activities) || 1;
+            if (!isNaN(pctNum) && acts > 0) {
+              ms.actualDayOverride = Number(((pctNum / 100) * denom / acts).toFixed(2));
+            }
           }
         }
         saveMilestoneTrackerLocal();
@@ -1700,7 +1710,7 @@ async function approveAndPublishSlides() {
     }
 
     try {
-      await publishWorkbookToFirestore(state, state.user.name);
+      await publishPortalStateToCloud( state.user.name);
       synced = true;
     } catch (e) {
       console.warn("Firestore sync skipped:", e);
@@ -4685,7 +4695,7 @@ function startMeetingCountdownLoop() {
 async function persistCommentsToCloud() {
   localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
   try {
-    await publishWorkbookToFirestore(state, state.user?.name || "Member");
+    await publishPortalStateToCloud( state.user?.name || "Member");
   } catch (_) {}
   try {
     await syncWorkbookToJavaBackend();
@@ -5155,7 +5165,7 @@ function openUserManagementModal() {
       renderUsersRegistryTable();
       markUnsaved(true);
       try {
-        await publishWorkbookToFirestore(state, state.user?.name || "Sabona");
+        await publishPortalStateToCloud( state.user?.name || "Sabona");
         await syncWorkbookToJavaBackend();
         markUnsaved(false);
       } catch (err) {
@@ -5372,7 +5382,7 @@ function showPasswordWarningBanner() {
       bootstrap.Modal.getInstance(modal)?.hide();
 
       try {
-        await publishWorkbookToFirestore(state, curAcc.username);
+        await publishPortalStateToCloud( curAcc.username);
       } catch (_) {}
       try {
         await syncWorkbookToJavaBackend();
@@ -5431,6 +5441,10 @@ function normalizeSheetsMap(rawSheets) {
         if (rows[0].slidesApprovalMeta) {
           state.slidesApprovalMeta = rows[0].slidesApprovalMeta;
           localStorage.setItem("weeklysync_slides_approval", JSON.stringify(state.slidesApprovalMeta));
+        }
+        if (Array.isArray(rows[0].deletedSheets) && rows[0].deletedSheets.length > 0) {
+          state.deletedSheets = Array.from(new Set([...(state.deletedSheets || []), ...rows[0].deletedSheets]));
+          localStorage.setItem("weeklysync_deleted_sheets", JSON.stringify(state.deletedSheets));
         }
         if (rows[0].milestoneTracker) {
           state.milestoneTracker = rows[0].milestoneTracker;
@@ -5677,6 +5691,29 @@ async function syncWorkbookToJavaBackend(file = null) {
   if (!res.ok) throw new Error(`Backend publish failed: ${res.status}`);
   const data = await res.json();
   return { ...data, sheets: normalizeSheetsMap(data.sheets) };
+}
+
+async function publishPortalStateToCloud(publisherName) {
+  const sheetsWithMeta = {
+    ...(state.sheets || {}),
+    [META_SHEET_KEY]: [
+      {
+        execBrief: state.execBrief,
+        meeting: state.meeting,
+        slidesApprovalMeta: state.slidesApprovalMeta,
+        milestoneTracker: state.milestoneTracker,
+        deletedSheets: state.deletedSheets || [],
+        cbeLogoDataUrl: state.cbeLogoDataUrl.startsWith("data:image") ? state.cbeLogoDataUrl : ""
+      }
+    ]
+  };
+  return await publishWorkbookToFirestore(
+    {
+      ...state,
+      sheets: sheetsWithMeta
+    },
+    publisherName
+  );
 }
 
 function canCurrentUserEdit() {
@@ -6707,7 +6744,7 @@ function bindEvents() {
       }
 
       try {
-        const fbRes = await publishWorkbookToFirestore(state, state.user.name);
+        const fbRes = await publishPortalStateToCloud( state.user.name);
         if (fbRes?.updatedAt) updatedAt = fbRes.updatedAt;
         synced = true;
       } catch (fbErr) {
