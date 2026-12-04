@@ -9,7 +9,7 @@ import { publishWorkbookToFirestore, subscribeToWorkbookUpdates, fetchPortalStat
 const JAVA_API_BASE = "https://cbs-upgrade.onrender.com/api/reports";
 const DEFAULT_TEMP_PASSWORD = "2026";
 const USERS_SHEET_KEY = "__WEEKLYSYNC_USERS__";
-const META_SHEET_KEY = "__WEEKLYSYNC_META__";
+const META_SHEET_KEY = "WEEKLYSYNC_META";
 const COMMENTS_SHEET_KEY = "__WEEKLYSYNC_COMMENTS__";
 const PROJECT_SLIDES_KEY = "__WEEKLYSYNC_PROJECT_SLIDES__";
 
@@ -5422,7 +5422,7 @@ function normalizeSheetsMap(rawSheets) {
       }
       continue;
     }
-    if (sheetName === META_SHEET_KEY) {
+    if (sheetName === META_SHEET_KEY || sheetName === "__WEEKLYSYNC_META__") {
       if (rows[0]) {
         if (rows[0].execBrief) {
           state.execBrief = rows[0].execBrief;
