@@ -1600,13 +1600,14 @@ async function init() {
     authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
   }
 
+  let fbInitial = null;
   try {
-    const fbInitial = await fetchPortalStateFromFirestore();
+    fbInitial = await fetchPortalStateFromFirestore();
     if (fbInitial) applyRemoteWorkbook(fbInitial);
   } catch (e) {
     console.warn("Initial Firestore fetch skipped:", e);
   }
-  fetchLatestFromJavaBackend(true);
+  await fetchLatestFromJavaBackend(true, 1);
 
   // Keep session across page refresh/reload unless inactive for 10 minutes (600,000 ms)
   const INACTIVITY_LIMIT_MS = 10 * 60 * 1000;
@@ -5522,6 +5523,11 @@ function applyRemoteWorkbook(remotePayload) {
     localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
     renderCommentsList();
   }
+  if (remotePayload.milestoneTracker && Array.isArray(remotePayload.milestoneTracker.scopes)) {
+    state.milestoneTracker = remotePayload.milestoneTracker;
+    saveMilestoneTrackerLocal();
+    renderMilestoneTracker();
+  }
   if (Array.isArray(remotePayload.publishedProjectSlides) && remotePayload.publishedProjectSlides.length > 0) {
     state.publishedProjectSlides = remotePayload.publishedProjectSlides.map((sl) => ({ ...sl, scopeName: normalizeToAllowedScope(sl.scopeName) }));
     localStorage.setItem("weeklysync_published_slides", JSON.stringify(state.publishedProjectSlides));
@@ -5598,7 +5604,7 @@ async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
             state.usersRegistry = merged;
             saveUsersRegistryLocal();
           }
-          if (data.sheets && Object.keys(data.sheets).length > 0) {
+          if ((data.sheets && Object.keys(data.sheets).length > 0) || data.milestoneTracker) {
             applyRemoteWorkbook(data);
           }
         }
