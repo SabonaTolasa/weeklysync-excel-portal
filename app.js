@@ -5694,6 +5694,12 @@ async function syncWorkbookToJavaBackend(file = null) {
 }
 
 async function publishPortalStateToCloud(publisherName) {
+  const safeLogo =
+    state.cbeLogoDataUrl &&
+    state.cbeLogoDataUrl.startsWith("data:image") &&
+    state.cbeLogoDataUrl.length < 100000
+      ? state.cbeLogoDataUrl
+      : "";
   const sheetsWithMeta = {
     ...(state.sheets || {}),
     [META_SHEET_KEY]: [
@@ -5703,7 +5709,7 @@ async function publishPortalStateToCloud(publisherName) {
         slidesApprovalMeta: state.slidesApprovalMeta,
         milestoneTracker: state.milestoneTracker,
         deletedSheets: state.deletedSheets || [],
-        cbeLogoDataUrl: state.cbeLogoDataUrl.startsWith("data:image") ? state.cbeLogoDataUrl : ""
+        cbeLogoDataUrl: safeLogo
       }
     ]
   };
@@ -6734,21 +6740,26 @@ function bindEvents() {
     try {
       let updatedAt = new Date().toISOString();
       let synced = false;
+      let lastFbError = null;
+      let lastApiError = null;
+      const publisher = state.user?.name || "Sabona";
+
+      try {
+        const fbRes = await publishPortalStateToCloud(publisher);
+        if (fbRes?.updatedAt) updatedAt = fbRes.updatedAt;
+        synced = true;
+      } catch (fbErr) {
+        lastFbError = fbErr;
+        console.warn("Firestore sync failed:", fbErr);
+      }
 
       try {
         const apiRes = await syncWorkbookToJavaBackend();
         if (apiRes?.updatedAt) updatedAt = apiRes.updatedAt;
         synced = true;
       } catch (apiErr) {
-        console.warn("Java backend sync failed:", apiErr);
-      }
-
-      try {
-        const fbRes = await publishPortalStateToCloud( state.user.name);
-        if (fbRes?.updatedAt) updatedAt = fbRes.updatedAt;
-        synced = true;
-      } catch (fbErr) {
-        console.warn("Firestore sync skipped:", fbErr);
+        lastApiError = apiErr;
+        console.warn("Java backend sync waking up:", apiErr);
       }
 
       if (synced) {
@@ -6756,7 +6767,8 @@ function bindEvents() {
         if (updatedEl) updatedEl.textContent = new Date(updatedAt).toLocaleString();
         markUnsaved(false);
       } else {
-        alert("Cloud server is waking up. Wait 30 seconds and click Publish to Cloud again.");
+        const detail = lastFbError?.message || lastApiError?.message || "Network unavailable";
+        alert(`Sync failed (${detail}). Please check your internet connection or Firebase rules and click Publish again.`);
       }
     } finally {
       btn.disabled = false;
