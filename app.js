@@ -22,6 +22,8 @@ const INITIAL_USERS = [
   }
 ];
 
+let _stateInitialized = false;
+
 function getDefaultProjectSlides() {
   return [
     {
@@ -6080,7 +6082,6 @@ async function publishPortalStateToCloud(publisherName) {
   );
 }
 
-let _stateInitialized = false;
 function canCurrentUserEdit() {
   let role = "";
   if (_stateInitialized && state && state.user) {
