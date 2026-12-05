@@ -588,6 +588,7 @@ const state = {
   collapsedNodes: new Set(),
   hasUnsavedChanges: false
 };
+_stateInitialized = true;
 
 let authModalInstance = null;
 
@@ -6078,9 +6079,10 @@ async function publishPortalStateToCloud(publisherName) {
   );
 }
 
+let _stateInitialized = false;
 function canCurrentUserEdit() {
   let role = "";
-  if (typeof state !== "undefined" && state && state.user) {
+  if (_stateInitialized && state && state.user) {
     role = state.user.role || "";
   } else {
     try {
