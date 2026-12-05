@@ -2025,19 +2025,20 @@ function injectStatusSlidesStyles() {
       border-bottom: 3px solid #c99a1e;
     }
     .ws-seven-scopes-strip {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
-      gap: 0.45rem;
-      margin-bottom: 0.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+      margin-bottom: 0.6rem;
     }
     .ws-scope-pill-card {
-      border-radius: 8px;
-      padding: 0.45rem 0.55rem;
+      border-radius: 6px;
+      padding: 0.24rem 0.42rem;
       text-align: center;
       border: 1px solid rgba(0, 0, 0, 0.08);
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
       cursor: pointer;
       user-select: none;
+      line-height: 1.1;
     }
     .ws-scope-pill-card:hover {
       transform: translateY(-1px);
@@ -3197,14 +3198,21 @@ function renderProjectSlideDeck() {
         </div>
 
         <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
-          <div class="d-flex flex-nowrap align-items-center gap-2">
+          <div class="d-flex flex-nowrap align-items-center gap-1">
             <div id="overallStatusCycleBadge"
                  class="px-3 py-1.5 fw-bold text-center text-nowrap d-flex flex-column align-items-center justify-content-center"
-                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 168px; border-radius: 6px; line-height: 1.15; ${editable ? "cursor: pointer; user-select: none;" : ""}"
+                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 164px; border-radius: 6px; line-height: 1.15; ${editable ? "cursor: pointer; user-select: none;" : ""}"
                  title="${editable ? "Click to cycle Overall status (Pending → On Track → In Progress → Delayed)" : "Overall slide status"}">
               <span style="font-size: 0.62rem; letter-spacing: 0.08em; opacity: 0.85;">OVERALL</span>
-              <span id="overallStatusLabelText" style="font-size: 0.88rem;">${String(p.statusBanner || "ON TRACK").replace(/^OVERALL\s*:\s*/i, "")}</span>
+              <span id="overallStatusLabelText" style="font-size: 0.88rem;">${p.statusBanner ? String(p.statusBanner).replace(/^OVERALL\s*:\s*/i, "") : "NONE"}</span>
             </div>
+            ${
+              editable
+                ? `<button type="button" id="cancelOverallStatusBtn" class="btn btn-sm btn-outline-light py-1 px-2" style="border-radius: 6px; font-size: 0.75rem;" title="Clear / Cancel Overall status">
+                    <i class="bi bi-x-lg"></i>
+                  </button>`
+                : ""
+            }
           </div>
           ${
             editable
@@ -3225,11 +3233,11 @@ function renderProjectSlideDeck() {
                    style="background-color: ${stInfo.bg}; color: ${stInfo.fg}; ${isCurrent ? "outline: 2px solid #4a1047;" : ""}"
                    title="${editable ? `${scName}: ${stInfo.label} (click status to cycle Pending / On Track / In Progress / Delayed; click pencil to rename)` : `${scName}: ${stInfo.label}`}">
                 <div class="d-flex align-items-center justify-content-center gap-1">
-                  <span class="fw-bold text-truncate" style="font-size: 0.78rem;" data-scope-label-text="${scName}">${scName}</span>
-                  ${editable ? `<i class="bi bi-pencil-fill opacity-75" data-rename-scope="${scName}" style="font-size: 0.62rem; cursor: pointer;" title="Rename scope"></i>` : ""}
-                  ${editable ? `<i class="bi bi-x-circle-fill opacity-75" data-delete-scope="${scName}" style="font-size: 0.66rem; cursor: pointer;" title="Delete scope"></i>` : ""}
+                  <span class="fw-bold text-truncate" style="font-size: 0.71rem; max-width: 115px;" data-scope-label-text="${scName}">${String(scName || "").replace(/\s*\([^)]*\)/g, "").trim() || scName}</span>
+                  ${editable ? `<i class="bi bi-pencil-fill opacity-75" data-rename-scope="${scName}" style="font-size: 0.56rem; cursor: pointer;" title="Rename scope"></i>` : ""}
+                  ${editable ? `<i class="bi bi-x-circle-fill opacity-75" data-delete-scope="${scName}" style="font-size: 0.58rem; cursor: pointer;" title="Delete scope"></i>` : ""}
                 </div>
-                <div class="fw-semibold" style="font-size: 0.68rem; opacity: 0.92;">${stInfo.label}</div>
+                <div class="fw-semibold" style="font-size: 0.60rem; opacity: 0.9;">${stInfo.label}</div>
               </div>
             `;
           }).join("")}
@@ -3523,13 +3531,19 @@ function renderProjectSlideDeck() {
 
     document.getElementById("overallStatusCycleBadge")?.addEventListener("click", () => {
       const overallCycle = ["PENDING", "ON TRACK", "IN PROGRESS", "DELAYED"];
-      const currentClean = String(p.statusBanner || "ON TRACK")
+      const currentClean = String(p.statusBanner || "PENDING")
         .replace(/^OVERALL\s*:\s*/i, "")
         .trim()
         .toUpperCase();
       const idx = overallCycle.indexOf(currentClean);
       const nextStatus = overallCycle[(idx + 1) % overallCycle.length];
       p.statusBanner = nextStatus;
+      saveSlideDraftLocally(true);
+      renderProjectSlideDeck();
+    });
+
+    document.getElementById("cancelOverallStatusBtn")?.addEventListener("click", () => {
+      p.statusBanner = "PENDING";
       saveSlideDraftLocally(true);
       renderProjectSlideDeck();
     });
@@ -3953,26 +3967,27 @@ async function exportOfficialCbeSlidesPptx() {
     const sevenMap = getSevenScopeStatuses(slidesToExport, p);
     const allSlideScopes = getSlideScopesList();
     const totalScopeBoxes = Math.max(1, allSlideScopes.length);
-    const scopeGap = 0.08;
+    const scopeGap = 0.06;
     const scopeStartX = 0.28;
     const totalAvailW = 12.77;
     const scopeBoxW = (totalAvailW - scopeGap * (totalScopeBoxes - 1)) / totalScopeBoxes;
     allSlideScopes.forEach((scName, sIdx) => {
       const sInfo = sevenMap[scName] || { label: "Pending", pptFill: "E2E8F0", pptColor: "334155" };
       const sx = scopeStartX + sIdx * (scopeBoxW + scopeGap);
+      const cleanScopeLabel = String(scName || "").replace(/\s*\([^)]*\)/g, "").trim() || scName;
       slide.addShape(pptx.ShapeType.rect, {
         x: sx,
-        y: 1.03,
+        y: 1.01,
         w: scopeBoxW,
-        h: 0.44,
+        h: 0.30,
         fill: { color: sInfo.pptFill }
       });
-      slide.addText(`${scName} (${sInfo.label})`, {
+      slide.addText(cleanScopeLabel, {
         x: sx,
-        y: 1.03,
+        y: 1.01,
         w: scopeBoxW,
-        h: 0.44,
-        fontSize: totalScopeBoxes > 7 ? 7.4 : 8.2,
+        h: 0.30,
+        fontSize: 7.5,
         bold: true,
         color: sInfo.pptColor,
         align: "center",
@@ -3981,8 +3996,8 @@ async function exportOfficialCbeSlidesPptx() {
     });
 
     const rowsCount = p.kpiRows.length;
-    const cardY = 1.55;
-    const cardH = rowsCount >= 3 ? 1.38 : 1.25;
+    const cardY = 1.38;
+    const cardH = rowsCount >= 3 ? 1.36 : 1.24;
     const cardsSpec = [
       { x: 0.28, w: 2.38 },
       { x: 2.78, w: 2.45 },
@@ -4008,17 +4023,17 @@ async function exportOfficialCbeSlidesPptx() {
       });
     });
 
-    slide.addText("CONTRACT SIGNED", { x: 0.48, y: 1.16, w: 2.1, h: 0.26, fontSize: 9.5, bold: true, color: "555555" });
-    slide.addText(p.contractSigned || "TBD", { x: 0.48, y: 1.54, w: 2.1, h: 0.45, fontSize: 16, bold: true, color: CBE_PURPLE });
+    slide.addText("CONTRACT SIGNED", { x: 0.48, y: cardY + 0.08, w: 2.1, h: 0.24, fontSize: 9.5, bold: true, color: "555555" });
+    slide.addText(p.contractSigned || "TBD", { x: 0.48, y: cardY + 0.42, w: 2.1, h: 0.42, fontSize: 16, bold: true, color: CBE_PURPLE });
 
-    slide.addText("KICK-OFF", { x: 2.98, y: 1.16, w: 2.2, h: 0.26, fontSize: 9.5, bold: true, color: "555555" });
-    slide.addText(p.kickOff || "TBD", { x: 2.98, y: 1.5, w: 2.2, h: 0.42, fontSize: 16, bold: true, color: CBE_PURPLE });
+    slide.addText("KICK-OFF", { x: 2.98, y: cardY + 0.08, w: 2.2, h: 0.24, fontSize: 9.5, bold: true, color: "555555" });
+    slide.addText(p.kickOff || "TBD", { x: 2.98, y: cardY + 0.38, w: 2.2, h: 0.40, fontSize: 16, bold: true, color: CBE_PURPLE });
     slide.addText(p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD", {
       x: 2.98,
-      y: 1.98,
+      y: cardY + 0.84,
       w: 2.2,
-      h: 0.3,
-      fontSize: 8.5,
+      h: 0.28,
+      fontSize: 8.2,
       bold: true,
       color: "555555"
     });
