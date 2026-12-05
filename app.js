@@ -7489,6 +7489,34 @@ async function exportExactCbsWorkbookWithDropdowns() {
   exportWorkbookToXlsx(state.sheets, filename);
 }
 
+const MAIN_EXCEL_SEVEN_SCOPES = [
+  { code: "1.1.1", label: "1.1.1 Transact Main", matchRegex: /^1\.1\.1 |transact\s*main/i },
+  { code: "1.1.2", label: "1.1.2 Transact Subsidiaries", matchRegex: /^1\.1\.2 |transact\s*sub/i },
+  { code: "1.2.1", label: "1.2.1 AC to AA Conversion & Migration", matchRegex: /^1\.2\.1 |ac\s*(?:to|->|-)\s*aa/i },
+  { code: "1.2.2", label: "1.2.2 MM to AD Data Migration & Extraction", matchRegex: /^1\.2\.2 |mm\s*(?:to|->|-)\s*ad/i },
+  { code: "1.3", label: "1.3 Temenos Payment Hub (TPH) Implementation", matchRegex: /^1\.3 | tph |payment\s*hub/i },
+  { code: "1.4.1", label: "1.4.1 OCP Main", matchRegex: /^1\.4\.1 |ocp\s*main/i },
+  { code: "1.4.2", label: "1.4.2 OCP Subsidiaries", matchRegex: /^1\.4\.2 |ocp\s*sub/i }
+];
+
+function computeSevenScopesPlannedVsActual(wbsNodes) {
+  return MAIN_EXCEL_SEVEN_SCOPES.map((sc) => {
+    const matched = (wbsNodes || []).find((n) => {
+      const title = String(n.row?.[n.taskCol] || "").trim();
+      return sc.matchRegex.test(title);
+    });
+    const plannedPct = matched && !isNaN(matched.planNum) ? Number(Number(matched.planNum).toFixed(2)) : 0;
+    const actualPct = matched && !isNaN(matched.actualNum) ? Number(Number(matched.actualNum).toFixed(2)) : 0;
+    return {
+      code: sc.code,
+      label: sc.label,
+      shortLabel: sc.label.length > 26 ? `${sc.label.slice(0, 25)}…` : sc.label,
+      plannedPct,
+      actualPct
+    };
+  });
+}
+
 function injectDashboardStatusCharts() {
   const homeSec = document.getElementById("homeSection");
   const kpiRow = document.getElementById("kpiRow");
@@ -7502,17 +7530,17 @@ function injectDashboardStatusCharts() {
       <div class="fw-bold cbe-purple-text">
         <i class="bi bi-bar-chart-line-fill me-2"></i>Project &amp; WBS Status Analytics
       </div>
-      <span class="small text-white-50">Actual vs. planned progress &amp; status breakdown</span>
+      <span class="small text-white-50">%Planned vs. %Actual across all 7 main scopes</span>
     </div>
     <div class="card-body p-3">
       <div class="row g-3 align-items-center">
-        <div class="col-lg-7">
-          <div class="p-2 border rounded bg-light" style="height: 270px; position: relative;">
+        <div class="col-lg-8">
+          <div class="p-2 border rounded bg-light" style="height: 295px; position: relative;">
             <canvas id="wbsBarChartCanvas"></canvas>
           </div>
         </div>
-        <div class="col-lg-5">
-          <div class="p-2 border rounded bg-light" style="height: 270px; position: relative;">
+        <div class="col-lg-4">
+          <div class="p-2 border rounded bg-light" style="height: 295px; position: relative;">
             <canvas id="wbsPieChartCanvas"></canvas>
           </div>
         </div>
@@ -7535,9 +7563,13 @@ function renderDashboardStatusCharts() {
 
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
+  const scopeMetrics = computeSevenScopesPlannedVsActual(wbsNodes);
+
+  const scopeLabels = scopeMetrics.map((m) => m.shortLabel);
+  const scopePlannedVals = scopeMetrics.map((m) => m.plannedPct);
+  const scopeActualVals = scopeMetrics.map((m) => m.actualPct);
 
   const rootNode = wbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum)) || wbsNodes.find((n) => n.level === 0);
-  const programTitle = rootNode ? String(rootNode.row[rootNode.taskCol] || "1 CBE Implementation Program Plan").trim() : "1 CBE Implementation Program Plan";
   const actualPct = rootNode && !isNaN(rootNode.actualNum) ? Number(rootNode.actualNum.toFixed(2)) : 0;
   const planPct = rootNode && !isNaN(rootNode.planNum) ? Number(rootNode.planNum.toFixed(2)) : 0;
   const deviationPct = Number((actualPct - planPct).toFixed(2));
@@ -7548,42 +7580,54 @@ function renderDashboardStatusCharts() {
     plugins: [wsDecimalValueLabelsPlugin],
     type: "bar",
     data: {
-      labels: [
-        `%Actual Completed (${actualPct}%)`,
-        `Deviation (Actual - Plan) (${deviationPct >= 0 ? "+" : ""}${deviationPct}%)`,
-        `Remaining (${remainingPct}%)`
-      ],
+      labels: scopeLabels,
       datasets: [
         {
-          label: programTitle,
-          data: [actualPct, deviationPct, remainingPct],
-          backgroundColor: ["#6f1d6c", deviationPct < 0 ? "#dc3545" : "#0dcaf0", "#9ca3af"],
-          borderRadius: 6,
-          barPercentage: 0.55
+          label: "% Planned",
+          data: scopePlannedVals,
+          backgroundColor: "#6f1d6c",
+          borderRadius: 4,
+          barPercentage: 0.82,
+          categoryPercentage: 0.72
+        },
+        {
+          label: "% Actual",
+          data: scopeActualVals,
+          backgroundColor: "#10b981",
+          borderRadius: 4,
+          barPercentage: 0.82,
+          categoryPercentage: 0.72
         }
       ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      layout: { padding: { top: 18, bottom: 14 } },
+      layout: { padding: { top: 20, bottom: 8 } },
       plugins: {
         title: {
           display: true,
-          text: `${programTitle} — %Actual, Deviation & Remaining`,
+          text: "%Planned vs. %Actual by Scope (7 Main Scopes)",
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
-        legend: { display: false },
+        legend: { position: "bottom" },
         tooltip: {
           callbacks: {
-            label: (ctx) => `${ctx.label}`
+            label: (ctx) => `${ctx.dataset.label}: ${Number(ctx.parsed.y || 0).toFixed(2)}%`
           }
         }
       },
       scales: {
+        x: {
+          ticks: {
+            maxRotation: 22,
+            minRotation: 0,
+            font: { size: 10 }
+          }
+        },
         y: {
-          suggestedMin: Math.min(0, deviationPct),
+          beginAtZero: true,
           suggestedMax: 100,
           ticks: { callback: (v) => `${v}%` }
         }
@@ -7630,6 +7674,5 @@ function renderDashboardStatusCharts() {
     }
   });
 }
-
 
 init();
