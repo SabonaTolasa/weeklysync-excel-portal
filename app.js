@@ -791,8 +791,11 @@ function getDefaultMilestoneTrackerData() {
   };
 }
 
-state.milestoneTracker =
-  JSON.parse(localStorage.getItem("weeklysync_milestone_tracker") || "null") || getDefaultMilestoneTrackerData();
+const _savedMt = JSON.parse(localStorage.getItem("weeklysync_milestone_tracker") || "null") || getDefaultMilestoneTrackerData();
+if (!_savedMt.reportingCutoffDate) {
+  _savedMt.reportingCutoffDate = toLocalIsoDate(new Date());
+}
+state.milestoneTracker = _savedMt;
 
 function saveMilestoneTrackerLocal() {
   localStorage.setItem("weeklysync_milestone_tracker", JSON.stringify(state.milestoneTracker));
@@ -832,14 +835,39 @@ function getLastWorkingDayBeforeTodayIso(refDate = new Date()) {
   return toLocalIsoDate(d);
 }
 
-function resolveFinishSoFarIso(finishIso, fallbackIso = "") {
+function getEffectiveReportingCutoffIso() {
+  const saved = state.milestoneTracker?.reportingCutoffDate;
+  if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) return saved;
+  const fallback = toLocalIsoDate(new Date());
+  if (state.milestoneTracker) {
+    state.milestoneTracker.reportingCutoffDate = fallback;
+  }
+  return fallback;
+}
+
+function refreshReportingCutoffOnActualUpdate(customIso = "") {
+  if (!state.milestoneTracker) return;
+  const nextIso = (customIso && /^\d{4}-\d{2}-\d{2}$/.test(customIso))
+    ? customIso
+    : toLocalIsoDate(new Date());
+  state.milestoneTracker.reportingCutoffDate = nextIso;
+  (state.milestoneTracker.scopes || []).forEach((sc) => {
+    (sc.milestones || []).forEach((ms) => {
+      ms.finishSoFar = resolveFinishSoFarIso(ms.finish, ms.finishSoFar, nextIso);
+    });
+  });
+  saveMilestoneTrackerLocal();
+}
+
+function resolveFinishSoFarIso(finishIso, fallbackIso = "", anchorIso = "") {
   if (!finishIso || !/^\d{4}-\d{2}-\d{2}$/.test(finishIso)) return fallbackIso || "";
   const [fy, fm, fd] = finishIso.split("-").map(Number);
   const finishDt = new Date(fy, fm - 1, fd);
-  const now = new Date();
-  const todayDt = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  if (finishDt > todayDt) {
-    return getLastWorkingDayBeforeTodayIso(now);
+  const refStr = anchorIso && /^\d{4}-\d{2}-\d{2}$/.test(anchorIso) ? anchorIso : getEffectiveReportingCutoffIso();
+  const [ry, rm, rd] = refStr.split("-").map(Number);
+  const refDt = new Date(ry, rm - 1, rd);
+  if (finishDt > refDt) {
+    return getLastWorkingDayBeforeTodayIso(refDt);
   }
   return finishIso;
 }
@@ -847,7 +875,8 @@ function resolveFinishSoFarIso(finishIso, fallbackIso = "") {
 function computeMilestoneRowMetrics(m, denominatorDays) {
   const denom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const activities = Number(m.activities) || 0;
-  const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar);
+  const anchorIso = getEffectiveReportingCutoffIso();
+  const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
   if (effectiveFinishSoFar) {
     m.finishSoFar = effectiveFinishSoFar;
   }
@@ -1216,6 +1245,7 @@ function renderMilestoneTracker() {
             const num = parseFloat(raw.replace(/[^0-9.]/g, ""));
             if (!isNaN(num)) ms[key] = num;
           }
+          refreshReportingCutoffOnActualUpdate();
         } else if (key === "actualPctDirect") {
           if (raw === "") {
             delete ms.actualDayOverride;
@@ -1226,6 +1256,7 @@ function renderMilestoneTracker() {
               ms.actualDayOverride = Number(((pctNum / 100) * denom / acts).toFixed(2));
             }
           }
+          refreshReportingCutoffOnActualUpdate();
         }
         saveMilestoneTrackerLocal();
         markUnsaved(true);
@@ -1246,7 +1277,12 @@ function renderMilestoneTracker() {
           delete ms.planDayOverride;
         }
         if (key === "start" || key === "finishSoFar") delete ms.planDayOverride;
-        if (key === "start" || key === "today") delete ms.actualDayOverride;
+        if (key === "start" || key === "today") {
+          delete ms.actualDayOverride;
+          if (key === "today" && inp.value) {
+            refreshReportingCutoffOnActualUpdate(inp.value);
+          }
+        }
         saveMilestoneTrackerLocal();
         markUnsaved(true);
         renderMilestoneTracker();
@@ -1844,6 +1880,25 @@ function injectStatusSlidesStyles() {
       background: linear-gradient(125deg, #6f1d6c 0%, #521350 62%, #3c0b3b 100%);
       border-bottom: 3px solid #c99a1e;
     }
+    .ws-seven-scopes-strip {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 0.45rem;
+      margin-bottom: 0.75rem;
+    }
+    .ws-scope-pill-card {
+      border-radius: 8px;
+      padding: 0.45rem 0.55rem;
+      text-align: center;
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+      cursor: pointer;
+      user-select: none;
+    }
+    .ws-scope-pill-card:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+    }
     .ws-slide-kpi-card {
       background: linear-gradient(180deg, #f8f1fa 0%, #f1e6f5 100%);
       border-left: 5px solid #a88938;
@@ -2235,10 +2290,6 @@ function injectProjectStatusSlideSection() {
 
     <div id="slideControlsUnifiedBar" class="ws-hscroll-toolbar align-items-center justify-content-between mb-3">
       <div id="projectSlideTabs" class="ws-slide-tabs-rail d-inline-flex flex-nowrap align-items-center flex-shrink-0">
-        <div class="d-inline-flex align-items-center gap-1 bg-white border rounded-pill px-2 py-1" title="Filter or switch Scope">
-          <i class="bi bi-layers-fill" style="color: #6f1d6c; font-size: 0.8rem;"></i>
-          <select id="projectSlideScopeSelect" class="form-select form-select-sm border-0 bg-transparent fw-bold py-0 ps-1 pe-4" style="color: #4a1047; font-size: 0.82rem; box-shadow: none; width: auto; max-width: 210px;"></select>
-        </div>
         <div class="ws-active-slide-pill d-inline-flex align-items-center gap-2">
           <span id="activeSlideStatusDot" class="ws-status-dot" style="background-color: #9fd674;"></span>
           <select id="projectSlideJumpSelect" class="ws-slide-jump-select" title="Jump directly to any page in this scope"></select>
@@ -2278,15 +2329,6 @@ function injectProjectStatusSlideSection() {
   mainEl.appendChild(sec);
 
   document.getElementById("approveSlidesBtn")?.addEventListener("click", approveAndPublishSlides);
-  document.getElementById("projectSlideScopeSelect")?.addEventListener("change", (e) => {
-    state.activeSlideScope = e.target.value || "__ALL__";
-    const slides = getVisibleSlidesForCurrentUser();
-    if (state.activeSlideScope !== "__ALL__") {
-      const firstMatchIdx = slides.findIndex((s) => getSlideScopeName(s) === state.activeSlideScope);
-      if (firstMatchIdx !== -1) state.activeProjectIndex = firstMatchIdx;
-    }
-    renderProjectSlideDeck();
-  });
   document.getElementById("projectSlideJumpSelect")?.addEventListener("change", (e) => {
     const idx = parseInt(e.target.value, 10);
     if (!isNaN(idx)) {
@@ -2615,6 +2657,50 @@ async function parseUploadedPptxSlides(file) {
   }
 
   return parsedSlides;
+}
+
+function getSevenScopeStatuses(slidesList, currentSlideObj) {
+  if (!Array.isArray(state.sevenScopeStatuses)) {
+    state.sevenScopeStatuses = JSON.parse(localStorage.getItem("weeklysync_seven_scope_statuses") || "null") || {};
+  }
+  const result = {};
+  DEFAULT_CBS_SLIDE_SCOPES.forEach((sc) => {
+    if (state.sevenScopeStatuses[sc]) {
+      result[sc] = state.sevenScopeStatuses[sc];
+      return;
+    }
+    const matching = (slidesList || []).filter((s) => getSlideScopeName(s) === sc);
+    if (matching.length > 0) {
+      const st = matching[0].statusBanner || "On track";
+      const colors = getStatusBadgeStyle(st);
+      const shortLabel = /delayed|overdue|blocked|behind/i.test(st)
+        ? "Delayed"
+        : /progress|risk|warning|amber/i.test(st) && !/green|on track/i.test(st)
+        ? "In Progress"
+        : "On Track";
+      result[sc] = { label: shortLabel, bg: colors.bg, fg: colors.fg, pptFill: colors.pptFill, pptColor: colors.pptColor };
+    } else {
+      result[sc] = { label: "On Track", bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" };
+    }
+  });
+  return result;
+}
+
+function cycleSevenScopeStatus(scopeName) {
+  if (!canCurrentUserEdit()) return;
+  const statesCycle = [
+    { label: "On Track", bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" },
+    { label: "In Progress", bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" },
+    { label: "Delayed", bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" }
+  ];
+  const map = getSevenScopeStatuses(state.draftProjectSlides);
+  const cur = map[scopeName] || statesCycle[0];
+  const curIdx = statesCycle.findIndex((x) => x.label === cur.label);
+  const next = statesCycle[(curIdx + 1) % statesCycle.length];
+  state.sevenScopeStatuses[scopeName] = next;
+  localStorage.setItem("weeklysync_seven_scope_statuses", JSON.stringify(state.sevenScopeStatuses));
+  saveSlideDraftLocally(true);
+  renderProjectSlideDeck();
 }
 
 function getStatusBadgeStyle(statusText) {
@@ -2961,6 +3047,21 @@ function renderProjectSlideDeck() {
       </div>
 
       <div class="p-3 bg-white">
+        <div class="ws-seven-scopes-strip" id="sevenScopesStatusStrip">
+          ${DEFAULT_CBS_SLIDE_SCOPES.map((scName) => {
+            const stInfo = getSevenScopeStatuses(slidesList, p)[scName];
+            const isCurrent = scName === currentScopeName;
+            return `
+              <div class="ws-scope-pill-card"
+                   data-seven-scope="${scName}"
+                   style="background-color: ${stInfo.bg}; color: ${stInfo.fg}; ${isCurrent ? "outline: 2px solid #4a1047;" : ""}"
+                   title="${editable ? `${scName}: ${stInfo.label} (click to toggle Green / Amber / Red)` : `${scName}: ${stInfo.label}`}">
+                <div class="fw-bold text-truncate" style="font-size: 0.78rem;">${scName}</div>
+                <div class="fw-semibold" style="font-size: 0.68rem; opacity: 0.92;">${stInfo.label}</div>
+              </div>
+            `;
+          }).join("")}
+        </div>
         ${
           editable
             ? `<div class="d-flex justify-content-end align-items-center gap-2 mb-2">
@@ -3212,6 +3313,20 @@ function renderProjectSlideDeck() {
         discardBtn?.classList.remove("d-none");
       }
     };
+
+    canvasEl.querySelectorAll("[data-seven-scope]")?.forEach((cardEl) => {
+      cardEl.addEventListener("click", () => {
+        const sc = cardEl.dataset.sevenScope;
+        if (!sc) return;
+        const matchIdx = slidesList.findIndex((s) => getSlideScopeName(s) === sc);
+        if (matchIdx !== -1 && matchIdx !== state.activeProjectIndex) {
+          state.activeProjectIndex = matchIdx;
+          renderProjectSlideDeck();
+        } else if (editable) {
+          cycleSevenScopeStatus(sc);
+        }
+      });
+    });
 
     document.getElementById("quickStatusColorSelect")?.addEventListener("change", (e) => {
       if (!e.target.value) return;
@@ -3633,8 +3748,35 @@ async function exportOfficialCbeSlidesPptx() {
       valign: "middle"
     });
 
+    const sevenMap = getSevenScopeStatuses(slidesToExport, p);
+    const scopeBoxW = 1.74;
+    const scopeGap = 0.09;
+    const scopeStartX = 0.28;
+    DEFAULT_CBS_SLIDE_SCOPES.forEach((scName, sIdx) => {
+      const sInfo = sevenMap[scName] || { label: "On Track", pptFill: "9FD674", pptColor: "162908" };
+      const sx = scopeStartX + sIdx * (scopeBoxW + scopeGap);
+      slide.addShape(pptx.ShapeType.rect, {
+        x: sx,
+        y: 1.03,
+        w: scopeBoxW,
+        h: 0.44,
+        fill: { color: sInfo.pptFill }
+      });
+      slide.addText(`${scName} (${sInfo.label})`, {
+        x: sx,
+        y: 1.03,
+        w: scopeBoxW,
+        h: 0.44,
+        fontSize: 8.2,
+        bold: true,
+        color: sInfo.pptColor,
+        align: "center",
+        valign: "middle"
+      });
+    });
+
     const rowsCount = p.kpiRows.length;
-    const cardY = 1.08;
+    const cardY = 1.55;
     const cardH = rowsCount >= 3 ? 1.38 : 1.25;
     const cardsSpec = [
       { x: 0.28, w: 2.38 },
@@ -6017,7 +6159,8 @@ function recalculateMainTaskRollups(rawRows) {
   const durCol = cols.find((k) => /duration/i.test(k));
   const startCol = cols.find((k) => /^start/i.test(k));
   const finishCol = cols.find((k) => /^finish|^end/i.test(k));
-  const today = new Date();
+  const [ry, rm, rd] = getEffectiveReportingCutoffIso().split("-").map(Number);
+  const today = new Date(ry || 2026, (rm || 12) - 1, rd || 5);
 
   let overallActivityDays = 0;
 
@@ -6763,6 +6906,9 @@ function bindEvents() {
       }
 
       if (synced) {
+        refreshReportingCutoffOnActualUpdate(toLocalIsoDate(new Date(updatedAt)));
+        renderMilestoneTracker();
+        renderWorkspace();
         const updatedEl = document.getElementById("kpiUpdated");
         if (updatedEl) updatedEl.textContent = new Date(updatedAt).toLocaleString();
         markUnsaved(false);
