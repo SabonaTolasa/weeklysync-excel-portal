@@ -3675,13 +3675,13 @@ function openRearrangeSlidesModal() {
         <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
           <div class="modal-header text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
             <h5 class="modal-title fw-bold">
-              <i class="bi bi-arrow-down-up me-2" style="color: #f2c94c;"></i>Rearrange Status Slides &amp; Scopes
+              <i class="bi bi-arrow-down-up me-2" style="color: #f2c94c;"></i>Rearrange Status Slides
             </h5>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
           <div class="modal-body p-3">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 small text-muted">
-              <span>Reorder slides or assign any slide page to a different <strong>Scope</strong>.</span>
+              <span>Drag or use controls to reorder slide pages.</span>
               <button type="button" id="reverseAllSlidesOrderBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3">
                 <i class="bi bi-arrow-repeat"></i> Reverse All Order
               </button>
@@ -3718,7 +3718,6 @@ function renderRearrangeSlidesList() {
 
   const slides = state.draftProjectSlides;
   const total = slides.length;
-  const scopes = getUniqueSlideScopes(slides, true);
   let dragFromIdx = null;
 
   const moveSlide = (fromIdx, toIdx) => {
@@ -3735,7 +3734,6 @@ function renderRearrangeSlidesList() {
   listEl.innerHTML = "";
   slides.forEach((proj, idx) => {
     const stColors = getStatusBadgeStyle(proj.statusBanner);
-    const curScope = getSlideScopeName(proj);
     const row = document.createElement("div");
     row.className = "ws-rearrange-item p-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2";
     row.draggable = true;
@@ -3761,26 +3759,14 @@ function renderRearrangeSlidesList() {
       `<option value="${i}" ${i === idx ? "selected" : ""}>#${i + 1}</option>`
     ).join("");
 
-    const scopeOptions = scopes.map((sc) =>
-      `<option value="${sc}" ${sc === curScope ? "selected" : ""}>${sc}</option>`
-    ).join("");
-
     row.innerHTML = `
-      <div class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 240px;">
+      <div class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 220px;">
         <i class="bi bi-grip-vertical text-muted" style="cursor: grab;" title="Drag to reorder"></i>
         <select class="form-select form-select-sm fw-bold" style="width: 72px;" data-pos-select="${idx}" title="Move directly to position">
           ${posOptions}
         </select>
         <span class="ws-status-dot" style="background-color: ${stColors.bg};"></span>
-        <div class="text-truncate flex-grow-1">
-          <div class="fw-semibold small text-dark text-truncate">${proj.projectName}</div>
-          <div class="d-flex align-items-center gap-1 mt-1">
-            <span class="text-muted" style="font-size: 0.7rem;">Scope:</span>
-            <select class="form-select form-select-sm py-0 px-2" style="width: auto; max-width: 170px; font-size: 0.72rem;" data-scope-assign="${idx}">
-              ${scopeOptions}
-            </select>
-          </div>
-        </div>
+        <div class="fw-semibold small text-dark text-truncate flex-grow-1">${proj.projectName}</div>
       </div>
       <div class="d-flex align-items-center gap-1 flex-shrink-0">
         <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-move-first="${idx}" ${idx === 0 ? "disabled" : ""} title="Move to First (#1)">
@@ -3800,11 +3786,6 @@ function renderRearrangeSlidesList() {
 
     row.querySelector("[data-pos-select]")?.addEventListener("change", (e) => {
       moveSlide(idx, parseInt(e.target.value, 10));
-    });
-    row.querySelector("[data-scope-assign]")?.addEventListener("change", (e) => {
-      proj.scopeName = e.target.value;
-      saveSlideDraftLocally(true);
-      renderProjectSlideDeck();
     });
     row.querySelector("[data-move-first]")?.addEventListener("click", () => moveSlide(idx, 0));
     row.querySelector("[data-move-up]")?.addEventListener("click", () => moveSlide(idx, idx - 1));
