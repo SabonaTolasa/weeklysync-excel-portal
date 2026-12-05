@@ -2454,9 +2454,23 @@ function injectProjectStatusSlideSection() {
           <i class="bi bi-upload"></i> Import
         </label>
         <input type="file" id="importPptxInput" accept=".pptx" class="d-none" />
-        <button type="button" id="addProjectSlideBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none" title="Add slide page(s)">
-          <i class="bi bi-plus-circle"></i> Add
-        </button>
+        <div id="addSlideOrScopeDropdownWrap" class="dropdown d-inline-flex d-none">
+          <button type="button" id="addProjectSlideBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" title="Add Scope or Add Slide">
+            <i class="bi bi-plus-circle"></i> Add
+          </button>
+          <ul class="dropdown-menu shadow-lg border rounded-3 py-1" style="min-width: 175px; font-size: 0.83rem; z-index: 1080 !important;">
+            <li>
+              <button type="button" id="menuAddScopeBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold">
+                <i class="bi bi-tag-fill" style="color: #6f1d6c;"></i> Add Scope
+              </button>
+            </li>
+            <li>
+              <button type="button" id="menuAddSlideBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold">
+                <i class="bi bi-easel2-fill" style="color: #6f1d6c;"></i> Add Slide
+              </button>
+            </li>
+          </ul>
+        </div>
         <button type="button" id="rearrangeSlidesBtn" class="btn btn-sm btn-outline-cbe rounded-pill px-3 d-none" title="Reorder slides">
           <i class="bi bi-arrow-down-up"></i> Order
         </button>
@@ -2511,7 +2525,36 @@ function injectProjectStatusSlideSection() {
   document.getElementById("discardSlideDraftBtn")?.addEventListener("click", discardSlideDraft);
   document.getElementById("exportOfficialDeckBtn")?.addEventListener("click", exportOfficialCbeSlidesPptx);
 
-  document.getElementById("addProjectSlideBtn")?.addEventListener("click", openAddScopedSlideModal);
+  const addMenuTrigger = document.getElementById("addProjectSlideBtn");
+  if (addMenuTrigger && window.bootstrap?.Dropdown) {
+    window.bootstrap.Dropdown.getOrCreateInstance(addMenuTrigger, { popperConfig: { strategy: "fixed" } });
+  }
+  document.getElementById("menuAddScopeBtn")?.addEventListener("click", () => {
+    if (!canCurrentUserEdit()) return;
+    const rawName = prompt("Enter Scope Name to display on the slide (e.g. Digital, Integration, Core):");
+    if (!rawName || !rawName.trim()) return;
+    const scopeName = rawName.trim();
+    const statusChoice = prompt(
+      "Select initial status (Pending, On Track, In Progress, Delayed):",
+      "Pending"
+    );
+    const stNorm = String(statusChoice || "Pending").trim().toLowerCase();
+    const statusObj = /on\s*track|green/i.test(stNorm)
+      ? { label: "On Track", bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" }
+      : /progress|amber|yellow/i.test(stNorm)
+      ? { label: "In Progress", bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" }
+      : /delay|red/i.test(stNorm)
+      ? { label: "Delayed", bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" }
+      : { label: "Pending", bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" };
+
+    registerCustomSlideScope(scopeName);
+    const draftMap = getDraftScopeStatusesMap();
+    draftMap[scopeName] = statusObj;
+    saveDraftScopeStatusesMap(draftMap);
+    saveSlideDraftLocally(true);
+    renderProjectSlideDeck();
+  });
+  document.getElementById("menuAddSlideBtn")?.addEventListener("click", openAddScopedSlideModal);
 
   document.getElementById("deleteProjectSlideBtn")?.addEventListener("click", () => {
     if (!canCurrentUserEdit()) return;
@@ -3075,7 +3118,7 @@ function renderProjectSlideDeck() {
 
   if (approvalBar) approvalBar.classList.toggle("d-none", !editable);
   document.getElementById("importPptxLabel")?.classList.toggle("d-none", !editable);
-  document.getElementById("addProjectSlideBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("addSlideOrScopeDropdownWrap")?.classList.toggle("d-none", !editable);
   document.getElementById("rearrangeSlidesBtn")?.classList.toggle("d-none", !editable || slidesList.length < 2);
   document.getElementById("deleteProjectSlideBtn")?.classList.toggle("d-none", !editable);
 
@@ -3503,11 +3546,7 @@ function renderProjectSlideDeck() {
       cardEl.addEventListener("click", () => {
         const sc = cardEl.dataset.sevenScope;
         if (!sc) return;
-        const matchIdx = slidesList.findIndex((s) => getSlideScopeName(s) === sc);
-        if (matchIdx !== -1 && matchIdx !== state.activeProjectIndex) {
-          state.activeProjectIndex = matchIdx;
-          renderProjectSlideDeck();
-        } else if (editable) {
+        if (editable) {
           cycleSevenScopeStatus(sc);
         }
       });
