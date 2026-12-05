@@ -388,6 +388,7 @@ function getDraftSlideScopesList() {
 }
 
 function getSlideScopesList() {
+  if (!_stateInitialized) return getDefaultScopeListFallback();
   return canCurrentUserEdit() ? getDraftSlideScopesList() : getPublishedSlideScopesList();
 }
 
