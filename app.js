@@ -1015,13 +1015,14 @@ function resolveFinishSoFarIso(finishIso, fallbackIso = "", anchorIso = "") {
 function computeMilestoneRowMetrics(m, denominatorDays) {
   const denom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const activities = Number(m.activities) || 0;
-  const anchorIso = getEffectiveReportingCutoffIso();
-  const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
-  if (effectiveFinishSoFar) {
-    m.finishSoFar = effectiveFinishSoFar;
+  if (typeof m._committedPlannedPct !== "number" || isNaN(m._committedPlannedPct)) {
+    const anchorIso = getEffectiveReportingCutoffIso();
+    const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
+    if (effectiveFinishSoFar) m.finishSoFar = effectiveFinishSoFar;
+    const initPlanDay = countWorkingDaysMonToFri(m.start, effectiveFinishSoFar);
+    m._committedPlannedPct = Number((((initPlanDay * activities) / denom) * 100).toFixed(2));
   }
-  delete m.planDayOverride;
-  const planDay = countWorkingDaysMonToFri(m.start, effectiveFinishSoFar);
+  const planDay = countWorkingDaysMonToFri(m.start, m.finishSoFar || m.finish);
   const actualDay =
     typeof m.actualDayOverride === "number" && !isNaN(m.actualDayOverride)
       ? m.actualDayOverride
@@ -1029,9 +1030,11 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
 
   const totalPlannedDate = planDay * activities;
   const totalActualDate = actualDay * activities;
-  const plannedCompletedRaw = ((planDay * activities) / denom) * 100;
+  const plannedCompleted = Number(m._committedPlannedPct.toFixed(2));
+  const plannedCompletedRaw = (plannedCompleted / 100) * denom;
   const actualCompletedRaw = ((actualDay * activities) / denom) * 100;
-  const deviationRaw = plannedCompletedRaw - actualCompletedRaw;
+  const actualCompleted = Number(actualCompletedRaw.toFixed(2));
+  const deviationRaw = plannedCompleted - actualCompleted;
 
   return {
     planDay,
@@ -1041,10 +1044,59 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
     plannedCompletedRaw,
     actualCompletedRaw,
     deviationRaw,
-    plannedCompleted: Number(plannedCompletedRaw.toFixed(2)),
-    actualCompleted: Number(actualCompletedRaw.toFixed(2)),
+    plannedCompleted,
+    actualCompleted,
     deviation: Number(deviationRaw.toFixed(2))
   };
+}
+
+function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
+  if (cutoffIso && /^\d{4}-\d{2}-\d{2}$/.test(cutoffIso) && state.milestoneTracker) {
+    state.milestoneTracker.reportingCutoffDate = cutoffIso;
+  }
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const anchorIso = getEffectiveReportingCutoffIso();
+  const [ry, rm, rd] = anchorIso.split("-").map(Number);
+  const today = new Date(ry || 2026, (rm || 12) - 1, rd || 5);
+
+  // 1) Commit Summary milestone planned % only for rows with actual changes (or uninitialized rows)
+  (state.milestoneTracker?.scopes || []).forEach((sc) => {
+    (sc.milestones || []).forEach((m) => {
+      if (m._actualChangedByEditor || typeof m._committedPlannedPct !== "number") {
+        const effFinish = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
+        if (effFinish) m.finishSoFar = effFinish;
+        const planDay = countWorkingDaysMonToFri(m.start, effFinish);
+        const acts = Number(m.activities) || 0;
+        const rawPlan = ((planDay * acts) / denom) * 100;
+        m._committedPlannedPct = Number(rawPlan.toFixed(2));
+        delete m._actualChangedByEditor;
+      }
+    });
+  });
+  saveMilestoneTrackerLocal();
+
+  // 2) Commit Main Excel WBS planned % only for rows where actual value changed by editor (or uninitialized rows)
+  Object.values(state.sheets || {}).forEach((rows) => {
+    if (!Array.isArray(rows) || rows.length === 0) return;
+    const cols = Object.keys(rows[0]);
+    const startCol = cols.find((k) => /^start/i.test(k));
+    const finishCol = cols.find((k) => /^finish|^end/i.test(k));
+    const planCol = cols.find((k) => /%\s*plan/i.test(k));
+    rows.forEach((r) => {
+      if (r._actualChangedByEditor || typeof r._committedPlanPct !== "number") {
+        const autoPlan = calcMainExcelPlannedPct(startCol && r[startCol], finishCol && r[finishCol], today);
+        const rawPlanCol = planCol ? parseFloat(String(r[planCol] || "").replace(/[^0-9.-]/g, "")) : NaN;
+        if (autoPlan !== null) {
+          r._committedPlanPct = Number(autoPlan);
+        } else if (!isNaN(rawPlanCol)) {
+          r._committedPlanPct = Number(rawPlanCol);
+        } else {
+          r._committedPlanPct = 0;
+        }
+        delete r._actualChangedByEditor;
+      }
+    });
+  });
 }
 
 function injectMilestoneTrackerSection() {
@@ -1385,7 +1437,7 @@ function renderMilestoneTracker() {
             const num = parseFloat(raw.replace(/[^0-9.]/g, ""));
             if (!isNaN(num)) ms[key] = num;
           }
-          refreshReportingCutoffOnActualUpdate();
+          ms._actualChangedByEditor = true;
         } else if (key === "actualPctDirect") {
           if (raw === "") {
             delete ms.actualDayOverride;
@@ -1396,7 +1448,7 @@ function renderMilestoneTracker() {
               ms.actualDayOverride = Number(((pctNum / 100) * denom / acts).toFixed(2));
             }
           }
-          refreshReportingCutoffOnActualUpdate();
+          ms._actualChangedByEditor = true;
         }
         saveMilestoneTrackerLocal();
         markUnsaved(true);
@@ -1420,7 +1472,7 @@ function renderMilestoneTracker() {
         if (key === "start" || key === "today") {
           delete ms.actualDayOverride;
           if (key === "today" && inp.value) {
-            refreshReportingCutoffOnActualUpdate(inp.value);
+            ms._actualChangedByEditor = true;
           }
         }
         saveMilestoneTrackerLocal();
@@ -1522,10 +1574,11 @@ const wsDecimalValueLabelsPlugin = {
           const tx = props.x + Math.cos(midAngle) * r;
           const ty = props.y + Math.sin(midAngle) * r;
 
-          ctx.lineWidth = 3.5;
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.95)";
+          ctx.font = "800 12px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+          ctx.fillStyle = "#ffffff";
+          ctx.strokeStyle = "rgba(17, 24, 39, 0.72)";
+          ctx.lineWidth = 3;
           ctx.strokeText(decimalText, tx, ty);
-          ctx.fillStyle = sliceColor;
           ctx.fillText(decimalText, tx, ty);
         } else {
           const pos = element.tooltipPosition();
@@ -1570,6 +1623,14 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
           label: "%Actual Completed",
           data: [totalActualPct],
           backgroundColor: "#10b981",
+          borderRadius: 6,
+          barPercentage: 0.45,
+          categoryPercentage: 0.55
+        },
+        {
+          label: "Deviation",
+          data: [Number(Math.abs(totalDeviationPct).toFixed(2))],
+          backgroundColor: "#dc3545",
           borderRadius: 6,
           barPercentage: 0.45,
           categoryPercentage: 0.55
@@ -5243,8 +5304,16 @@ function renderExecBrief() {
 
   const homeSec = document.getElementById("homeSection");
   const execCard = briefEl.closest(".card") || briefEl.closest(".alert") || briefEl.parentElement?.parentElement;
-  if (homeSec && execCard && execCard.parentElement === homeSec && homeSec.firstElementChild !== execCard) {
-    homeSec.prepend(execCard);
+  const summaryCard = document.getElementById("milestoneTrackerCard");
+  const mainExcelHdr = document.getElementById("mainExcelSectionHeader") || document.getElementById("kpiRow");
+  if (homeSec && execCard && execCard.parentElement === homeSec) {
+    if (summaryCard && summaryCard.parentElement === homeSec) {
+      if (summaryCard.nextElementSibling !== execCard) {
+        summaryCard.insertAdjacentElement("afterend", execCard);
+      }
+    } else if (mainExcelHdr && mainExcelHdr.parentElement === homeSec && mainExcelHdr.previousElementSibling !== execCard) {
+      homeSec.insertBefore(execCard, mainExcelHdr);
+    }
   }
 
   const text = String(state.execBrief || "").trim();
@@ -6354,8 +6423,11 @@ function recalculateMainTaskRollups(rawRows) {
       durDays = existingDur;
     }
 
-    const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
-    const planPct = autoPlan !== null ? autoPlan : (!isNaN(node.planNum) ? node.planNum : 0);
+    if (typeof node.row._committedPlanPct !== "number" || isNaN(node.row._committedPlanPct)) {
+      const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
+      node.row._committedPlanPct = autoPlan !== null ? autoPlan : (!isNaN(node.planNum) ? Number(node.planNum) : 0);
+    }
+    const planPct = Number(node.row._committedPlanPct);
     const actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
 
     node.durDays = durDays;
@@ -6634,6 +6706,7 @@ function renderActiveTable() {
             pctSpan.textContent = formatted;
             if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
               state.sheets[state.activeSheet][node.index][col] = formatted;
+              state.sheets[state.activeSheet][node.index]._actualChangedByEditor = true;
               markUnsaved(true);
               renderWorkspace();
             }
@@ -7079,7 +7152,7 @@ function bindEvents() {
       }
 
       if (synced) {
-        refreshReportingCutoffOnActualUpdate(toLocalIsoDate(new Date(updatedAt)));
+        commitPlannedOnSuccessfulPublish(toLocalIsoDate(new Date(updatedAt)));
         renderMilestoneTracker();
         renderWorkspace();
         const updatedEl = document.getElementById("kpiUpdated");
@@ -7635,6 +7708,7 @@ function renderDashboardStatusCharts() {
     }
   });
 
+  const posDevPct = Number(Math.abs(planPct - actualPct).toFixed(2));
   if (statusPieChartInstance) statusPieChartInstance.destroy();
   statusPieChartInstance = new window.Chart(pieCanvas, {
     plugins: [wsDecimalValueLabelsPlugin],
@@ -7642,13 +7716,13 @@ function renderDashboardStatusCharts() {
     data: {
       labels: [
         `%Actual Completed (${actualPct}%)`,
-        `Deviation (Actual - Plan) (${deviationPct >= 0 ? "+" : ""}${deviationPct}%)`,
+        `Deviation (${posDevPct}%)`,
         `Remaining (${remainingPct}%)`
       ],
       datasets: [
         {
-          data: [actualPct, Math.abs(deviationPct), remainingPct],
-          backgroundColor: ["#6f1d6c", deviationPct < 0 ? "#dc3545" : "#0dcaf0", "#e5e7eb"],
+          data: [actualPct, posDevPct, remainingPct],
+          backgroundColor: ["#6f1d6c", "#dc3545", "#d97706"],
           borderWidth: 2,
           borderColor: "#ffffff"
         }
