@@ -2938,12 +2938,11 @@ function getStatusBadgeStyle(statusText) {
 
 function openAddScopedSlideModal() {
   if (!canCurrentUserEdit()) return;
-  const existingScopes = getUniqueSlideScopes(state.draftProjectSlides, true);
   const currentActiveSlide = state.draftProjectSlides[state.activeProjectIndex];
   const defaultScope =
     state.activeSlideScope && state.activeSlideScope !== "__ALL__"
       ? state.activeSlideScope
-      : getSlideScopeName(currentActiveSlide) || existingScopes[0] || "Transact Main";
+      : getSlideScopeName(currentActiveSlide) || getSlideScopesList()[0] || "Transact Main";
 
   let modal = document.getElementById("addScopedSlideModal");
   if (!modal) {
@@ -2952,40 +2951,25 @@ function openAddScopedSlideModal() {
     modal.className = "modal fade";
     modal.tabIndex = -1;
     modal.innerHTML = `
-      <div class="modal-dialog modal-dialog-centered" style="max-width: 460px;">
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 420px;">
         <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
           <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
             <h6 class="modal-title fw-bold mb-0">
-              <i class="bi bi-plus-circle-fill me-2" style="color: #f2c94c;"></i>Add Slide Page(s) Under Scope
+              <i class="bi bi-easel2-fill me-2" style="color: #f2c94c;"></i>Add Slide Page(s)
             </h6>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
           <div class="modal-body p-3">
             <form id="addScopedSlideForm" class="vstack gap-3">
-              <div>
-                <label class="form-label small fw-semibold mb-1">1. Choose Scope or Create New Scope</label>
-                <select id="newSlideScopeModeSelect" class="form-select form-select-sm mb-2"></select>
-                <input type="text" id="newSlideCustomScopeInput" class="form-control form-control-sm d-none" placeholder="New scope name (e.g. Digital, IRIS)..." />
-              </div>
               <div class="row g-2">
                 <div class="col-8">
-                  <label class="form-label small fw-semibold mb-1">2. Base Slide Title</label>
-                  <input type="text" id="newSlidePageTitleInput" class="form-control form-control-sm" placeholder="e.g. Transact Main" required />
+                  <label class="form-label small fw-semibold mb-1">Slide Title</label>
+                  <input type="text" id="newSlidePageTitleInput" class="form-control form-control-sm" placeholder="e.g. Weekly Integration Status" required />
                 </div>
                 <div class="col-4">
                   <label class="form-label small fw-semibold mb-1">Pages Count</label>
-                  <input type="number" id="newSlidePageCountInput" class="form-control form-control-sm fw-bold" min="1" max="50" value="1" required title="Create 1, 10, 20, etc. pages at once under this scope" />
+                  <input type="number" id="newSlidePageCountInput" class="form-control form-control-sm fw-bold" min="1" max="50" value="1" required />
                 </div>
-              </div>
-              <div>
-                <label class="form-label small fw-semibold mb-1">3. Initial Status</label>
-                <select id="newSlideStatusSelect" class="form-select form-select-sm">
-                  <option value="Pending">Pending (Not Started)</option>
-                  <option value="On track">On track (Green)</option>
-                  <option value="IN PROGRESS" selected>IN PROGRESS (Amber)</option>
-                  <option value="DELAYED">DELAYED (Red)</option>
-                  <option value="OVERALL: Green">OVERALL: Green</option>
-                </select>
               </div>
               <button type="submit" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2">
                 <i class="bi bi-check2-circle me-1"></i>Create Slide Page(s)
@@ -2997,29 +2981,14 @@ function openAddScopedSlideModal() {
     `;
     document.body.appendChild(modal);
 
-    document.getElementById("newSlideScopeModeSelect")?.addEventListener("change", (e) => {
-      const customInp = document.getElementById("newSlideCustomScopeInput");
-      if (!customInp) return;
-      const isNew = e.target.value === "__NEW_SCOPE__";
-      customInp.classList.toggle("d-none", !isNew);
-      customInp.required = isNew;
-      if (isNew) {
-        customInp.focus();
-      } else {
-        const titleInp = document.getElementById("newSlidePageTitleInput");
-        if (titleInp) titleInp.value = e.target.value;
-      }
-    });
-
     document.getElementById("addScopedSlideForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
-      const modeVal = document.getElementById("newSlideScopeModeSelect").value;
-      const customVal = (document.getElementById("newSlideCustomScopeInput").value || "").trim();
-      const targetScope = modeVal === "__NEW_SCOPE__" ? (customVal || "Transact Main") : modeVal;
-      registerCustomSlideScope(targetScope);
+      const targetScope =
+        state.activeSlideScope && state.activeSlideScope !== "__ALL__"
+          ? state.activeSlideScope
+          : getSlideScopeName(state.draftProjectSlides[state.activeProjectIndex]) || getSlideScopesList()[0] || "Transact Main";
       const baseTitle = (document.getElementById("newSlidePageTitleInput").value || "").trim() || targetScope;
       const pageCount = Math.min(50, Math.max(1, parseInt(document.getElementById("newSlidePageCountInput").value, 10) || 1));
-      const statusBanner = document.getElementById("newSlideStatusSelect").value || "IN PROGRESS";
 
       const existingInScope = state.draftProjectSlides.filter((s) => getSlideScopeName(s) === targetScope);
       const templateSlide = existingInScope[existingInScope.length - 1] || state.draftProjectSlides[state.activeProjectIndex];
@@ -3037,7 +3006,7 @@ function openAddScopedSlideModal() {
           contractSigned: templateSlide?.contractSigned || "TBD",
           kickOff: templateSlide?.kickOff || "TBD",
           kickSubNote: templateSlide?.kickSubNote || "FORMAL PROJECT KICK-OFF HELD",
-          statusBanner,
+          statusBanner: templateSlide?.statusBanner || "On track",
           contractDetails: templateSlide?.contractDetails || "Contract Period: TBD | Value: TBD",
           weeklyActivities: ["Enter weekly activity..."],
           plannedActivities: [{ activity: "Milestone 1", weight: "10%", actual: "0%", remark: "In progress" }],
@@ -3050,7 +3019,6 @@ function openAddScopedSlideModal() {
         });
       }
 
-      // Insert right after the last page of the same scope so scope pages stay grouped together
       let insertIdx = state.draftProjectSlides.length;
       for (let i = state.draftProjectSlides.length - 1; i >= 0; i--) {
         if (getSlideScopeName(state.draftProjectSlides[i]) === targetScope) {
@@ -3059,7 +3027,6 @@ function openAddScopedSlideModal() {
         }
       }
       state.draftProjectSlides.splice(insertIdx, 0, ...createdBatch);
-      state.activeSlideScope = targetScope;
       state.activeProjectIndex = insertIdx;
 
       saveSlideDraftLocally(true);
@@ -3068,28 +3035,6 @@ function openAddScopedSlideModal() {
     });
   }
 
-  const scopeSel = document.getElementById("newSlideScopeModeSelect");
-  const customInp = document.getElementById("newSlideCustomScopeInput");
-  if (scopeSel) {
-    scopeSel.innerHTML = "";
-    existingScopes.forEach((sc) => {
-      const count = state.draftProjectSlides.filter((s) => getSlideScopeName(s) === sc).length;
-      const opt = document.createElement("option");
-      opt.value = sc;
-      opt.textContent = `${sc} (${count}p)`;
-      if (sc === defaultScope) opt.selected = true;
-      scopeSel.appendChild(opt);
-    });
-    const newOpt = document.createElement("option");
-    newOpt.value = "__NEW_SCOPE__";
-    newOpt.textContent = "+ New Scope...";
-    scopeSel.appendChild(newOpt);
-  }
-  if (customInp) {
-    customInp.value = "";
-    customInp.classList.add("d-none");
-    customInp.required = false;
-  }
   const titleInp = document.getElementById("newSlidePageTitleInput");
   if (titleInp) {
     titleInp.value = defaultScope;
