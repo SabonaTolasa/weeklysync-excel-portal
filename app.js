@@ -6079,7 +6079,16 @@ async function publishPortalStateToCloud(publisherName) {
 }
 
 function canCurrentUserEdit() {
-  return state.user?.role === "Developer" || state.user?.role === "Manager";
+  let role = "";
+  if (typeof state !== "undefined" && state && state.user) {
+    role = state.user.role || "";
+  } else {
+    try {
+      const savedSession = JSON.parse(localStorage.getItem("weeklysync_session") || "null");
+      role = savedSession?.role || "";
+    } catch (_) {}
+  }
+  return role === "Developer" || role === "Manager";
 }
 
 function isDeveloperAdmin() {
