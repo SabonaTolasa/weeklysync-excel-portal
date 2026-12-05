@@ -1508,7 +1508,7 @@ const wsDecimalValueLabelsPlugin = {
       meta.data.forEach((element, index) => {
         const rawVal = Number(dataset.data[index]);
         if (isNaN(rawVal)) return;
-        const decimalText = (rawVal / 100).toFixed(2);
+        const decimalText = `${rawVal.toFixed(2)}%`;
         const bgColors = Array.isArray(dataset.backgroundColor)
           ? dataset.backgroundColor
           : [dataset.backgroundColor];
@@ -3197,22 +3197,25 @@ function renderProjectSlideDeck() {
           </div>
         </div>
 
-        <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
-          <div class="d-flex flex-nowrap align-items-center gap-1">
-            <div id="overallStatusCycleBadge"
-                 class="px-3 py-1.5 fw-bold text-center text-nowrap d-flex flex-column align-items-center justify-content-center"
-                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 164px; border-radius: 6px; line-height: 1.15; ${editable ? "cursor: pointer; user-select: none;" : ""}"
-                 title="${editable ? "Click to cycle Overall status (Pending → On Track → In Progress → Delayed)" : "Overall slide status"}">
-              <span style="font-size: 0.62rem; letter-spacing: 0.08em; opacity: 0.85;">OVERALL</span>
-              <span id="overallStatusLabelText" style="font-size: 0.88rem;">${p.statusBanner ? String(p.statusBanner).replace(/^OVERALL\s*:\s*/i, "") : "NONE"}</span>
-            </div>
-            ${
-              editable
-                ? `<button type="button" id="cancelOverallStatusBtn" class="btn btn-sm btn-outline-light py-1 px-2" style="border-radius: 6px; font-size: 0.75rem;" title="Clear / Cancel Overall status">
-                    <i class="bi bi-x-lg"></i>
-                  </button>`
-                : ""
-            }
+        <div class="d-flex flex-column align-items-end gap-1" style="max-width: 58%;">
+          <div class="ws-seven-scopes-strip mb-0 justify-content-end" id="sevenScopesStatusStrip">
+            ${getSlideScopesList().map((scName) => {
+              const stInfo = getSevenScopeStatuses(slidesList, p)[scName] || { label: "Pending", bg: "#e2e8f0", fg: "#334155" };
+              const isCurrent = scName === currentScopeName;
+              return `
+                <div class="ws-scope-pill-card position-relative"
+                     data-seven-scope="${scName}"
+                     style="background-color: ${stInfo.bg}; color: ${stInfo.fg}; ${isCurrent ? "outline: 2px solid #f2c94c;" : ""}"
+                     title="${editable ? `${scName}: ${stInfo.label} (click status to cycle Pending / On Track / In Progress / Delayed; click pencil to rename)` : `${scName}: ${stInfo.label}`}">
+                  <div class="d-flex align-items-center justify-content-center gap-1">
+                    <span class="fw-bold text-truncate" style="font-size: 0.68rem; max-width: 96px;" data-scope-label-text="${scName}">${String(scName || "").replace(/\s*\([^)]*\)/g, "").trim() || scName}</span>
+                    ${editable ? `<i class="bi bi-pencil-fill opacity-75" data-rename-scope="${scName}" style="font-size: 0.54rem; cursor: pointer;" title="Rename scope"></i>` : ""}
+                    ${editable ? `<i class="bi bi-x-circle-fill opacity-75" data-delete-scope="${scName}" style="font-size: 0.56rem; cursor: pointer;" title="Delete scope"></i>` : ""}
+                  </div>
+                  <div class="fw-semibold" style="font-size: 0.58rem; opacity: 0.92;">${stInfo.label}</div>
+                </div>
+              `;
+            }).join("")}
           </div>
           ${
             editable
@@ -3223,25 +3226,6 @@ function renderProjectSlideDeck() {
       </div>
 
       <div class="p-3 bg-white">
-        <div class="ws-seven-scopes-strip" id="sevenScopesStatusStrip">
-          ${getSlideScopesList().map((scName) => {
-            const stInfo = getSevenScopeStatuses(slidesList, p)[scName] || { label: "Pending", bg: "#e2e8f0", fg: "#334155" };
-            const isCurrent = scName === currentScopeName;
-            return `
-              <div class="ws-scope-pill-card position-relative"
-                   data-seven-scope="${scName}"
-                   style="background-color: ${stInfo.bg}; color: ${stInfo.fg}; ${isCurrent ? "outline: 2px solid #4a1047;" : ""}"
-                   title="${editable ? `${scName}: ${stInfo.label} (click status to cycle Pending / On Track / In Progress / Delayed; click pencil to rename)` : `${scName}: ${stInfo.label}`}">
-                <div class="d-flex align-items-center justify-content-center gap-1">
-                  <span class="fw-bold text-truncate" style="font-size: 0.71rem; max-width: 115px;" data-scope-label-text="${scName}">${String(scName || "").replace(/\s*\([^)]*\)/g, "").trim() || scName}</span>
-                  ${editable ? `<i class="bi bi-pencil-fill opacity-75" data-rename-scope="${scName}" style="font-size: 0.56rem; cursor: pointer;" title="Rename scope"></i>` : ""}
-                  ${editable ? `<i class="bi bi-x-circle-fill opacity-75" data-delete-scope="${scName}" style="font-size: 0.58rem; cursor: pointer;" title="Delete scope"></i>` : ""}
-                </div>
-                <div class="fw-semibold" style="font-size: 0.60rem; opacity: 0.9;">${stInfo.label}</div>
-              </div>
-            `;
-          }).join("")}
-        </div>
         ${
           editable
             ? `<div class="d-flex justify-content-end align-items-center gap-2 mb-2">
@@ -3527,25 +3511,6 @@ function renderProjectSlideDeck() {
           cycleSevenScopeStatus(sc);
         }
       });
-    });
-
-    document.getElementById("overallStatusCycleBadge")?.addEventListener("click", () => {
-      const overallCycle = ["PENDING", "ON TRACK", "IN PROGRESS", "DELAYED"];
-      const currentClean = String(p.statusBanner || "PENDING")
-        .replace(/^OVERALL\s*:\s*/i, "")
-        .trim()
-        .toUpperCase();
-      const idx = overallCycle.indexOf(currentClean);
-      const nextStatus = overallCycle[(idx + 1) % overallCycle.length];
-      p.statusBanner = nextStatus;
-      saveSlideDraftLocally(true);
-      renderProjectSlideDeck();
-    });
-
-    document.getElementById("cancelOverallStatusBtn")?.addEventListener("click", () => {
-      p.statusBanner = "PENDING";
-      saveSlideDraftLocally(true);
-      renderProjectSlideDeck();
     });
 
     document.getElementById("addKpiMetricRowBtn")?.addEventListener("click", () => {
