@@ -1310,8 +1310,8 @@ function renderMilestoneTracker() {
 
     (scope.milestones || []).forEach((m, mIdx) => {
       const calc = computeMilestoneRowMetrics(m, denom);
-      grandPlannedRaw += calc.plannedCompletedRaw;
-      grandActualRaw += calc.actualCompletedRaw;
+      grandPlannedRaw += calc.plannedCompleted;
+      grandActualRaw += calc.actualCompleted;
 
       const shortScope = scope.title.replace(/\s*Bank\s*/i, "").trim();
       const shortName = m.name.length > 22 ? m.name.slice(0, 22) + "…" : m.name;
