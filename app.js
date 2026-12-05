@@ -337,17 +337,13 @@ function getCustomSlideScopes() {
   }
 }
 
-function registerCustomSlideScope(scopeName) {
-  const clean = String(scopeName || "").trim();
-  if (!clean) return;
-  const allKnown = [...DEFAULT_CBS_SLIDE_SCOPES, ...getCustomSlideScopes()];
-  if (!allKnown.some((s) => s.toLowerCase() === clean.toLowerCase())) {
-    const next = [...getCustomSlideScopes(), clean];
-    localStorage.setItem("weeklysync_custom_slide_scopes", JSON.stringify(next));
-  }
-}
-
-function getAllowedSlideScopes() {
+function getSlideScopesList() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("weeklysync_slide_scopes_list") || "null");
+    if (Array.isArray(saved) && saved.length > 0) {
+      return saved.map((s) => String(s || "").trim()).filter(Boolean);
+    }
+  } catch (_) {}
   const seen = new Set();
   const out = [];
   [...DEFAULT_CBS_SLIDE_SCOPES, ...getCustomSlideScopes()].forEach((sc) => {
@@ -358,6 +354,66 @@ function getAllowedSlideScopes() {
     }
   });
   return out;
+}
+
+function saveSlideScopesList(list) {
+  const cleanList = [];
+  const seen = new Set();
+  (list || []).forEach((s) => {
+    const t = String(s || "").trim();
+    if (t && !seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase());
+      cleanList.push(t);
+    }
+  });
+  localStorage.setItem("weeklysync_slide_scopes_list", JSON.stringify(cleanList));
+  state.slideScopesList = cleanList;
+}
+
+function registerCustomSlideScope(scopeName) {
+  const clean = String(scopeName || "").trim();
+  if (!clean) return;
+  const current = getSlideScopesList();
+  if (!current.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+    saveSlideScopesList([...current, clean]);
+  }
+}
+
+function renameSlideScope(oldName, newName) {
+  const oldClean = String(oldName || "").trim();
+  const newClean = String(newName || "").trim();
+  if (!oldClean || !newClean || oldClean === newClean) return;
+
+  const list = getSlideScopesList().map((sc) =>
+    sc.toLowerCase() === oldClean.toLowerCase() ? newClean : sc
+  );
+  saveSlideScopesList(list);
+
+  // Migrate status entry to new scope name
+  getSevenScopeStatuses(state.draftProjectSlides);
+  if (state.sevenScopeStatuses && state.sevenScopeStatuses[oldClean]) {
+    state.sevenScopeStatuses[newClean] = state.sevenScopeStatuses[oldClean];
+    delete state.sevenScopeStatuses[oldClean];
+    localStorage.setItem("weeklysync_seven_scope_statuses", JSON.stringify(state.sevenScopeStatuses));
+  }
+
+  // Update any slides referencing old scope name
+  [state.draftProjectSlides, state.publishedProjectSlides].forEach((deck) => {
+    (deck || []).forEach((sl) => {
+      if (String(sl.scopeName || "").trim().toLowerCase() === oldClean.toLowerCase()) {
+        sl.scopeName = newClean;
+      }
+    });
+  });
+
+  if (state.activeSlideScope && state.activeSlideScope.toLowerCase() === oldClean.toLowerCase()) {
+    state.activeSlideScope = newClean;
+  }
+  saveSlideDraftLocally(true);
+}
+
+function getAllowedSlideScopes() {
+  return getSlideScopesList();
 }
 
 function normalizeToAllowedScope(rawScope) {
@@ -1882,7 +1938,7 @@ function injectStatusSlidesStyles() {
     }
     .ws-seven-scopes-strip {
       display: grid;
-      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
       gap: 0.45rem;
       margin-bottom: 0.75rem;
     }
@@ -2660,11 +2716,12 @@ async function parseUploadedPptxSlides(file) {
 }
 
 function getSevenScopeStatuses(slidesList, currentSlideObj) {
-  if (!Array.isArray(state.sevenScopeStatuses)) {
+  if (!state.sevenScopeStatuses || typeof state.sevenScopeStatuses !== "object" || Array.isArray(state.sevenScopeStatuses)) {
     state.sevenScopeStatuses = JSON.parse(localStorage.getItem("weeklysync_seven_scope_statuses") || "null") || {};
   }
+  const scopesList = getSlideScopesList();
   const result = {};
-  DEFAULT_CBS_SLIDE_SCOPES.forEach((sc) => {
+  scopesList.forEach((sc) => {
     if (state.sevenScopeStatuses[sc]) {
       result[sc] = state.sevenScopeStatuses[sc];
       return;
@@ -2673,14 +2730,16 @@ function getSevenScopeStatuses(slidesList, currentSlideObj) {
     if (matching.length > 0) {
       const st = matching[0].statusBanner || "On track";
       const colors = getStatusBadgeStyle(st);
-      const shortLabel = /delayed|overdue|blocked|behind/i.test(st)
+      const shortLabel = /pending|not started/i.test(st)
+        ? "Pending"
+        : /delayed|overdue|blocked|behind/i.test(st)
         ? "Delayed"
         : /progress|risk|warning|amber/i.test(st) && !/green|on track/i.test(st)
         ? "In Progress"
         : "On Track";
       result[sc] = { label: shortLabel, bg: colors.bg, fg: colors.fg, pptFill: colors.pptFill, pptColor: colors.pptColor };
     } else {
-      result[sc] = { label: "On Track", bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" };
+      result[sc] = { label: "Pending", bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" };
     }
   });
   return result;
@@ -2689,6 +2748,7 @@ function getSevenScopeStatuses(slidesList, currentSlideObj) {
 function cycleSevenScopeStatus(scopeName) {
   if (!canCurrentUserEdit()) return;
   const statesCycle = [
+    { label: "Pending", bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" },
     { label: "On Track", bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" },
     { label: "In Progress", bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" },
     { label: "Delayed", bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" }
@@ -2705,10 +2765,13 @@ function cycleSevenScopeStatus(scopeName) {
 
 function getStatusBadgeStyle(statusText) {
   const s = String(statusText || "").trim();
+  if (/^pending$|not started/i.test(s)) {
+    return { bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" };
+  }
   if (/delayed|overdue|blocked|critical|behind/i.test(s)) {
     return { bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" };
   }
-  if (/risk|warning|amber|pending|progress/i.test(s) && !/green|on track|held|completed/i.test(s)) {
+  if (/risk|warning|amber|progress/i.test(s) && !/green|on track|held|completed/i.test(s)) {
     return { bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" };
   }
   return { bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" };
@@ -2758,6 +2821,7 @@ function openAddScopedSlideModal() {
               <div>
                 <label class="form-label small fw-semibold mb-1">3. Initial Status</label>
                 <select id="newSlideStatusSelect" class="form-select form-select-sm">
+                  <option value="Pending">Pending (Not Started)</option>
                   <option value="On track">On track (Green)</option>
                   <option value="IN PROGRESS" selected>IN PROGRESS (Amber)</option>
                   <option value="DELAYED">DELAYED (Red)</option>
@@ -3009,10 +3073,6 @@ function renderProjectSlideDeck() {
           <div class="flex-grow-1" style="min-width: 0;">
             <div class="d-flex flex-nowrap align-items-center justify-content-between gap-3">
               <h4 class="fw-bold mb-0 text-white text-truncate" data-slide-field="projectName">${p.projectName}</h4>
-              <div class="d-inline-flex align-items-center gap-2 flex-shrink-0">
-                <span class="badge rounded-pill px-2 py-1 fw-bold" style="background-color: rgba(242, 201, 76, 0.24); color: #f2c94c; border: 1px solid rgba(242, 201, 76, 0.6); font-size: 0.74rem;" data-slide-field="scopeName" title="Click to rename this slide's Scope">${currentScopeName}</span>
-                <span class="badge rounded-pill px-2 py-1 fw-semibold" style="background-color: rgba(255,255,255,0.16); color: #ffffff; font-size: 0.74rem;">Page ${pageNumInScope} of ${pagesInCurrentScope.length}</span>
-              </div>
             </div>
             <div class="d-flex flex-nowrap align-items-center justify-content-between gap-3 small mt-1">
               <span class="text-white-50 fw-medium" data-slide-field="vendorLine">${p.vendorLine}</span>
@@ -3030,6 +3090,7 @@ function renderProjectSlideDeck() {
               editable
                 ? `<select id="quickStatusColorSelect" class="form-select form-select-sm bg-white text-dark" style="width: auto; font-size: 0.75rem;" title="Quick-switch status color">
                     <option value="">Status Color...</option>
+                    <option value="Pending">Gray (Pending)</option>
                     <option value="On track">Green (On track)</option>
                     <option value="OVERALL: Green">Green (OVERALL: Green)</option>
                     <option value="DELAYED">Red (DELAYED)</option>
@@ -3048,15 +3109,18 @@ function renderProjectSlideDeck() {
 
       <div class="p-3 bg-white">
         <div class="ws-seven-scopes-strip" id="sevenScopesStatusStrip">
-          ${DEFAULT_CBS_SLIDE_SCOPES.map((scName) => {
-            const stInfo = getSevenScopeStatuses(slidesList, p)[scName];
+          ${getSlideScopesList().map((scName) => {
+            const stInfo = getSevenScopeStatuses(slidesList, p)[scName] || { label: "Pending", bg: "#e2e8f0", fg: "#334155" };
             const isCurrent = scName === currentScopeName;
             return `
-              <div class="ws-scope-pill-card"
+              <div class="ws-scope-pill-card position-relative"
                    data-seven-scope="${scName}"
                    style="background-color: ${stInfo.bg}; color: ${stInfo.fg}; ${isCurrent ? "outline: 2px solid #4a1047;" : ""}"
-                   title="${editable ? `${scName}: ${stInfo.label} (click to toggle Green / Amber / Red)` : `${scName}: ${stInfo.label}`}">
-                <div class="fw-bold text-truncate" style="font-size: 0.78rem;">${scName}</div>
+                   title="${editable ? `${scName}: ${stInfo.label} (click status to cycle Pending / On Track / In Progress / Delayed; click pencil to rename)` : `${scName}: ${stInfo.label}`}">
+                <div class="d-flex align-items-center justify-content-center gap-1">
+                  <span class="fw-bold text-truncate" style="font-size: 0.78rem;" data-scope-label-text="${scName}">${scName}</span>
+                  ${editable ? `<i class="bi bi-pencil-fill opacity-75" data-rename-scope="${scName}" style="font-size: 0.62rem; cursor: pointer;" title="Rename scope"></i>` : ""}
+                </div>
                 <div class="fw-semibold" style="font-size: 0.68rem; opacity: 0.92;">${stInfo.label}</div>
               </div>
             `;
@@ -3313,6 +3377,19 @@ function renderProjectSlideDeck() {
         discardBtn?.classList.remove("d-none");
       }
     };
+
+    canvasEl.querySelectorAll("[data-rename-scope]")?.forEach((penEl) => {
+      penEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!editable) return;
+        const oldSc = penEl.dataset.renameScope;
+        const nextSc = prompt("Rename scope:", oldSc);
+        if (nextSc && nextSc.trim() && nextSc.trim() !== oldSc) {
+          renameSlideScope(oldSc, nextSc.trim());
+          renderProjectSlideDeck();
+        }
+      });
+    });
 
     canvasEl.querySelectorAll("[data-seven-scope]")?.forEach((cardEl) => {
       cardEl.addEventListener("click", () => {
@@ -3749,11 +3826,14 @@ async function exportOfficialCbeSlidesPptx() {
     });
 
     const sevenMap = getSevenScopeStatuses(slidesToExport, p);
-    const scopeBoxW = 1.74;
-    const scopeGap = 0.09;
+    const allSlideScopes = getSlideScopesList();
+    const totalScopeBoxes = Math.max(1, allSlideScopes.length);
+    const scopeGap = 0.08;
     const scopeStartX = 0.28;
-    DEFAULT_CBS_SLIDE_SCOPES.forEach((scName, sIdx) => {
-      const sInfo = sevenMap[scName] || { label: "On Track", pptFill: "9FD674", pptColor: "162908" };
+    const totalAvailW = 12.77;
+    const scopeBoxW = (totalAvailW - scopeGap * (totalScopeBoxes - 1)) / totalScopeBoxes;
+    allSlideScopes.forEach((scName, sIdx) => {
+      const sInfo = sevenMap[scName] || { label: "Pending", pptFill: "E2E8F0", pptColor: "334155" };
       const sx = scopeStartX + sIdx * (scopeBoxW + scopeGap);
       slide.addShape(pptx.ShapeType.rect, {
         x: sx,
@@ -3767,7 +3847,7 @@ async function exportOfficialCbeSlidesPptx() {
         y: 1.03,
         w: scopeBoxW,
         h: 0.44,
-        fontSize: 8.2,
+        fontSize: totalScopeBoxes > 7 ? 7.4 : 8.2,
         bold: true,
         color: sInfo.pptColor,
         align: "center",
@@ -5588,6 +5668,13 @@ function normalizeSheetsMap(rawSheets) {
           state.deletedSheets = Array.from(new Set([...(state.deletedSheets || []), ...rows[0].deletedSheets]));
           localStorage.setItem("weeklysync_deleted_sheets", JSON.stringify(state.deletedSheets));
         }
+        if (Array.isArray(rows[0].slideScopesList) && rows[0].slideScopesList.length > 0) {
+          saveSlideScopesList(rows[0].slideScopesList);
+        }
+        if (rows[0].sevenScopeStatuses && typeof rows[0].sevenScopeStatuses === "object") {
+          state.sevenScopeStatuses = rows[0].sevenScopeStatuses;
+          localStorage.setItem("weeklysync_seven_scope_statuses", JSON.stringify(state.sevenScopeStatuses));
+        }
         if (rows[0].milestoneTracker) {
           state.milestoneTracker = rows[0].milestoneTracker;
           saveMilestoneTrackerLocal();
@@ -5850,6 +5937,8 @@ async function publishPortalStateToCloud(publisherName) {
         meeting: state.meeting,
         slidesApprovalMeta: state.slidesApprovalMeta,
         milestoneTracker: state.milestoneTracker,
+        slideScopesList: getSlideScopesList(),
+        sevenScopeStatuses: state.sevenScopeStatuses || {},
         deletedSheets: state.deletedSheets || [],
         cbeLogoDataUrl: safeLogo
       }
