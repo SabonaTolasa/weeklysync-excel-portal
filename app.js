@@ -3198,18 +3198,20 @@ function renderProjectSlideDeck() {
 
         <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
           <div class="d-flex flex-nowrap align-items-center gap-2">
-            <div class="px-4 py-2 fw-bold text-center text-nowrap"
-                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 155px; border-radius: 4px;"
-                 data-slide-field="statusBanner">${p.statusBanner}</div>
+            <div class="px-3 py-1.5 fw-bold text-center text-nowrap d-flex flex-column align-items-center justify-content-center"
+                 style="background-color: ${badgeColors.bg}; color: ${badgeColors.fg}; min-width: 168px; border-radius: 6px; line-height: 1.15;"
+                 data-slide-field="statusBanner" title="Overall slide status (click to edit or use selector)">
+              <span style="font-size: 0.62rem; letter-spacing: 0.08em; opacity: 0.85;">OVERALL</span>
+              <span style="font-size: 0.88rem;">${String(p.statusBanner || "ON TRACK").replace(/^OVERALL\s*:\s*/i, "")}</span>
+            </div>
             ${
               editable
-                ? `<select id="quickStatusColorSelect" class="form-select form-select-sm bg-white text-dark" style="width: auto; font-size: 0.75rem;" title="Quick-switch status color">
-                    <option value="">Status Color...</option>
-                    <option value="Pending">Gray (Pending)</option>
-                    <option value="On track">Green (On track)</option>
-                    <option value="OVERALL: Green">Green (OVERALL: Green)</option>
-                    <option value="DELAYED">Red (DELAYED)</option>
-                    <option value="IN PROGRESS">Amber (IN PROGRESS)</option>
+                ? `<select id="quickStatusColorSelect" class="form-select form-select-sm bg-white text-dark" style="width: auto; font-size: 0.75rem;" title="Quick-switch overall status">
+                    <option value="">Overall Status...</option>
+                    <option value="OVERALL: ON TRACK">OVERALL: ON TRACK (Green)</option>
+                    <option value="OVERALL: IN PROGRESS">OVERALL: IN PROGRESS (Amber)</option>
+                    <option value="OVERALL: DELAYED">OVERALL: DELAYED (Red)</option>
+                    <option value="OVERALL: PENDING">OVERALL: PENDING (Gray)</option>
                   </select>`
                 : ""
             }
@@ -3563,7 +3565,10 @@ function renderProjectSlideDeck() {
       el.contentEditable = "true";
       el.addEventListener("blur", () => {
         const field = el.dataset.slideField;
-        const val = el.textContent.trim();
+        let val = el.textContent.trim();
+        if (field === "statusBanner") {
+          val = val.replace(/^OVERALL\s*\n?\s*/i, "").trim() || "ON TRACK";
+        }
         if (p[field] !== val) {
           p[field] = val;
           if (field === "statusBanner" || field === "scopeName") {
