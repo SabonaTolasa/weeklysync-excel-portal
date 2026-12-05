@@ -337,13 +337,7 @@ function getCustomSlideScopes() {
   }
 }
 
-function getSlideScopesList() {
-  try {
-    const saved = JSON.parse(localStorage.getItem("weeklysync_slide_scopes_list") || "null");
-    if (Array.isArray(saved) && saved.length > 0) {
-      return saved.map((s) => String(s || "").trim()).filter(Boolean);
-    }
-  } catch (_) {}
+function getDefaultScopeListFallback() {
   const seen = new Set();
   const out = [];
   [...DEFAULT_CBS_SLIDE_SCOPES, ...getCustomSlideScopes()].forEach((sc) => {
@@ -356,7 +350,48 @@ function getSlideScopesList() {
   return out;
 }
 
-function saveSlideScopesList(list) {
+function getPublishedSlideScopesList() {
+  if (Array.isArray(state.publishedSlideScopesList) && state.publishedSlideScopesList.length > 0) {
+    return state.publishedSlideScopesList;
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem("weeklysync_published_slide_scopes_list") || "null");
+    if (Array.isArray(saved) && saved.length > 0) {
+      state.publishedSlideScopesList = saved.map((s) => String(s || "").trim()).filter(Boolean);
+      return state.publishedSlideScopesList;
+    }
+  } catch (_) {}
+  try {
+    const legacy = JSON.parse(localStorage.getItem("weeklysync_slide_scopes_list") || "null");
+    if (Array.isArray(legacy) && legacy.length > 0) {
+      state.publishedSlideScopesList = legacy.map((s) => String(s || "").trim()).filter(Boolean);
+      return state.publishedSlideScopesList;
+    }
+  } catch (_) {}
+  state.publishedSlideScopesList = getDefaultScopeListFallback();
+  return state.publishedSlideScopesList;
+}
+
+function getDraftSlideScopesList() {
+  if (Array.isArray(state.draftSlideScopesList) && state.draftSlideScopesList.length > 0) {
+    return state.draftSlideScopesList;
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem("weeklysync_draft_slide_scopes_list") || "null");
+    if (Array.isArray(saved) && saved.length > 0) {
+      state.draftSlideScopesList = saved.map((s) => String(s || "").trim()).filter(Boolean);
+      return state.draftSlideScopesList;
+    }
+  } catch (_) {}
+  state.draftSlideScopesList = [...getPublishedSlideScopesList()];
+  return state.draftSlideScopesList;
+}
+
+function getSlideScopesList() {
+  return canCurrentUserEdit() ? getDraftSlideScopesList() : getPublishedSlideScopesList();
+}
+
+function saveDraftSlideScopesList(list) {
   const cleanList = [];
   const seen = new Set();
   (list || []).forEach((s) => {
@@ -366,16 +401,31 @@ function saveSlideScopesList(list) {
       cleanList.push(t);
     }
   });
+  state.draftSlideScopesList = cleanList;
+  localStorage.setItem("weeklysync_draft_slide_scopes_list", JSON.stringify(cleanList));
+}
+
+function savePublishedSlideScopesList(list) {
+  const cleanList = [];
+  const seen = new Set();
+  (list || []).forEach((s) => {
+    const t = String(s || "").trim();
+    if (t && !seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase());
+      cleanList.push(t);
+    }
+  });
+  state.publishedSlideScopesList = cleanList;
+  localStorage.setItem("weeklysync_published_slide_scopes_list", JSON.stringify(cleanList));
   localStorage.setItem("weeklysync_slide_scopes_list", JSON.stringify(cleanList));
-  state.slideScopesList = cleanList;
 }
 
 function registerCustomSlideScope(scopeName) {
   const clean = String(scopeName || "").trim();
   if (!clean) return;
-  const current = getSlideScopesList();
+  const current = getDraftSlideScopesList();
   if (!current.some((s) => s.toLowerCase() === clean.toLowerCase())) {
-    saveSlideScopesList([...current, clean]);
+    saveDraftSlideScopesList([...current, clean]);
   }
 }
 
@@ -384,32 +434,62 @@ function renameSlideScope(oldName, newName) {
   const newClean = String(newName || "").trim();
   if (!oldClean || !newClean || oldClean === newClean) return;
 
-  const list = getSlideScopesList().map((sc) =>
+  const list = getDraftSlideScopesList().map((sc) =>
     sc.toLowerCase() === oldClean.toLowerCase() ? newClean : sc
   );
-  saveSlideScopesList(list);
+  saveDraftSlideScopesList(list);
 
-  // Migrate status entry to new scope name
-  getSevenScopeStatuses(state.draftProjectSlides);
-  if (state.sevenScopeStatuses && state.sevenScopeStatuses[oldClean]) {
-    state.sevenScopeStatuses[newClean] = state.sevenScopeStatuses[oldClean];
-    delete state.sevenScopeStatuses[oldClean];
-    localStorage.setItem("weeklysync_seven_scope_statuses", JSON.stringify(state.sevenScopeStatuses));
+  // Migrate draft status entry to new scope name (leaving published status untouched until Publish)
+  const draftMap = getDraftScopeStatusesMap();
+  if (draftMap[oldClean]) {
+    draftMap[newClean] = draftMap[oldClean];
+    delete draftMap[oldClean];
+    saveDraftScopeStatusesMap(draftMap);
   }
 
-  // Update any slides referencing old scope name
-  [state.draftProjectSlides, state.publishedProjectSlides].forEach((deck) => {
-    (deck || []).forEach((sl) => {
-      if (String(sl.scopeName || "").trim().toLowerCase() === oldClean.toLowerCase()) {
-        sl.scopeName = newClean;
-      }
-    });
+  // Update draft slides referencing old scope name
+  (state.draftProjectSlides || []).forEach((sl) => {
+    if (String(sl.scopeName || "").trim().toLowerCase() === oldClean.toLowerCase()) {
+      sl.scopeName = newClean;
+    }
   });
 
   if (state.activeSlideScope && state.activeSlideScope.toLowerCase() === oldClean.toLowerCase()) {
     state.activeSlideScope = newClean;
   }
   saveSlideDraftLocally(true);
+}
+
+function deleteSlideScope(scopeName) {
+  if (!canCurrentUserEdit()) return;
+  const clean = String(scopeName || "").trim();
+  if (!clean) return;
+  const currentList = getDraftSlideScopesList();
+  if (currentList.length <= 1) {
+    alert("At least one scope must remain.");
+    return;
+  }
+  if (!confirm(`Delete scope "${clean}"?`)) return;
+
+  const nextList = currentList.filter((sc) => sc.toLowerCase() !== clean.toLowerCase());
+  saveDraftSlideScopesList(nextList);
+
+  const draftMap = getDraftScopeStatusesMap();
+  delete draftMap[clean];
+  saveDraftScopeStatusesMap(draftMap);
+
+  const fallbackScope = nextList[0] || "Transact Main";
+  (state.draftProjectSlides || []).forEach((sl) => {
+    if (String(sl.scopeName || "").trim().toLowerCase() === clean.toLowerCase()) {
+      sl.scopeName = fallbackScope;
+    }
+  });
+
+  if (state.activeSlideScope && state.activeSlideScope.toLowerCase() === clean.toLowerCase()) {
+    state.activeSlideScope = "__ALL__";
+  }
+  saveSlideDraftLocally(true);
+  renderProjectSlideDeck();
 }
 
 function getAllowedSlideScopes() {
@@ -1784,6 +1864,8 @@ async function approveAndPublishSlides() {
 
   try {
     state.publishedProjectSlides = cloneData(state.draftProjectSlides);
+    savePublishedSlideScopesList(getDraftSlideScopesList());
+    savePublishedScopeStatusesMap(getSevenScopeStatuses(state.draftProjectSlides));
     state.slidesApprovalMeta = {
       approvedBy: `${state.user.name} (${state.user.role})`,
       approvedAt: new Date().toISOString()
@@ -1828,6 +1910,8 @@ function discardSlideDraft() {
   if (!confirm("Discard your unapproved draft edits and revert to the last published version?")) return;
 
   state.draftProjectSlides = cloneData(state.publishedProjectSlides);
+  saveDraftSlideScopesList(getPublishedSlideScopesList());
+  saveDraftScopeStatusesMap(getPublishedScopeStatusesMap());
   if (state.activeProjectIndex >= state.draftProjectSlides.length) {
     state.activeProjectIndex = 0;
   }
@@ -2715,15 +2799,41 @@ async function parseUploadedPptxSlides(file) {
   return parsedSlides;
 }
 
-function getSevenScopeStatuses(slidesList, currentSlideObj) {
-  if (!state.sevenScopeStatuses || typeof state.sevenScopeStatuses !== "object" || Array.isArray(state.sevenScopeStatuses)) {
-    state.sevenScopeStatuses = JSON.parse(localStorage.getItem("weeklysync_seven_scope_statuses") || "null") || {};
+function getPublishedScopeStatusesMap() {
+  if (!state.publishedSevenScopeStatuses || typeof state.publishedSevenScopeStatuses !== "object" || Array.isArray(state.publishedSevenScopeStatuses)) {
+    const savedPub = JSON.parse(localStorage.getItem("weeklysync_published_seven_scope_statuses") || "null");
+    const legacySaved = JSON.parse(localStorage.getItem("weeklysync_seven_scope_statuses") || "null");
+    state.publishedSevenScopeStatuses = savedPub || legacySaved || {};
   }
+  return state.publishedSevenScopeStatuses;
+}
+
+function savePublishedScopeStatusesMap(mapObj) {
+  state.publishedSevenScopeStatuses = cloneData(mapObj || {});
+  localStorage.setItem("weeklysync_published_seven_scope_statuses", JSON.stringify(state.publishedSevenScopeStatuses));
+  localStorage.setItem("weeklysync_seven_scope_statuses", JSON.stringify(state.publishedSevenScopeStatuses));
+}
+
+function getDraftScopeStatusesMap() {
+  if (!state.draftSevenScopeStatuses || typeof state.draftSevenScopeStatuses !== "object" || Array.isArray(state.draftSevenScopeStatuses)) {
+    const savedDraft = JSON.parse(localStorage.getItem("weeklysync_draft_seven_scope_statuses") || "null");
+    state.draftSevenScopeStatuses = savedDraft || cloneData(getPublishedScopeStatusesMap());
+  }
+  return state.draftSevenScopeStatuses;
+}
+
+function saveDraftScopeStatusesMap(mapObj) {
+  state.draftSevenScopeStatuses = cloneData(mapObj || {});
+  localStorage.setItem("weeklysync_draft_seven_scope_statuses", JSON.stringify(state.draftSevenScopeStatuses));
+}
+
+function getSevenScopeStatuses(slidesList, currentSlideObj) {
+  const activeMap = canCurrentUserEdit() ? getDraftScopeStatusesMap() : getPublishedScopeStatusesMap();
   const scopesList = getSlideScopesList();
   const result = {};
   scopesList.forEach((sc) => {
-    if (state.sevenScopeStatuses[sc]) {
-      result[sc] = state.sevenScopeStatuses[sc];
+    if (activeMap[sc]) {
+      result[sc] = activeMap[sc];
       return;
     }
     const matching = (slidesList || []).filter((s) => getSlideScopeName(s) === sc);
@@ -2757,8 +2867,9 @@ function cycleSevenScopeStatus(scopeName) {
   const cur = map[scopeName] || statesCycle[0];
   const curIdx = statesCycle.findIndex((x) => x.label === cur.label);
   const next = statesCycle[(curIdx + 1) % statesCycle.length];
-  state.sevenScopeStatuses[scopeName] = next;
-  localStorage.setItem("weeklysync_seven_scope_statuses", JSON.stringify(state.sevenScopeStatuses));
+  const draftMap = getDraftScopeStatusesMap();
+  draftMap[scopeName] = next;
+  saveDraftScopeStatusesMap(draftMap);
   saveSlideDraftLocally(true);
   renderProjectSlideDeck();
 }
@@ -3120,6 +3231,7 @@ function renderProjectSlideDeck() {
                 <div class="d-flex align-items-center justify-content-center gap-1">
                   <span class="fw-bold text-truncate" style="font-size: 0.78rem;" data-scope-label-text="${scName}">${scName}</span>
                   ${editable ? `<i class="bi bi-pencil-fill opacity-75" data-rename-scope="${scName}" style="font-size: 0.62rem; cursor: pointer;" title="Rename scope"></i>` : ""}
+                  ${editable ? `<i class="bi bi-x-circle-fill opacity-75" data-delete-scope="${scName}" style="font-size: 0.66rem; cursor: pointer;" title="Delete scope"></i>` : ""}
                 </div>
                 <div class="fw-semibold" style="font-size: 0.68rem; opacity: 0.92;">${stInfo.label}</div>
               </div>
@@ -3388,6 +3500,14 @@ function renderProjectSlideDeck() {
           renameSlideScope(oldSc, nextSc.trim());
           renderProjectSlideDeck();
         }
+      });
+    });
+
+    canvasEl.querySelectorAll("[data-delete-scope]")?.forEach((delEl) => {
+      delEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!editable) return;
+        deleteSlideScope(delEl.dataset.deleteScope);
       });
     });
 
@@ -5669,11 +5789,16 @@ function normalizeSheetsMap(rawSheets) {
           localStorage.setItem("weeklysync_deleted_sheets", JSON.stringify(state.deletedSheets));
         }
         if (Array.isArray(rows[0].slideScopesList) && rows[0].slideScopesList.length > 0) {
-          saveSlideScopesList(rows[0].slideScopesList);
+          savePublishedSlideScopesList(rows[0].slideScopesList);
+          if (!state.hasUnpublishedSlideDraft) {
+            saveDraftSlideScopesList(rows[0].slideScopesList);
+          }
         }
         if (rows[0].sevenScopeStatuses && typeof rows[0].sevenScopeStatuses === "object") {
-          state.sevenScopeStatuses = rows[0].sevenScopeStatuses;
-          localStorage.setItem("weeklysync_seven_scope_statuses", JSON.stringify(state.sevenScopeStatuses));
+          savePublishedScopeStatusesMap(rows[0].sevenScopeStatuses);
+          if (!state.hasUnpublishedSlideDraft) {
+            saveDraftScopeStatusesMap(rows[0].sevenScopeStatuses);
+          }
         }
         if (rows[0].milestoneTracker) {
           state.milestoneTracker = rows[0].milestoneTracker;
@@ -5937,8 +6062,8 @@ async function publishPortalStateToCloud(publisherName) {
         meeting: state.meeting,
         slidesApprovalMeta: state.slidesApprovalMeta,
         milestoneTracker: state.milestoneTracker,
-        slideScopesList: getSlideScopesList(),
-        sevenScopeStatuses: state.sevenScopeStatuses || {},
+        slideScopesList: getPublishedSlideScopesList(),
+        sevenScopeStatuses: getPublishedScopeStatusesMap(),
         deletedSheets: state.deletedSheets || [],
         cbeLogoDataUrl: safeLogo
       }
@@ -6772,7 +6897,7 @@ function updateKpiCards() {
     const overallActual = +(weightedActual / totalWeight).toFixed(1);
 
     if (kpiLabel) {
-      kpiLabel.textContent = `Program Progress (${mainTasks.length} Main ${mainTasks.length === 1 ? "Task" : "Tasks"})`;
+      kpiLabel.textContent = "Overall Progress";
     }
     kpiNumericSum.textContent = `${overallActual}%`;
     return;
