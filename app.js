@@ -659,29 +659,52 @@ function renderCustomLoginCardUI() {
 
   modalEl.setAttribute("data-bs-backdrop", "static");
   modalEl.setAttribute("data-bs-keyboard", "false");
+  modalEl.style.cssText = `
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    max-width: 100vw !important;
+    max-height: 100dvh !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background-color: #ffffff !important;
+    overflow-y: auto !important;
+    z-index: 1090 !important;
+  `;
 
-  const vw = window.innerWidth || 1024;
-  const vh = window.innerHeight || 768;
-  const isVeryCompact = vw < 400 || vh < 640;
-  const isSmallScreen = vw < 576;
   const dialog = modalEl.querySelector(".modal-dialog");
   if (dialog) {
-    dialog.className = isSmallScreen
-      ? "modal-dialog modal-dialog-centered modal-dialog-scrollable mx-auto px-2 my-2"
-      : "modal-dialog modal-dialog-centered modal-dialog-scrollable my-3";
-    dialog.style.maxWidth = isSmallScreen ? "min(360px, calc(100vw - 16px))" : "400px";
-    dialog.style.width = "100%";
+    dialog.className = "m-0 w-100 h-100";
+    dialog.style.cssText = `
+      width: 100% !important;
+      min-height: 100dvh !important;
+      max-width: 100% !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      transform: none !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+    `;
   }
 
   const content = modalEl.querySelector(".modal-content");
   if (!content) return;
 
-  content.className = "modal-content border-0 shadow-lg rounded-4 overflow-hidden";
-  content.style.backgroundColor = "#ffffff";
-  content.style.maxHeight = "calc(100dvh - 24px)";
+  content.className = "border-0 rounded-0 w-100 min-vh-100 d-flex flex-column justify-content-center align-items-center";
+  content.style.cssText = `
+    width: 100% !important;
+    min-height: 100dvh !important;
+    max-width: 100% !important;
+    background-color: #ffffff !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 24px 16px !important;
+  `;
 
   content.innerHTML = `
-    <div class="${isVeryCompact ? "p-3" : "p-4"}">
+    <div class="w-100" style="max-width: 380px;">
       <div class="text-center mb-3">
         <div class="mx-auto mb-2 d-flex align-items-center justify-content-center rounded-3 shadow-sm border"
              style="width: 56px; height: 56px; background: #f6eef6;">
