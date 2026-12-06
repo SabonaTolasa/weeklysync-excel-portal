@@ -659,52 +659,56 @@ function renderCustomLoginCardUI() {
 
   modalEl.setAttribute("data-bs-backdrop", "static");
   modalEl.setAttribute("data-bs-keyboard", "false");
-  modalEl.style.cssText = `
-    position: fixed !important;
-    inset: 0 !important;
-    width: 100vw !important;
-    height: 100dvh !important;
-    max-width: 100vw !important;
-    max-height: 100dvh !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    background-color: #ffffff !important;
-    overflow-y: auto !important;
-    z-index: 1090 !important;
-  `;
+  modalEl.classList.add("show");
+  modalEl.style.setProperty("display", "block", "important");
+  modalEl.style.setProperty("opacity", "1", "important");
+  modalEl.style.setProperty("visibility", "visible", "important");
+  modalEl.style.setProperty("pointer-events", "auto", "important");
+  modalEl.style.setProperty("z-index", "1090", "important");
+  modalEl.style.setProperty("background-color", "#ffffff", "important");
 
   const dialog = modalEl.querySelector(".modal-dialog");
   if (dialog) {
-    dialog.className = "m-0 w-100 h-100";
+    dialog.className = "modal-dialog m-0 p-0";
     dialog.style.cssText = `
-      width: 100% !important;
+      width: 100vw !important;
+      max-width: 100vw !important;
       min-height: 100dvh !important;
-      max-width: 100% !important;
       margin: 0 !important;
       padding: 0 !important;
       transform: none !important;
       display: flex !important;
       align-items: center !important;
       justify-content: center !important;
+      opacity: 1 !important;
+      visibility: visible !important;
+      pointer-events: auto !important;
     `;
   }
 
   const content = modalEl.querySelector(".modal-content");
   if (!content) return;
 
-  content.className = "border-0 rounded-0 w-100 min-vh-100 d-flex flex-column justify-content-center align-items-center";
+  content.className = "modal-content border-0 rounded-0";
   content.style.cssText = `
-    width: 100% !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
     min-height: 100dvh !important;
-    max-width: 100% !important;
     background-color: #ffffff !important;
     box-shadow: none !important;
     border-radius: 0 !important;
     padding: 24px 16px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
   `;
 
   content.innerHTML = `
-    <div class="w-100" style="max-width: 380px;">
+    <div id="wsFullDeviceLoginBox" class="w-100" style="max-width: 380px; opacity: 1; visibility: visible;">
       <div class="text-center mb-3">
         <div class="mx-auto mb-2 d-flex align-items-center justify-content-center rounded-3 shadow-sm border"
              style="width: 56px; height: 56px; background: #f6eef6;">
@@ -4954,15 +4958,6 @@ function injectMeetingCountdownCard() {
             <a id="joinZoomBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-cbe-primary ws-btn-pill disabled">
               <i class="bi bi-camera-video"></i> Join Zoom
             </a>
-            <button id="copyZoomBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe d-none" title="Copy Zoom Link">
-              <i class="bi bi-clipboard"></i>
-            </button>
-            <button id="scheduleMeetingBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe d-none" title="Schedule or Edit Zoom Meeting">
-              <i class="bi bi-calendar-plus"></i> Schedule
-            </button>
-            <button id="deleteMeetingBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-danger d-none" title="Cancel / Delete Scheduled Meeting">
-              <i class="bi bi-calendar-x"></i>
-            </button>
           </div>
         </div>
       </div>
@@ -5116,10 +5111,7 @@ function renderMeetingCard() {
       copyBtn.classList.add("d-none");
       copyBtn.style.display = "none";
     }
-    if (delBtn) {
-      delBtn.classList.add("d-none");
-      delBtn.style.display = "none";
-    }
+    syncZoomActionButtonsVisibility(editable);
     return;
   }
 
@@ -5160,6 +5152,7 @@ function renderMeetingCard() {
       }
     }
   }
+  syncZoomActionButtonsVisibility(editable);
   updateCountdownTick();
 }
 
@@ -6299,8 +6292,76 @@ function isDeveloperAdmin() {
   return state.user?.role === "Developer";
 }
 
+function syncZoomActionButtonsVisibility(editable) {
+  const canEdit = typeof editable === "boolean" ? editable : canCurrentUserEdit();
+  const joinBtn = document.getElementById("joinZoomBtn");
+  const toolbar = joinBtn?.parentElement;
+  if (!toolbar) return;
+
+  if (!canEdit) {
+    ["copyZoomBtn", "scheduleMeetingBtn", "deleteMeetingBtn"].forEach((id) => {
+      document.getElementById(id)?.remove();
+    });
+    return;
+  }
+
+  let copyBtn = document.getElementById("copyZoomBtn");
+  if (!copyBtn) {
+    copyBtn = document.createElement("button");
+    copyBtn.id = "copyZoomBtn";
+    copyBtn.type = "button";
+    copyBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-cbe";
+    copyBtn.title = "Copy Zoom Link";
+    copyBtn.innerHTML = '<i class="bi bi-clipboard"></i>';
+    copyBtn.addEventListener("click", () => {
+      if (state.meeting?.zoomUrl) {
+        navigator.clipboard?.writeText(state.meeting.zoomUrl);
+        alert("Zoom meeting link copied to clipboard.");
+      }
+    });
+    toolbar.appendChild(copyBtn);
+  }
+  const showCopy = Boolean(state.meeting?.zoomUrl);
+  copyBtn.classList.toggle("d-none", !showCopy);
+
+  let schedBtn = document.getElementById("scheduleMeetingBtn");
+  if (!schedBtn) {
+    schedBtn = document.createElement("button");
+    schedBtn.id = "scheduleMeetingBtn";
+    schedBtn.type = "button";
+    schedBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-cbe";
+    schedBtn.title = "Schedule or Edit Zoom Meeting";
+    schedBtn.innerHTML = '<i class="bi bi-calendar-plus"></i> Schedule';
+    schedBtn.addEventListener("click", openScheduleMeetingModal);
+    toolbar.appendChild(schedBtn);
+  }
+  schedBtn.classList.remove("d-none");
+
+  let delBtn = document.getElementById("deleteMeetingBtn");
+  if (!delBtn) {
+    delBtn = document.createElement("button");
+    delBtn.id = "deleteMeetingBtn";
+    delBtn.type = "button";
+    delBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-danger";
+    delBtn.title = "Cancel / Delete Scheduled Meeting";
+    delBtn.innerHTML = '<i class="bi bi-calendar-x"></i>';
+    delBtn.addEventListener("click", cancelScheduledMeeting);
+    toolbar.appendChild(delBtn);
+  }
+  const showDel = Boolean(state.meeting);
+  delBtn.classList.toggle("d-none", !showDel);
+}
+
 function applySessionUI() {
   if (authModalInstance) authModalInstance.hide();
+  const _authEl = document.getElementById("authModal");
+  if (_authEl) {
+    _authEl.classList.remove("show");
+    _authEl.style.removeProperty("display");
+    _authEl.style.removeProperty("opacity");
+    _authEl.style.removeProperty("visibility");
+    _authEl.style.removeProperty("background-color");
+  }
   forceUnblockPageOverlay();
   enforceStrictLoginGate();
 
@@ -6322,23 +6383,7 @@ function applySessionUI() {
     adminBarEl.style.display = editable ? "" : "none";
   }
   document.getElementById("editBriefBtn")?.classList.toggle("d-none", !editable);
-  const schedBtnEl = document.getElementById("scheduleMeetingBtn");
-  const delBtnEl = document.getElementById("deleteMeetingBtn");
-  const copyBtnEl = document.getElementById("copyZoomBtn");
-  if (schedBtnEl) {
-    schedBtnEl.classList.toggle("d-none", !editable);
-    schedBtnEl.style.display = editable ? "" : "none";
-  }
-  if (delBtnEl) {
-    const showDel = editable && Boolean(state.meeting);
-    delBtnEl.classList.toggle("d-none", !showDel);
-    delBtnEl.style.display = showDel ? "" : "none";
-  }
-  if (copyBtnEl) {
-    const showCopy = editable && Boolean(state.meeting?.zoomUrl);
-    copyBtnEl.classList.toggle("d-none", !showCopy);
-    copyBtnEl.style.display = showCopy ? "" : "none";
-  }
+  syncZoomActionButtonsVisibility(editable);
   document.getElementById("menuManageUsersItem")?.classList.toggle("d-none", !editable);
   document.getElementById("topNavManageUsersBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("discardWorkspaceChangesBtn")?.classList.toggle("d-none", !editable);
@@ -6388,6 +6433,7 @@ function markUnsaved(flag) {
 }
 
 function renderWorkspace() {
+  syncZoomActionButtonsVisibility(canCurrentUserEdit());
   const adminBarCheck = document.getElementById("adminToolbar");
   if (adminBarCheck) {
     const canEdit = canCurrentUserEdit();
