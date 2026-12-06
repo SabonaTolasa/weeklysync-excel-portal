@@ -660,10 +660,17 @@ function renderCustomLoginCardUI() {
   modalEl.setAttribute("data-bs-backdrop", "static");
   modalEl.setAttribute("data-bs-keyboard", "false");
 
+  const vw = window.innerWidth || 1024;
+  const vh = window.innerHeight || 768;
+  const isVeryCompact = vw < 400 || vh < 640;
+  const isSmallScreen = vw < 576;
   const dialog = modalEl.querySelector(".modal-dialog");
   if (dialog) {
-    dialog.className = "modal-dialog modal-dialog-centered";
-    dialog.style.maxWidth = "440px";
+    dialog.className = isSmallScreen
+      ? "modal-dialog modal-dialog-centered modal-dialog-scrollable mx-auto px-2 my-2"
+      : "modal-dialog modal-dialog-centered modal-dialog-scrollable my-3";
+    dialog.style.maxWidth = isSmallScreen ? "min(360px, calc(100vw - 16px))" : "400px";
+    dialog.style.width = "100%";
   }
 
   const content = modalEl.querySelector(".modal-content");
@@ -671,9 +678,10 @@ function renderCustomLoginCardUI() {
 
   content.className = "modal-content border-0 shadow-lg rounded-4 overflow-hidden";
   content.style.backgroundColor = "#ffffff";
+  content.style.maxHeight = "calc(100dvh - 24px)";
 
   content.innerHTML = `
-    <div class="p-4 p-sm-4">
+    <div class="${isVeryCompact ? "p-3" : "p-4"}">
       <div class="text-center mb-3">
         <div class="mx-auto mb-2 d-flex align-items-center justify-content-center rounded-3 shadow-sm border"
              style="width: 56px; height: 56px; background: #f6eef6;">
@@ -5060,10 +5068,16 @@ function renderMeetingCard() {
 
   const mtgCard = document.getElementById("meetingCountdownCard");
   const schedBtn = document.getElementById("scheduleMeetingBtn");
-  if (schedBtn) schedBtn.classList.toggle("d-none", !editable);
+  if (schedBtn) {
+    schedBtn.classList.toggle("d-none", !editable);
+    schedBtn.style.display = editable ? "" : "none";
+  }
 
   if (!state.meeting) {
-    if (mtgCard) mtgCard.classList.toggle("d-none", !editable);
+    if (mtgCard) {
+      mtgCard.classList.toggle("d-none", !editable);
+      mtgCard.style.display = editable ? "" : "none";
+    }
     if (titleEl) titleEl.textContent = "No Upcoming Meeting Scheduled";
     if (dateEl) dateEl.textContent = "";
     if (agendaEl) agendaEl.textContent = "";
@@ -5072,14 +5086,24 @@ function renderMeetingCard() {
       joinBtn.href = "#";
       joinBtn.classList.add("disabled");
       joinBtn.classList.toggle("d-none", !editable);
+      joinBtn.style.display = editable ? "" : "none";
       joinBtn.innerHTML = '<i class="bi bi-camera-video"></i> No Meeting Scheduled';
     }
-    copyBtn?.classList.add("d-none");
-    delBtn?.classList.add("d-none");
+    if (copyBtn) {
+      copyBtn.classList.add("d-none");
+      copyBtn.style.display = "none";
+    }
+    if (delBtn) {
+      delBtn.classList.add("d-none");
+      delBtn.style.display = "none";
+    }
     return;
   }
 
-  if (mtgCard) mtgCard.classList.remove("d-none");
+  if (mtgCard) {
+    mtgCard.classList.remove("d-none");
+    mtgCard.style.display = "";
+  }
   if (titleEl) titleEl.textContent = state.meeting.title || "CBE R26 Weekly Review";
   if (agendaEl) agendaEl.textContent = state.meeting.agenda || "";
   if (dateEl && state.meeting.dateTime) {
@@ -5087,20 +5111,30 @@ function renderMeetingCard() {
     dateEl.textContent = isNaN(dt) ? "" : dt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   }
 
-  delBtn?.classList.toggle("d-none", !editable);
+  if (delBtn) {
+    delBtn.classList.toggle("d-none", !editable);
+    delBtn.style.display = editable ? "" : "none";
+  }
 
   if (joinBtn) {
+    joinBtn.style.display = "";
     if (state.meeting.zoomUrl) {
       joinBtn.href = state.meeting.zoomUrl;
       joinBtn.classList.remove("disabled", "d-none");
       joinBtn.innerHTML = '<i class="bi bi-camera-video-fill"></i> Join Zoom';
-      copyBtn?.classList.toggle("d-none", !editable);
+      if (copyBtn) {
+        copyBtn.classList.toggle("d-none", !editable);
+        copyBtn.style.display = editable ? "" : "none";
+      }
     } else {
       joinBtn.href = "#";
       joinBtn.classList.add("disabled");
-      joinBtn.classList.toggle("d-none", !editable);
+      joinBtn.classList.remove("d-none");
       joinBtn.innerHTML = '<i class="bi bi-camera-video"></i> Zoom Link Pending';
-      copyBtn?.classList.add("d-none");
+      if (copyBtn) {
+        copyBtn.classList.add("d-none");
+        copyBtn.style.display = "none";
+      }
     }
   }
   updateCountdownTick();
@@ -6265,8 +6299,23 @@ function applySessionUI() {
     adminBarEl.style.display = editable ? "" : "none";
   }
   document.getElementById("editBriefBtn")?.classList.toggle("d-none", !editable);
-  document.getElementById("scheduleMeetingBtn")?.classList.toggle("d-none", !editable);
-  document.getElementById("deleteMeetingBtn")?.classList.toggle("d-none", !editable || !state.meeting);
+  const schedBtnEl = document.getElementById("scheduleMeetingBtn");
+  const delBtnEl = document.getElementById("deleteMeetingBtn");
+  const copyBtnEl = document.getElementById("copyZoomBtn");
+  if (schedBtnEl) {
+    schedBtnEl.classList.toggle("d-none", !editable);
+    schedBtnEl.style.display = editable ? "" : "none";
+  }
+  if (delBtnEl) {
+    const showDel = editable && Boolean(state.meeting);
+    delBtnEl.classList.toggle("d-none", !showDel);
+    delBtnEl.style.display = showDel ? "" : "none";
+  }
+  if (copyBtnEl) {
+    const showCopy = editable && Boolean(state.meeting?.zoomUrl);
+    copyBtnEl.classList.toggle("d-none", !showCopy);
+    copyBtnEl.style.display = showCopy ? "" : "none";
+  }
   document.getElementById("menuManageUsersItem")?.classList.toggle("d-none", !editable);
   document.getElementById("topNavManageUsersBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("discardWorkspaceChangesBtn")?.classList.toggle("d-none", !editable);
@@ -7746,13 +7795,13 @@ async function exportExactCbsWorkbookWithDropdowns() {
 }
 
 const MAIN_EXCEL_SEVEN_SCOPES = [
-  { code: "1.1.1", label: "1.1.1 Transact Main", matchRegex: /^1\.1\.1 |transact\s*main/i },
-  { code: "1.1.2", label: "1.1.2 Transact Subsidiaries", matchRegex: /^1\.1\.2 |transact\s*sub/i },
-  { code: "1.2.1", label: "1.2.1 AC to AA Conversion & Migration", matchRegex: /^1\.2\.1 |ac\s*(?:to|->|-)\s*aa/i },
-  { code: "1.2.2", label: "1.2.2 MM to AD Data Migration & Extraction", matchRegex: /^1\.2\.2 |mm\s*(?:to|->|-)\s*ad/i },
-  { code: "1.3", label: "1.3 Temenos Payment Hub (TPH) Implementation", matchRegex: /^1\.3 | tph |payment\s*hub/i },
-  { code: "1.4.1", label: "1.4.1 OCP Main", matchRegex: /^1\.4\.1 |ocp\s*main/i },
-  { code: "1.4.2", label: "1.4.2 OCP Subsidiaries", matchRegex: /^1\.4\.2 |ocp\s*sub/i }
+  { code: "1.1.1", label: "1.1.1 Transact Main", shortLabel: "1.1.1 Transact Main", matchRegex: /^1\.1\.1\b|transact\s*main/i },
+  { code: "1.1.2", label: "1.1.2 Transact Subsidiaries", shortLabel: "1.1.2 Transact Subs", matchRegex: /^1\.1\.2\b|transact\s*sub/i },
+  { code: "1.2.1", label: "1.2.1 AC to AA Conversion & Migration", shortLabel: "1.2.1 AC to AA", matchRegex: /^1\.2\.1\b|ac\s*(?:to|->|-)\s*aa/i },
+  { code: "1.2.2", label: "1.2.2 MM to AD Data Migration & Extraction", shortLabel: "1.2.2 MM to AD", matchRegex: /^1\.2\.2\b|mm\s*(?:to|->|-)\s*ad/i },
+  { code: "1.3", label: "1.3 Temenos Payment Hub (TPH) Implementation", shortLabel: "1.3 TPH", matchRegex: /^1\.3\b|\btph\b|payment\s*hub/i },
+  { code: "1.4.1", label: "1.4.1 OCP Main", shortLabel: "1.4.1 OCP Main", matchRegex: /^1\.4\.1\b|ocp\s*main/i },
+  { code: "1.4.2", label: "1.4.2 OCP Subsidiaries", shortLabel: "1.4.2 OCP Subs", matchRegex: /^1\.4\.2\b|ocp\s*sub/i }
 ];
 
 function computeSevenScopesPlannedVsActual(wbsNodes) {
@@ -7766,7 +7815,7 @@ function computeSevenScopesPlannedVsActual(wbsNodes) {
     return {
       code: sc.code,
       label: sc.label,
-      shortLabel: sc.label.length > 26 ? `${sc.label.slice(0, 25)}…` : sc.label,
+      shortLabel: sc.shortLabel,
       plannedPct,
       actualPct
     };
