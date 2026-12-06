@@ -689,45 +689,35 @@ function renderCustomLoginCardUI() {
         </span>
       </div>
 
-      <div id="loginSessionNotice" class="p-3 rounded-3 mb-3 d-flex align-items-start gap-2"
-           style="background-color: #fffbeb; border: 1px solid #fde68a; color: #78350f;">
-        <i class="bi bi-clock-history fs-5 mt-0.5 flex-shrink-0" style="color: #d97706;"></i>
-        <div class="small lh-sm">
-          <div class="fw-bold mb-1">Authentication Required</div>
-          <div>Sign in with your assigned account to access WBS schedules, status slides, and analytics.</div>
-        </div>
-      </div>
+      <div id="loginSessionNotice" class="p-2 px-3 rounded-3 mb-3 d-none"
+           style="background-color: #fffbeb; border: 1px solid #fde68a; color: #78350f;"></div>
 
       <form id="loginForm" class="vstack gap-3">
         <div>
           <label for="loginNameInput" class="form-label fw-semibold small mb-1" style="color: #1e293b;">
-            Username, Corporate Email or Employee Code
+            Username
           </label>
           <div class="input-group">
-            <span class="input-group-text bg-white text-muted"><i class="bi bi-envelope"></i></span>
+            <span class="input-group-text bg-white text-muted"><i class="bi bi-person"></i></span>
             <input type="text" id="loginNameInput" class="form-control"
-                   placeholder="Admin" required autocomplete="username" />
-          </div>
-          <div class="form-text" style="font-size: 0.73rem;">
-            Authorized users can sign in with their assigned username.
+                   placeholder="Enter username" required autocomplete="username" />
           </div>
         </div>
 
         <div id="adminPinGroup">
           <label for="adminPinInput" class="form-label fw-semibold small mb-1" style="color: #1e293b;">
-            Account Password
+            Password
           </label>
           <div class="input-group">
             <span class="input-group-text bg-white text-muted"><i class="bi bi-lock"></i></span>
             <input type="password" id="adminPinInput" class="form-control"
-                   placeholder="••••••••••••" required autocomplete="current-password" />
+                   placeholder="••••••••" required autocomplete="current-password" />
             <button type="button" id="toggleLoginPasswordBtn" class="btn btn-outline-secondary bg-white text-muted"
                     title="Show or hide password" tabindex="-1">
               <i class="bi bi-eye"></i>
             </button>
           </div>
-          <div class="d-flex align-items-center justify-content-between mt-1 gap-2">
-            <span class="text-muted" style="font-size: 0.74rem;">Default: ${DEFAULT_TEMP_PASSWORD}</span>
+          <div class="d-flex align-items-center justify-content-end mt-1">
             <button type="button" id="forgotPasswordBtn" class="btn btn-link p-0 fw-semibold text-decoration-none"
                     style="font-size: 0.78rem; color: #2563eb;">
               <i class="bi bi-key me-1"></i>Forgot / Reset Password
@@ -859,13 +849,8 @@ function triggerAutoLogoutDueToInactivity() {
   renderCustomLoginCardUI();
   const notice = document.getElementById("loginSessionNotice");
   if (notice) {
-    notice.innerHTML = `
-      <i class="bi bi-clock-history fs-5 mt-0.5 flex-shrink-0" style="color: #d97706;"></i>
-      <div class="small lh-sm">
-        <div class="fw-bold mb-1">Security Session Expired</div>
-        <div>You were automatically signed out after 10 minutes of inactivity to protect your account. Please sign in again.</div>
-      </div>
-    `;
+    notice.classList.remove("d-none");
+    notice.innerHTML = `<div class="small fw-semibold">Session expired due to inactivity. Please sign in again.</div>`;
   }
   bindEvents();
   forceUnblockPageOverlay();
@@ -1345,6 +1330,7 @@ function renderMilestoneTracker() {
     totalDaysInput.disabled = !editable;
   }
   document.getElementById("calcSummaryPlanBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("addMilestoneScopeBtn")?.classList.toggle("d-none", !editable);
 
   if (editable) {
     headEl.innerHTML = `
@@ -1690,6 +1676,7 @@ const wsDecimalValueLabelsPlugin = {
           ctx.strokeText(decimalText, tx, ty);
           ctx.fillText(decimalText, tx, ty);
         } else {
+          if (chart.width < 460 && chart.data.labels.length > 2) return;
           const pos = element.tooltipPosition();
           const isNegative = rawVal < 0;
           const ty = isNegative ? pos.y + 13 : Math.max(14, pos.y - 10);
@@ -5071,14 +5058,20 @@ function renderMeetingCard() {
 
   const editable = canCurrentUserEdit();
 
+  const mtgCard = document.getElementById("meetingCountdownCard");
+  const schedBtn = document.getElementById("scheduleMeetingBtn");
+  if (schedBtn) schedBtn.classList.toggle("d-none", !editable);
+
   if (!state.meeting) {
+    if (mtgCard) mtgCard.classList.toggle("d-none", !editable);
     if (titleEl) titleEl.textContent = "No Upcoming Meeting Scheduled";
     if (dateEl) dateEl.textContent = "";
-    if (agendaEl) agendaEl.textContent = "Manager or Developer can click Schedule to set the next Zoom review.";
+    if (agendaEl) agendaEl.textContent = "";
     if (boxesEl) boxesEl.innerHTML = `<span class="badge text-bg-light border text-muted px-3 py-2">No Active Countdown</span>`;
     if (joinBtn) {
       joinBtn.href = "#";
       joinBtn.classList.add("disabled");
+      joinBtn.classList.toggle("d-none", !editable);
       joinBtn.innerHTML = '<i class="bi bi-camera-video"></i> No Meeting Scheduled';
     }
     copyBtn?.classList.add("d-none");
@@ -5086,6 +5079,7 @@ function renderMeetingCard() {
     return;
   }
 
+  if (mtgCard) mtgCard.classList.remove("d-none");
   if (titleEl) titleEl.textContent = state.meeting.title || "CBE R26 Weekly Review";
   if (agendaEl) agendaEl.textContent = state.meeting.agenda || "";
   if (dateEl && state.meeting.dateTime) {
@@ -5098,12 +5092,13 @@ function renderMeetingCard() {
   if (joinBtn) {
     if (state.meeting.zoomUrl) {
       joinBtn.href = state.meeting.zoomUrl;
-      joinBtn.classList.remove("disabled");
+      joinBtn.classList.remove("disabled", "d-none");
       joinBtn.innerHTML = '<i class="bi bi-camera-video-fill"></i> Join Zoom';
-      copyBtn?.classList.remove("d-none");
+      copyBtn?.classList.toggle("d-none", !editable);
     } else {
       joinBtn.href = "#";
       joinBtn.classList.add("disabled");
+      joinBtn.classList.toggle("d-none", !editable);
       joinBtn.innerHTML = '<i class="bi bi-camera-video"></i> Zoom Link Pending';
       copyBtn?.classList.add("d-none");
     }
@@ -6287,9 +6282,8 @@ function applySessionUI() {
 
   const roleHint = document.getElementById("roleHintText");
   if (roleHint) {
-    roleHint.textContent = editable
-      ? `${state.user.role} mode — edit WBS rows or prepare Weekly Project Status Slides in draft before clicking Approve & Publish.`
-      : `${state.user.role} read-only view — viewing Manager-approved WBS schedule and Weekly Project Status Slides.`;
+    roleHint.textContent = "";
+    roleHint.classList.add("d-none");
   }
 
   updateRolePowerPointButtons();
@@ -7789,10 +7783,10 @@ function injectDashboardStatusCharts() {
   card.className = "card ws-pc-phone-card mt-3 bg-white";
   card.innerHTML = `
     <div class="card-header ws-pc-phone-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
-      <div class="fw-bold cbe-purple-text">
-        <i class="bi bi-bar-chart-line-fill me-2"></i>Project &amp; WBS Status Analytics
+      <div class="fw-bold text-white" style="color: #ffffff !important;">
+        <i class="bi bi-bar-chart-line-fill me-2" style="color: #f2c94c;"></i>Project &amp; WBS Status Analytics
       </div>
-      <span class="small text-white-50">%Planned vs. %Actual across all 7 main scopes</span>
+      <span class="small text-white" style="opacity: 0.9;">%Planned vs. %Actual across all 7 main scopes</span>
     </div>
     <div class="card-body p-3">
       <div class="row g-3 align-items-center">
@@ -7883,9 +7877,17 @@ function renderDashboardStatusCharts() {
       scales: {
         x: {
           ticks: {
-            maxRotation: 22,
-            minRotation: 0,
-            font: { size: 10 }
+            autoSkip: false,
+            maxRotation: window.innerWidth < 576 ? 45 : 22,
+            minRotation: window.innerWidth < 576 ? 35 : 0,
+            font: { size: window.innerWidth < 576 ? 9 : 10 },
+            callback: function(val) {
+              const lbl = this.getLabelForValue(val) || "";
+              if (window.innerWidth < 576) {
+                return lbl.split(" ")[0];
+              }
+              return lbl;
+            }
           }
         },
         y: {
