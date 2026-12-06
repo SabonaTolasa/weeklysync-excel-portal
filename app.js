@@ -5959,7 +5959,14 @@ function normalizeSheetsMap(rawSheets) {
     if (isDeleted) {
       continue;
     }
-    normalized[sheetName] = rows;
+    normalized[sheetName] = (rows || []).map((r) => {
+      if (!r || typeof r !== "object") return r;
+      const cleanRow = {};
+      Object.keys(r).forEach((k) => {
+        if (!String(k).startsWith("_")) cleanRow[k] = r[k];
+      });
+      return cleanRow;
+    });
   }
   return normalized;
 }
@@ -6497,8 +6504,10 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
 
 function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targetVal) {
   if (!parentNode || !parentNode.hasChildren || !Array.isArray(allNodes)) return false;
+  if (colName !== parentNode.actualCol) return false;
+
   const rows = state.sheets[state.activeSheet] || [];
-  const cols = rows.length > 0 ? Object.keys(rows[0]) : [];
+  const cols = rows.length > 0 ? Object.keys(rows[0]).filter((k) => !String(k).startsWith("_")) : [];
   const durCol = cols.find((k) => /duration/i.test(k));
 
   const directChildren = allNodes.filter((c) => c.parentIndex === parentNode.index);
@@ -6513,31 +6522,29 @@ function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targe
   if (leafDescendants.length === 0) return false;
 
   const parsedTarget = parseFloat(String(targetVal ?? "").replace(/[^0-9.-]/g, ""));
-  const totalValue = !isNaN(parsedTarget) ? Math.min(100, Math.max(0, parsedTarget)) : 0;
+  const targetPct = !isNaN(parsedTarget) ? Math.max(0, parsedTarget) : 0;
+  const programTotalDays = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const totalActDaysNeeded = (targetPct / 100) * programTotalDays;
 
-  const weights = leafDescendants.map((leaf) => {
+  const durations = leafDescendants.map((leaf) => {
     const dVal = durCol ? parseFloat(String(leaf.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
     return !isNaN(dVal) && dVal > 0 ? dVal : 1;
   });
-  const weightSum = weights.reduce((acc, w) => acc + w, 0) || leafDescendants.length;
+  const totalDurSum = durations.reduce((acc, d) => acc + d, 0) || leafDescendants.length;
 
-  let runningSum = 0;
+  let runningActDays = 0;
   leafDescendants.forEach((leaf, idx) => {
-    let share;
+    const leafDur = durations[idx];
+    let leafActDays;
     if (idx === leafDescendants.length - 1) {
-      share = Number((totalValue - runningSum).toFixed(4));
+      leafActDays = Math.max(0, totalActDaysNeeded - runningActDays);
     } else {
-      share = Number(((totalValue * weights[idx]) / weightSum).toFixed(4));
-      runningSum += share;
+      leafActDays = totalActDaysNeeded * (leafDur / totalDurSum);
+      runningActDays += leafActDays;
     }
-    const clampedShare = Math.min(100, Math.max(0, share));
-    leaf.row[colName] = String(clampedShare);
-    if (colName === leaf.actualCol) {
-      leaf.row._actualChangedByEditor = true;
-    } else if (colName === leaf.planCol) {
-      delete leaf.row._draftPlanPct;
-      leaf.row._committedPlanPct = clampedShare;
-    }
+    const leafPct = leafDur > 0 ? Number(((leafActDays / leafDur) * 100).toFixed(4)) : 0;
+    leaf.row[colName] = String(leafPct);
+    leaf.row._actualChangedByEditor = true;
   });
 
   return true;
@@ -6547,7 +6554,7 @@ function recalculateMainTaskRollups(rawRows) {
   const wbsNodes = analyzeWbsRows(rawRows);
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return wbsNodes;
 
-  const cols = Object.keys(rawRows[0] || {});
+  const cols = Object.keys(rawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
   const durCol = cols.find((k) => /duration/i.test(k));
   const startCol = cols.find((k) => /^start/i.test(k));
   const finishCol = cols.find((k) => /^finish|^end/i.test(k));
@@ -6684,7 +6691,7 @@ function renderActiveTable() {
     _defaultCollapsedSheets.add(state.activeSheet);
   }
   const editable = canCurrentUserEdit();
-  const columns = rawRows.length > 0 ? Object.keys(rawRows[0]) : [];
+  const columns = rawRows.length > 0 ? Object.keys(rawRows[0]).filter((k) => !String(k).startsWith("_")) : [];
   const hasVarianceData = wbsNodes.some((n) => n.variance !== null);
 
   const durCol = columns.find((k) => /duration/i.test(k));
@@ -6948,38 +6955,7 @@ function renderActiveTable() {
         }
 
       
-  if (editable && col === node.planCol) {
-          td.contentEditable = "true";
-          td.style.cursor = "text";
-          td.title = node.hasChildren
-            ? "Click to enter milestone % Planned (distributed by duration across child activities)"
-            : "Click to edit % Planned";
-          attachZeroAutoClear(td);
-          td.addEventListener("keydown", (e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              td.blur();
-            }
-          });
-          td.addEventListener("blur", () => {
-            const rawVal = td.textContent.trim().replace("%", "");
-            const num = rawVal === "" ? 0 : parseFloat(rawVal);
-            const formatted = !isNaN(num) ? String(Math.min(100, Math.max(0, num))) : "0";
-            td.textContent = formatted;
-            if (node.hasChildren) {
-              if (distributeValueToLeafSubActivities(node, wbsNodes, col, formatted)) {
-                markUnsaved(true);
-                renderWorkspace();
-              }
-            } else {
-              state.sheets[state.activeSheet][node.index][col] = formatted;
-              state.sheets[state.activeSheet][node.index]._committedPlanPct = Number(formatted);
-              delete state.sheets[state.activeSheet][node.index]._draftPlanPct;
-              markUnsaved(true);
-              renderWorkspace();
-            }
-          });
-        } else if (editable && col !== node.planCol && col !== node.actualCol && !node.hasChildren) {
+  if (editable && col !== node.planCol && col !== node.actualCol && !node.hasChildren) {
           td.contentEditable = "true";
           attachZeroAutoClear(td);
           td.addEventListener("keydown", (e) => {
