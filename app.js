@@ -1340,7 +1340,6 @@ function renderMilestoneTracker() {
     totalDaysInput.disabled = !editable;
   }
   document.getElementById("calcSummaryPlanBtn")?.classList.toggle("d-none", !editable);
-  document.getElementById("calcMainExcelPlanBtn")?.classList.toggle("d-none", !editable);
 
   if (editable) {
     headEl.innerHTML = `
@@ -6309,9 +6308,6 @@ function renderWorkspace() {
           MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-          <button type="button" id="calcMainExcelPlanBtn" class="btn btn-sm btn-outline-light rounded-pill px-3 d-none">
-            <i class="bi bi-calendar-check"></i> Calc % Plan
-          </button>
           <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Activity Days: 0</span>
           <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
         </div>
@@ -6495,6 +6491,54 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
   if (!effFinishDt || effFinishDt < sDt) return 0;
   const elapsedDays = countMainExcelWorkDays(sDt, effFinishDt);
   return Number(((elapsedDays / totalDays) * 100).toFixed(2));
+}
+
+function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targetVal) {
+  if (!parentNode || !parentNode.hasChildren || !Array.isArray(allNodes)) return false;
+  const rows = state.sheets[state.activeSheet] || [];
+  const cols = rows.length > 0 ? Object.keys(rows[0]) : [];
+  const durCol = cols.find((k) => /duration/i.test(k));
+
+  const directChildren = allNodes.filter((c) => c.parentIndex === parentNode.index);
+  const descendants = [];
+  const queue = [...directChildren];
+  while (queue.length > 0) {
+    const curr = queue.shift();
+    descendants.push(curr);
+    allNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
+  }
+  const leafDescendants = descendants.filter((d) => !d.hasChildren);
+  if (leafDescendants.length === 0) return false;
+
+  const parsedTarget = parseFloat(String(targetVal ?? "").replace(/[^0-9.-]/g, ""));
+  const totalValue = !isNaN(parsedTarget) ? Math.min(100, Math.max(0, parsedTarget)) : 0;
+
+  const weights = leafDescendants.map((leaf) => {
+    const dVal = durCol ? parseFloat(String(leaf.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
+    return !isNaN(dVal) && dVal > 0 ? dVal : 1;
+  });
+  const weightSum = weights.reduce((acc, w) => acc + w, 0) || leafDescendants.length;
+
+  let runningSum = 0;
+  leafDescendants.forEach((leaf, idx) => {
+    let share;
+    if (idx === leafDescendants.length - 1) {
+      share = Number((totalValue - runningSum).toFixed(4));
+    } else {
+      share = Number(((totalValue * weights[idx]) / weightSum).toFixed(4));
+      runningSum += share;
+    }
+    const clampedShare = Math.min(100, Math.max(0, share));
+    leaf.row[colName] = String(clampedShare);
+    if (colName === leaf.actualCol) {
+      leaf.row._actualChangedByEditor = true;
+    } else if (colName === leaf.planCol) {
+      delete leaf.row._draftPlanPct;
+      leaf.row._committedPlanPct = clampedShare;
+    }
+  });
+
+  return true;
 }
 
 function recalculateMainTaskRollups(rawRows) {
@@ -6792,11 +6836,13 @@ function renderActiveTable() {
         pctSpan.textContent = String(cellText).replace(/%$/, "");
 
       
-  if (editable && !node.hasChildren) {
+  if (editable) {
           pctSpan.contentEditable = "true";
           pctSpan.style.minWidth = "38px";
           pctSpan.style.cursor = "text";
-          pctSpan.title = "Click to edit completion %";
+          pctSpan.title = node.hasChildren
+            ? "Click to enter milestone % Actual (distributed by duration across child activities)"
+            : "Click to edit completion %";
           attachZeroAutoClear(pctSpan);
 
           pctSpan.addEventListener("keydown", (e) => {
@@ -6810,7 +6856,12 @@ function renderActiveTable() {
             const num = raw === "" ? 0 : parseFloat(raw);
             const formatted = !isNaN(num) ? String(Math.min(100, Math.max(0, num))) : "0";
             pctSpan.textContent = formatted;
-            if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
+            if (node.hasChildren) {
+              if (distributeValueToLeafSubActivities(node, wbsNodes, col, formatted)) {
+                markUnsaved(true);
+                renderWorkspace();
+              }
+            } else if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
               state.sheets[state.activeSheet][node.index][col] = formatted;
               state.sheets[state.activeSheet][node.index]._actualChangedByEditor = true;
               markUnsaved(true);
@@ -6894,7 +6945,38 @@ function renderActiveTable() {
         }
 
       
-  if (editable && col !== node.planCol && col !== node.actualCol && !node.hasChildren) {
+  if (editable && col === node.planCol) {
+          td.contentEditable = "true";
+          td.style.cursor = "text";
+          td.title = node.hasChildren
+            ? "Click to enter milestone % Planned (distributed by duration across child activities)"
+            : "Click to edit % Planned";
+          attachZeroAutoClear(td);
+          td.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              td.blur();
+            }
+          });
+          td.addEventListener("blur", () => {
+            const rawVal = td.textContent.trim().replace("%", "");
+            const num = rawVal === "" ? 0 : parseFloat(rawVal);
+            const formatted = !isNaN(num) ? String(Math.min(100, Math.max(0, num))) : "0";
+            td.textContent = formatted;
+            if (node.hasChildren) {
+              if (distributeValueToLeafSubActivities(node, wbsNodes, col, formatted)) {
+                markUnsaved(true);
+                renderWorkspace();
+              }
+            } else {
+              state.sheets[state.activeSheet][node.index][col] = formatted;
+              state.sheets[state.activeSheet][node.index]._committedPlanPct = Number(formatted);
+              delete state.sheets[state.activeSheet][node.index]._draftPlanPct;
+              markUnsaved(true);
+              renderWorkspace();
+            }
+          });
+        } else if (editable && col !== node.planCol && col !== node.actualCol && !node.hasChildren) {
           td.contentEditable = "true";
           attachZeroAutoClear(td);
           td.addEventListener("keydown", (e) => {
@@ -7854,22 +7936,61 @@ function renderDashboardStatusCharts() {
     }
   });
 }
-function promptAndCalculatePlannedForChosenDate() {
+function openCalcPlannedCalendarModal() {
   if (!canCurrentUserEdit()) return;
-  const defaultIso = state.milestoneTracker?.pendingPlannedCutoffDate || toLocalIsoDate(new Date());
-  const picked = prompt("Enter target cutoff date (YYYY-MM-DD) to calculate % Planned up to that date:", defaultIso);
-  if (!picked || !picked.trim()) return;
-  const cleanPicked = picked.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanPicked)) {
-    alert("Please enter a valid date in YYYY-MM-DD format (e.g. 2026-12-05).");
-    return;
+  let modal = document.getElementById("calcPlannedDateModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "calcPlannedDateModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 390px;">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
+            <h6 class="modal-title fw-bold mb-0">
+              <i class="bi bi-calendar-check me-2" style="color: #f2c94c;"></i>Calculate % Planned Up To Date
+            </h6>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-3">
+            <form id="calcPlannedDateForm" class="vstack gap-3">
+              <div>
+                <label for="calcPlannedCalendarInput" class="form-label small fw-semibold mb-1">Select Target Date</label>
+                <input type="date" id="calcPlannedCalendarInput" class="form-control form-control-sm fw-semibold" required />
+                <div class="form-text" style="font-size: 0.74rem;">
+                  If Finish is on or before selected date, cutoff is Finish; if Finish is after selected date, cutoff is the selected date.
+                </div>
+              </div>
+              <button type="submit" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2">
+                <i class="bi bi-calculator me-1"></i>Apply % Planned (Draft)
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    document.getElementById("calcPlannedDateForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const chosenIso = document.getElementById("calcPlannedCalendarInput")?.value || "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(chosenIso)) return;
+      applyCalcPlannedDraftForDate(chosenIso);
+      bootstrap.Modal.getInstance(modal)?.hide();
+    });
   }
-  applyCalcPlannedDraftForDate(cleanPicked);
+
+  const calInp = document.getElementById("calcPlannedCalendarInput");
+  if (calInp) {
+    calInp.value = state.milestoneTracker?.pendingPlannedCutoffDate || toLocalIsoDate(new Date());
+  }
+  bootstrap.Modal.getOrCreateInstance(modal).show();
 }
 
 document.addEventListener("click", (e) => {
-  if (e.target.closest("#calcSummaryPlanBtn") || e.target.closest("#calcMainExcelPlanBtn")) {
-    promptAndCalculatePlannedForChosenDate();
+  if (e.target.closest("#calcSummaryPlanBtn")) {
+    openCalcPlannedCalendarModal();
   }
 });
 
