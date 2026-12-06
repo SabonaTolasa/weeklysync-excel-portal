@@ -1022,7 +1022,8 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
     const initPlanDay = countWorkingDaysMonToFri(m.start, effectiveFinishSoFar);
     m._committedPlannedPct = Number((((initPlanDay * activities) / denom) * 100).toFixed(2));
   }
-  const planDay = countWorkingDaysMonToFri(m.start, m.finishSoFar || m.finish);
+  const effectiveCutoffIso = m._draftFinishSoFar || m.finishSoFar || m.finish;
+  const planDay = countWorkingDaysMonToFri(m.start, effectiveCutoffIso);
   const actualDay =
     typeof m.actualDayOverride === "number" && !isNaN(m.actualDayOverride)
       ? m.actualDayOverride
@@ -1040,6 +1041,7 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
   const deviationRaw = plannedCompleted - actualCompleted;
 
   return {
+    effectiveCutoffIso,
     planDay,
     actualDay,
     totalPlannedDate,
@@ -1110,13 +1112,13 @@ function applyCalcPlannedDraftForDate(chosenIso) {
   });
   saveMilestoneTrackerLocal();
 
-  // 2) Main Excel sheet rows
-  const rawRows = state.sheets[state.activeSheet] || [];
-  if (rawRows.length > 0) {
-    const cols = Object.keys(rawRows[0]);
+  // 2) Main Excel rows across all sheets (% Planned only; % Actual stays strictly manual/distributed)
+  Object.values(state.sheets || {}).forEach((sheetRows) => {
+    if (!Array.isArray(sheetRows) || sheetRows.length === 0) return;
+    const cols = Object.keys(sheetRows[0]);
     const startCol = cols.find((k) => /^start/i.test(k));
     const finishCol = cols.find((k) => /^finish|^end/i.test(k));
-    rawRows.forEach((r) => {
+    sheetRows.forEach((r) => {
       const res = computePlannedUpToChosenDate(
         startCol && r[startCol],
         finishCol && r[finishCol],
@@ -1129,7 +1131,7 @@ function applyCalcPlannedDraftForDate(chosenIso) {
         r._draftPlanPct = res.plannedPct;
       }
     });
-  }
+  });
 
   markUnsaved(true);
   renderMilestoneTracker();
@@ -1284,7 +1286,7 @@ function injectMilestoneTrackerSection() {
       state.milestoneTracker.totalProjectDays = val;
       saveMilestoneTrackerLocal();
       markUnsaved(true);
-      renderMilestoneTracker();
+      renderWorkspace();
     }
   });
 
@@ -1430,7 +1432,7 @@ function renderMilestoneTracker() {
           <td class="text-center fw-semibold" data-s="${sIdx}" data-m="${mIdx}" data-k="activities">${m.activities}</td>
           <td class="p-1 ws-mt-date-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.start || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="start" /></td>
           <td class="p-1 ws-mt-date-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.finish || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="finish" /></td>
-          <td class="text-center fw-semibold ws-mt-plan-cell" title="Cutoff date (Finish if past, or last working day before today)">${formatUsShortDate(m.finishSoFar)}</td>
+          <td class="text-center fw-semibold ws-mt-plan-cell" title="Cutoff date (Finish if on/before selected date, else selected date)">${formatUsShortDate(calc.effectiveCutoffIso)}</td>
           <td class="text-center fw-bold ws-mt-plan-cell" title="Auto-counted Mon–Fri working days from Start to Cutoff">${calc.planDay}</td>
           <td class="text-center fw-bold ws-mt-plan-cell">${calc.totalPlannedDate}</td>
           <td class="p-1 ws-mt-actual-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
@@ -6647,8 +6649,9 @@ function recalculateMainTaskRollups(rawRows) {
       node.row[durCol] = String(Math.max(1, countMainExcelWorkDays(minStart, maxFinish)));
     }
 
-    const planShare = overallActivityDays > 0 ? Number(((sumPlannedDays / overallActivityDays) * 100).toFixed(2)) : 0;
-    const actualShare = overallActivityDays > 0 ? Number(((sumActualDays / overallActivityDays) * 100).toFixed(2)) : 0;
+    const programTotalDays = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+    const planShare = programTotalDays > 0 ? Number(((sumPlannedDays / programTotalDays) * 100).toFixed(2)) : 0;
+    const actualShare = programTotalDays > 0 ? Number(((sumActualDays / programTotalDays) * 100).toFixed(2)) : 0;
 
     node.planNum = planShare;
     node.actualNum = actualShare;
