@@ -2705,16 +2705,16 @@ function injectProjectStatusSlideSection() {
     if (!rawName || !rawName.trim()) return;
     const scopeName = rawName.trim();
     const statusChoice = prompt(
-      "Select initial status (Pending, On Track, In Progress, Delayed):",
+      "Select initial status (Pending, On Track, At Risk, Off Track):",
       "Pending"
     );
     const stNorm = String(statusChoice || "Pending").trim().toLowerCase();
     const statusObj = /on\s*track|green/i.test(stNorm)
       ? { label: "On Track", bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" }
-      : /progress|amber|yellow/i.test(stNorm)
-      ? { label: "In Progress", bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" }
-      : /delay|red/i.test(stNorm)
-      ? { label: "Delayed", bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" }
+      : /at\s*risk|progress|amber|yellow/i.test(stNorm)
+      ? { label: "At Risk", bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" }
+      : /off\s*track|delay|red/i.test(stNorm)
+      ? { label: "Off Track", bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" }
       : { label: "Pending", bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" };
 
     registerCustomSlideScope(scopeName);
@@ -3045,13 +3045,30 @@ function saveDraftScopeStatusesMap(mapObj) {
   localStorage.setItem("weeklysync_draft_seven_scope_statuses", JSON.stringify(state.draftSevenScopeStatuses));
 }
 
+function normalizeScopeStatusObj(stObj) {
+  if (!stObj || typeof stObj !== "object") {
+    return { label: "Pending", bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" };
+  }
+  const lbl = String(stObj.label || "").trim();
+  if (/^in\s*progress$/i.test(lbl) || /^at\s*risk$/i.test(lbl)) {
+    return { label: "At Risk", bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" };
+  }
+  if (/^delayed$/i.test(lbl) || /^off\s*track$/i.test(lbl)) {
+    return { label: "Off Track", bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" };
+  }
+  if (/^on\s*track$/i.test(lbl)) {
+    return { label: "On Track", bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" };
+  }
+  return { label: "Pending", bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" };
+}
+
 function getSevenScopeStatuses(slidesList, currentSlideObj) {
   const activeMap = canCurrentUserEdit() ? getDraftScopeStatusesMap() : getPublishedScopeStatusesMap();
   const scopesList = getSlideScopesList();
   const result = {};
   scopesList.forEach((sc) => {
     if (activeMap[sc]) {
-      result[sc] = activeMap[sc];
+      result[sc] = normalizeScopeStatusObj(activeMap[sc]);
       return;
     }
     const matching = (slidesList || []).filter((s) => getSlideScopeName(s) === sc);
@@ -3060,10 +3077,10 @@ function getSevenScopeStatuses(slidesList, currentSlideObj) {
       const colors = getStatusBadgeStyle(st);
       const shortLabel = /pending|not started/i.test(st)
         ? "Pending"
-        : /delayed|overdue|blocked|behind/i.test(st)
-        ? "Delayed"
-        : /progress|risk|warning|amber/i.test(st) && !/green|on track/i.test(st)
-        ? "In Progress"
+        : /off\s*track|delayed|overdue|blocked|behind/i.test(st)
+        ? "Off Track"
+        : /at\s*risk|progress|risk|warning|amber/i.test(st) && !/green|on track/i.test(st)
+        ? "At Risk"
         : "On Track";
       result[sc] = { label: shortLabel, bg: colors.bg, fg: colors.fg, pptFill: colors.pptFill, pptColor: colors.pptColor };
     } else {
@@ -3078,8 +3095,8 @@ function cycleSevenScopeStatus(scopeName) {
   const statesCycle = [
     { label: "Pending", bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" },
     { label: "On Track", bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" },
-    { label: "In Progress", bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" },
-    { label: "Delayed", bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" }
+    { label: "At Risk", bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" },
+    { label: "Off Track", bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" }
   ];
   const map = getSevenScopeStatuses(state.draftProjectSlides);
   const cur = map[scopeName] || statesCycle[0];
@@ -3097,10 +3114,10 @@ function getStatusBadgeStyle(statusText) {
   if (/^pending$|not started/i.test(s)) {
     return { bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" };
   }
-  if (/delayed|overdue|blocked|critical|behind/i.test(s)) {
+  if (/off\s*track|delayed|overdue|blocked|critical|behind/i.test(s)) {
     return { bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" };
   }
-  if (/risk|warning|amber|progress/i.test(s) && !/green|on track|held|completed/i.test(s)) {
+  if (/at\s*risk|risk|warning|amber|progress/i.test(s) && !/green|on track|held|completed/i.test(s)) {
     return { bg: "#ffc107", fg: "#212529", pptFill: "FFC107", pptColor: "212529" };
   }
   return { bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" };
@@ -3364,7 +3381,7 @@ function renderProjectSlideDeck() {
                 <div class="ws-scope-pill-card position-relative"
                      data-seven-scope="${scName}"
                      style="background-color: ${stInfo.bg}; color: ${stInfo.fg}; ${isCurrent ? "outline: 2px solid #f2c94c;" : ""}"
-                     title="${editable ? `${scName}: ${stInfo.label} (click status to cycle Pending / On Track / In Progress / Delayed; click pencil to rename)` : `${scName}: ${stInfo.label}`}">
+                     title="${editable ? `${scName}: ${stInfo.label} (click status to cycle Pending / On Track / At Risk / Off Track; click pencil to rename)` : `${scName}: ${stInfo.label}`}">
                   <div class="d-flex align-items-center justify-content-center gap-1">
                     <span class="fw-bold text-truncate" style="font-size: 0.68rem; max-width: 96px;" data-scope-label-text="${scName}">${String(scName || "").replace(/\s*\([^)]*\)/g, "").trim() || scName}</span>
                     ${editable ? `<i class="bi bi-pencil-fill opacity-75" data-rename-scope="${scName}" style="font-size: 0.54rem; cursor: pointer;" title="Rename scope"></i>` : ""}
@@ -6501,9 +6518,7 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
   const totalDays = Math.max(1, countMainExcelWorkDays(sDt, fDt));
   const tDt = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
   if (tDt < sDt) return 0;
-  if (tDt >= fDt) return 100;
-  const lastWorkIso = getLastWorkingDayBeforeTodayIso(tDt);
-  const effFinishDt = parseMainExcelDate(lastWorkIso);
+  const effFinishDt = fDt <= tDt ? fDt : tDt;
   if (!effFinishDt || effFinishDt < sDt) return 0;
   const elapsedDays = countMainExcelWorkDays(sDt, effFinishDt);
   return Number(((elapsedDays / totalDays) * 100).toFixed(2));
