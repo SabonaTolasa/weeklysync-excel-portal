@@ -1015,13 +1015,9 @@ function resolveFinishSoFarIso(finishIso, fallbackIso = "", anchorIso = "") {
 function computeMilestoneRowMetrics(m, denominatorDays) {
   const denom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const activities = Number(m.activities) || 0;
-  if (typeof m._committedPlannedPct !== "number" || isNaN(m._committedPlannedPct)) {
-    const anchorIso = getEffectiveReportingCutoffIso();
-    const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
-    if (effectiveFinishSoFar) m.finishSoFar = effectiveFinishSoFar;
-    const initPlanDay = countWorkingDaysMonToFri(m.start, effectiveFinishSoFar);
-    m._committedPlannedPct = Number((((initPlanDay * activities) / denom) * 100).toFixed(2));
-  }
+  const anchorIso = getEffectiveReportingCutoffIso();
+  const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
+  if (effectiveFinishSoFar) m.finishSoFar = effectiveFinishSoFar;
   const effectiveCutoffIso = m._draftFinishSoFar || m.finishSoFar || m.finish;
   const planDay = countWorkingDaysMonToFri(m.start, effectiveCutoffIso);
   const actualDay =
@@ -1031,10 +1027,12 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
 
   const totalPlannedDate = planDay * activities;
   const totalActualDate = actualDay * activities;
-  const activePlanVal = (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct))
-    ? m._draftPlannedPct
-    : m._committedPlannedPct;
-  const plannedCompleted = Number(activePlanVal.toFixed(2));
+  const formulaPlannedPct = Number((((totalPlannedDate) / denom) * 100).toFixed(2));
+  m._committedPlannedPct = formulaPlannedPct;
+  if (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct)) {
+    m._draftPlannedPct = formulaPlannedPct;
+  }
+  const plannedCompleted = formulaPlannedPct;
   const plannedCompletedRaw = (plannedCompleted / 100) * denom;
   const actualCompletedRaw = ((actualDay * activities) / denom) * 100;
   const actualCompleted = Number(actualCompletedRaw.toFixed(2));
@@ -1531,7 +1529,11 @@ function renderMilestoneTracker() {
           ms.name = raw || ms.name;
         } else if (key === "durationDays" || key === "activities") {
           const num = parseFloat(raw.replace(/[^0-9.]/g, ""));
-          if (!isNaN(num)) ms[key] = num;
+          if (!isNaN(num)) {
+            ms[key] = num;
+            delete ms._draftPlannedPct;
+            delete ms._committedPlannedPct;
+          }
         } else if (key === "actualDayOverride") {
           if (raw === "") {
             delete ms[key];
