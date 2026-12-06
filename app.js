@@ -1007,7 +1007,7 @@ function resolveFinishSoFarIso(finishIso, fallbackIso = "", anchorIso = "") {
   const [ry, rm, rd] = refStr.split("-").map(Number);
   const refDt = new Date(ry, rm - 1, rd);
   if (finishDt > refDt) {
-    return getLastWorkingDayBeforeTodayIso(refDt);
+    return toLocalIsoDate(refDt);
   }
   return finishIso;
 }
@@ -1137,32 +1137,37 @@ function applyCalcPlannedDraftForDate(chosenIso) {
 }
 
 function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
-  if (cutoffIso && /^\d{4}-\d{2}-\d{2}$/.test(cutoffIso) && state.milestoneTracker) {
-    state.milestoneTracker.reportingCutoffDate = cutoffIso;
+  const chosenPending = state.milestoneTracker?.pendingPlannedCutoffDate;
+  const preservedCutoff = (chosenPending && /^\d{4}-\d{2}-\d{2}$/.test(chosenPending))
+    ? chosenPending
+    : (state.milestoneTracker?.reportingCutoffDate && /^\d{4}-\d{2}-\d{2}$/.test(state.milestoneTracker.reportingCutoffDate))
+    ? state.milestoneTracker.reportingCutoffDate
+    : (cutoffIso && /^\d{4}-\d{2}-\d{2}$/.test(cutoffIso))
+    ? cutoffIso
+    : toLocalIsoDate(new Date());
+
+  if (state.milestoneTracker) {
+    state.milestoneTracker.reportingCutoffDate = preservedCutoff;
   }
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const anchorIso = getEffectiveReportingCutoffIso();
+  const anchorIso = preservedCutoff;
   const [ry, rm, rd] = anchorIso.split("-").map(Number);
-  const today = new Date(ry || 2026, (rm || 12) - 1, rd || 5);
+  const today = new Date(ry || 2026, (rm || 12) - 1, rd || 1);
 
-  // 1) Commit Summary milestone planned %
+  // 1) Commit Summary milestone planned % and lock finishSoFar to the chosen cutoff date
   (state.milestoneTracker?.scopes || []).forEach((sc) => {
     (sc.milestones || []).forEach((m) => {
-      if (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct)) {
-        m._committedPlannedPct = Number(m._draftPlannedPct.toFixed(2));
-        if (m._draftFinishSoFar) m.finishSoFar = m._draftFinishSoFar;
-        delete m._draftPlannedPct;
-        delete m._draftFinishSoFar;
-        delete m._actualChangedByEditor;
-      } else if (m._actualChangedByEditor || typeof m._committedPlannedPct !== "number") {
-        const effFinish = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
-        if (effFinish) m.finishSoFar = effFinish;
-        const planDay = countWorkingDaysMonToFri(m.start, effFinish);
-        const acts = Number(m.activities) || 0;
-        const rawPlan = ((planDay * acts) / denom) * 100;
-        m._committedPlannedPct = Number(rawPlan.toFixed(2));
-        delete m._actualChangedByEditor;
+      const targetFinishSoFar = m._draftFinishSoFar || resolveFinishSoFarIso(m.finish, m.finishSoFar, preservedCutoff);
+      if (targetFinishSoFar) {
+        m.finishSoFar = targetFinishSoFar;
       }
+      const planDay = countWorkingDaysMonToFri(m.start, m.finishSoFar || m.finish);
+      const acts = Number(m.activities) || 0;
+      const rawPlan = ((planDay * acts) / denom) * 100;
+      m._committedPlannedPct = Number(rawPlan.toFixed(2));
+      delete m._draftPlannedPct;
+      delete m._draftFinishSoFar;
+      delete m._actualChangedByEditor;
     });
   });
   if (state.milestoneTracker) delete state.milestoneTracker.pendingPlannedCutoffDate;
@@ -7964,7 +7969,10 @@ function openCalcPlannedCalendarModal() {
 
   const calInp = document.getElementById("calcPlannedCalendarInput");
   if (calInp) {
-    calInp.value = state.milestoneTracker?.pendingPlannedCutoffDate || toLocalIsoDate(new Date());
+    calInp.value =
+      state.milestoneTracker?.pendingPlannedCutoffDate ||
+      state.milestoneTracker?.reportingCutoffDate ||
+      toLocalIsoDate(new Date());
   }
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
