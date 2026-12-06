@@ -1030,7 +1030,10 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
 
   const totalPlannedDate = planDay * activities;
   const totalActualDate = actualDay * activities;
-  const plannedCompleted = Number(m._committedPlannedPct.toFixed(2));
+  const activePlanVal = (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct))
+    ? m._draftPlannedPct
+    : m._committedPlannedPct;
+  const plannedCompleted = Number(activePlanVal.toFixed(2));
   const plannedCompletedRaw = (plannedCompleted / 100) * denom;
   const actualCompletedRaw = ((actualDay * activities) / denom) * 100;
   const actualCompleted = Number(actualCompletedRaw.toFixed(2));
@@ -1050,6 +1053,89 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
   };
 }
 
+function computePlannedUpToChosenDate(startVal, finishVal, chosenIso, activitiesCount = 1, denomDays = MILESTONE_TOTAL_PROJECT_DAYS, isMilestoneMode = false) {
+  const cleanChosen = (chosenIso && /^\d{4}-\d{2}-\d{2}$/.test(chosenIso))
+    ? chosenIso
+    : toLocalIsoDate(new Date());
+  const [cy, cm, cd] = cleanChosen.split("-").map(Number);
+  const chosenDt = new Date(cy, cm - 1, cd);
+
+  const sDt = parseMainExcelDate(startVal);
+  const fDt = parseMainExcelDate(finishVal);
+  if (!sDt || !fDt || fDt < sDt) return null;
+
+  const effectiveCutoffDt = fDt <= chosenDt ? fDt : chosenDt;
+  const effectiveCutoffIso = toLocalIsoDate(effectiveCutoffDt);
+
+  if (isMilestoneMode) {
+    const planDay = countWorkingDaysMonToFri(toLocalIsoDate(sDt), effectiveCutoffIso);
+    const denom = Number(denomDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+    const acts = Number(activitiesCount) || 0;
+    return {
+      cutoffIso: effectiveCutoffIso,
+      plannedPct: Number((((planDay * acts) / denom) * 100).toFixed(2))
+    };
+  }
+
+  const totalDays = Math.max(1, countMainExcelWorkDays(sDt, fDt));
+  if (effectiveCutoffDt < sDt) return { cutoffIso: effectiveCutoffIso, plannedPct: 0 };
+  if (effectiveCutoffDt >= fDt) return { cutoffIso: effectiveCutoffIso, plannedPct: 100 };
+  const elapsedDays = countMainExcelWorkDays(sDt, effectiveCutoffDt);
+  return {
+    cutoffIso: effectiveCutoffIso,
+    plannedPct: Number(((elapsedDays / totalDays) * 100).toFixed(2))
+  };
+}
+
+function applyCalcPlannedDraftForDate(chosenIso) {
+  if (!canCurrentUserEdit()) return;
+  const cleanChosen = (chosenIso && /^\d{4}-\d{2}-\d{2}$/.test(chosenIso))
+    ? chosenIso
+    : toLocalIsoDate(new Date());
+
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  if (state.milestoneTracker) {
+    state.milestoneTracker.pendingPlannedCutoffDate = cleanChosen;
+  }
+
+  // 1) Summary milestones
+  (state.milestoneTracker?.scopes || []).forEach((sc) => {
+    (sc.milestones || []).forEach((m) => {
+      const res = computePlannedUpToChosenDate(m.start, m.finish, cleanChosen, m.activities, denom, true);
+      if (res) {
+        m._draftPlannedPct = res.plannedPct;
+        m._draftFinishSoFar = res.cutoffIso;
+      }
+    });
+  });
+  saveMilestoneTrackerLocal();
+
+  // 2) Main Excel sheet rows
+  const rawRows = state.sheets[state.activeSheet] || [];
+  if (rawRows.length > 0) {
+    const cols = Object.keys(rawRows[0]);
+    const startCol = cols.find((k) => /^start/i.test(k));
+    const finishCol = cols.find((k) => /^finish|^end/i.test(k));
+    rawRows.forEach((r) => {
+      const res = computePlannedUpToChosenDate(
+        startCol && r[startCol],
+        finishCol && r[finishCol],
+        cleanChosen,
+        1,
+        denom,
+        false
+      );
+      if (res) {
+        r._draftPlanPct = res.plannedPct;
+      }
+    });
+  }
+
+  markUnsaved(true);
+  renderMilestoneTracker();
+  renderWorkspace();
+}
+
 function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
   if (cutoffIso && /^\d{4}-\d{2}-\d{2}$/.test(cutoffIso) && state.milestoneTracker) {
     state.milestoneTracker.reportingCutoffDate = cutoffIso;
@@ -1059,10 +1145,16 @@ function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
   const [ry, rm, rd] = anchorIso.split("-").map(Number);
   const today = new Date(ry || 2026, (rm || 12) - 1, rd || 5);
 
-  // 1) Commit Summary milestone planned % only for rows with actual changes (or uninitialized rows)
+  // 1) Commit Summary milestone planned %
   (state.milestoneTracker?.scopes || []).forEach((sc) => {
     (sc.milestones || []).forEach((m) => {
-      if (m._actualChangedByEditor || typeof m._committedPlannedPct !== "number") {
+      if (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct)) {
+        m._committedPlannedPct = Number(m._draftPlannedPct.toFixed(2));
+        if (m._draftFinishSoFar) m.finishSoFar = m._draftFinishSoFar;
+        delete m._draftPlannedPct;
+        delete m._draftFinishSoFar;
+        delete m._actualChangedByEditor;
+      } else if (m._actualChangedByEditor || typeof m._committedPlannedPct !== "number") {
         const effFinish = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
         if (effFinish) m.finishSoFar = effFinish;
         const planDay = countWorkingDaysMonToFri(m.start, effFinish);
@@ -1073,9 +1165,10 @@ function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
       }
     });
   });
+  if (state.milestoneTracker) delete state.milestoneTracker.pendingPlannedCutoffDate;
   saveMilestoneTrackerLocal();
 
-  // 2) Commit Main Excel WBS planned % only for rows where actual value changed by editor (or uninitialized rows)
+  // 2) Commit Main Excel WBS planned %
   Object.values(state.sheets || {}).forEach((rows) => {
     if (!Array.isArray(rows) || rows.length === 0) return;
     const cols = Object.keys(rows[0]);
@@ -1083,7 +1176,11 @@ function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
     const finishCol = cols.find((k) => /^finish|^end/i.test(k));
     const planCol = cols.find((k) => /%\s*plan/i.test(k));
     rows.forEach((r) => {
-      if (r._actualChangedByEditor || typeof r._committedPlanPct !== "number") {
+      if (typeof r._draftPlanPct === "number" && !isNaN(r._draftPlanPct)) {
+        r._committedPlanPct = Number(r._draftPlanPct.toFixed(2));
+        delete r._draftPlanPct;
+        delete r._actualChangedByEditor;
+      } else if (r._actualChangedByEditor || typeof r._committedPlanPct !== "number") {
         const autoPlan = calcMainExcelPlannedPct(startCol && r[startCol], finishCol && r[finishCol], today);
         const rawPlanCol = planCol ? parseFloat(String(r[planCol] || "").replace(/[^0-9.-]/g, "")) : NaN;
         if (autoPlan !== null) {
@@ -1134,6 +1231,9 @@ function injectMilestoneTrackerSection() {
           <span class="input-group-text bg-light fw-semibold">Total Days</span>
           <input type="number" id="milestoneTotalDaysInput" class="form-control fw-bold" min="1" step="1" />
         </div>
+        <button type="button" id="calcSummaryPlanBtn" class="btn btn-sm btn-outline-light rounded-pill px-3">
+          <i class="bi bi-calendar-check"></i> Calc % Plan
+        </button>
         <button type="button" id="addMilestoneScopeBtn" class="btn btn-sm btn-outline-light rounded-pill px-3">
           <i class="bi bi-folder-plus"></i> + Scope
         </button>
@@ -1239,7 +1339,8 @@ function renderMilestoneTracker() {
     totalDaysInput.value = denom;
     totalDaysInput.disabled = !editable;
   }
-  document.getElementById("addMilestoneScopeBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("calcSummaryPlanBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("calcMainExcelPlanBtn")?.classList.toggle("d-none", !editable);
 
   if (editable) {
     headEl.innerHTML = `
@@ -6208,6 +6309,9 @@ function renderWorkspace() {
           MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
+          <button type="button" id="calcMainExcelPlanBtn" class="btn btn-sm btn-outline-light rounded-pill px-3 d-none">
+            <i class="bi bi-calendar-check"></i> Calc % Plan
+          </button>
           <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Activity Days: 0</span>
           <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
         </div>
@@ -6427,7 +6531,9 @@ function recalculateMainTaskRollups(rawRows) {
       const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
       node.row._committedPlanPct = autoPlan !== null ? autoPlan : (!isNaN(node.planNum) ? Number(node.planNum) : 0);
     }
-    const planPct = Number(node.row._committedPlanPct);
+    const planPct = (typeof node.row._draftPlanPct === "number" && !isNaN(node.row._draftPlanPct))
+      ? Number(node.row._draftPlanPct)
+      : Number(node.row._committedPlanPct);
     const actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
 
     node.durDays = durDays;
@@ -7748,5 +7854,24 @@ function renderDashboardStatusCharts() {
     }
   });
 }
+function promptAndCalculatePlannedForChosenDate() {
+  if (!canCurrentUserEdit()) return;
+  const defaultIso = state.milestoneTracker?.pendingPlannedCutoffDate || toLocalIsoDate(new Date());
+  const picked = prompt("Enter target cutoff date (YYYY-MM-DD) to calculate % Planned up to that date:", defaultIso);
+  if (!picked || !picked.trim()) return;
+  const cleanPicked = picked.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanPicked)) {
+    alert("Please enter a valid date in YYYY-MM-DD format (e.g. 2026-12-05).");
+    return;
+  }
+  applyCalcPlannedDraftForDate(cleanPicked);
+}
+
+document.addEventListener("click", (e) => {
+  if (e.target.closest("#calcSummaryPlanBtn") || e.target.closest("#calcMainExcelPlanBtn")) {
+    promptAndCalculatePlannedForChosenDate();
+  }
+});
+
 
 init();
