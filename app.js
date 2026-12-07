@@ -6977,8 +6977,8 @@ function renderActiveTable() {
           detailBtn.style.fontSize = "0.75rem";
           detailBtn.title = "Click here if you want to see child milestones and activities";
           detailBtn.innerHTML = showingDetails
-            ? `<i class="bi bi-chevron-up"></i> Hide Details`
-            : `<i class="bi bi-eye"></i> Click to See Details (${childCount})`;
+            ? `<i class="bi bi-chevron-up"></i> Hide`
+            : `<i class="bi bi-eye"></i> Expand (${childCount})`;
 
           detailBtn.onclick = toggleNodeExpansion;
           wrapper.appendChild(detailBtn);
