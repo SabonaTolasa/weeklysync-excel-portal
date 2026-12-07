@@ -1831,7 +1831,7 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
       plugins: {
         title: {
           display: true,
-          text: `Overall Program Completion & Deviation (${totalPlannedPct.toFixed(2)}% Plan)`,
+          text: `Overall Program Completion & Deviation(%)`,
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
@@ -5023,7 +5023,7 @@ function openScheduleMeetingModal() {
             <form id="meetingSetupForm" class="vstack gap-3">
               <div>
                 <label class="form-label small text-muted fw-semibold">Meeting Title</label>
-                <input type="text" id="mtgTitleInput" class="form-control" placeholder="e.g. CBE R26 Weekly Steering & WBS Review" required />
+                <input type="text" id="mtgTitleInput" class="form-control" placeholder="e.g. CBE R26 Weekly Review" required />
               </div>
               <div>
                 <label class="form-label small text-muted fw-semibold">Date &amp; Time (Local)</label>
@@ -5075,7 +5075,7 @@ function openScheduleMeetingModal() {
   }
 
   const defaultDt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
-  document.getElementById("mtgTitleInput").value = state.meeting?.title || "CBE R26 Weekly Steering & WBS Review";
+  document.getElementById("mtgTitleInput").value = state.meeting?.title || "CBE R26 Weekly Review";
   document.getElementById("mtgDateTimeInput").value = state.meeting?.dateTime || defaultDt;
   document.getElementById("mtgZoomUrlInput").value = state.meeting?.zoomUrl || "";
   document.getElementById("mtgAgendaInput").value = state.meeting?.agenda || "";
@@ -5254,7 +5254,7 @@ function injectCommentsSection() {
   card.innerHTML = `
     <div class="card-header bg-white py-2 px-3 d-flex align-items-center justify-content-between">
       <div class="fw-bold cbe-purple-text">
-        <i class="bi bi-chat-left-text-fill me-2"></i>Executive &amp; Team Comments, Replies &amp; Reactions
+        <i class="bi bi-chat-left-text-fill me-2"></i>Executive &amp; Team Comments
       </div>
       <span id="commentsCountBadge" class="badge rounded-pill" style="background-color: #f6eef6; color: #842580;">0 Notes</span>
     </div>
@@ -6462,7 +6462,7 @@ function renderWorkspace() {
       <div class="card-header ws-pc-phone-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="fw-bold text-uppercase" style="letter-spacing: 0.03em;">
           <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #f2c94c;"></i>
-          MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
+          MAIN WBS EXCEL REPORT
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
           <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Activity Days: 0</span>
@@ -7249,7 +7249,7 @@ function updateKpiCards() {
       }
     });
 
-    const overallActual = +(weightedActual / totalWeight).toFixed(1);
+    const overallActual = +(weightedActual / totalWeight).toFixed(2);
 
     if (kpiLabel) {
       kpiLabel.textContent = "Overall Progress";
@@ -7544,12 +7544,12 @@ function evaluateApkBannerVisibility() {
     <div class="card-body py-3 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div>
         <div class="fw-bold cbe-purple-text small">
-          <i class="bi bi-phone-fill me-1"></i> Install WeeklySync App
+          <i class="bi bi-phone-fill me-1"></i> Install App
         </div>
-        <div class="small text-muted">Install on your phone or desktop home screen for instant full-screen access to WBS updates and slides.</div>
+        <div class="small text-muted">Install on your phone or desktop home screen for instant full-screen access.</div>
       </div>
       <button type="button" id="footerInstallAppBtn" class="btn btn-sm btn-cbe-primary fw-semibold">
-        <i class="bi bi-download me-1"></i> Download / Install App
+        <i class="bi bi-download me-1"></i> Install App
       </button>
     </div>
   `;
