@@ -1257,7 +1257,7 @@ function injectMilestoneTrackerSection() {
     <div class="card-header ws-mt-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div class="d-flex flex-wrap align-items-center gap-2">
         <i class="bi bi-calculator-fill" style="color: #f2c94c;"></i>
-        <span class="fw-bold">CBS Upgrade Scope &amp; Milestone Completion Tracker</span>
+        <span class="fw-bold">CBS Upgrade Scope &amp; Milestone Tracker</span>
         <span id="milestoneViewModeBadge" class="badge rounded-pill bg-warning text-dark"></span>
       </div>
       <div id="milestoneAdminControls" class="ws-hscroll-toolbar align-items-center">
@@ -1361,7 +1361,7 @@ function renderMilestoneTracker() {
   const modeBadge = document.getElementById("milestoneViewModeBadge");
   if (modeBadge) {
     modeBadge.classList.toggle("d-none", !editable);
-    modeBadge.textContent = editable ? "Manager / Developer Calculator View" : "";
+    modeBadge.textContent = editable ? "Admin Page" : "";
   }
 
   const totalDaysInput = document.getElementById("milestoneTotalDaysInput");
@@ -6465,8 +6465,8 @@ function renderWorkspace() {
           MAIN WBS EXCEL REPORT
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-          <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Activity Days: 0</span>
-          <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
+          <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Act Days: 0</span>
+          <span class="badge bg-warning text-dark fw-semibold">Main Excel</span>
         </div>
       </div>
     `;
