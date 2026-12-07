@@ -1257,7 +1257,7 @@ function injectMilestoneTrackerSection() {
     <div class="card-header ws-mt-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div class="d-flex flex-wrap align-items-center gap-2">
         <i class="bi bi-calculator-fill" style="color: #f2c94c;"></i>
-        <span class="fw-bold">CBS Upgrade Scope &amp; Milestone Tracker</span>
+        <span class="fw-bold">Scope &amp; Milestone Tracker</span>
         <span id="milestoneViewModeBadge" class="badge rounded-pill bg-warning text-dark"></span>
       </div>
       <div id="milestoneAdminControls" class="ws-hscroll-toolbar align-items-center">
@@ -6462,7 +6462,7 @@ function renderWorkspace() {
       <div class="card-header ws-pc-phone-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="fw-bold text-uppercase" style="letter-spacing: 0.03em;">
           <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #f2c94c;"></i>
-          MAIN WBS EXCEL REPORT
+          MAIN EXCEL REPORT
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
           <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Act Days: 0</span>
@@ -6475,7 +6475,7 @@ function renderWorkspace() {
   const actDaysBadge = document.getElementById("overallActivityDaysBadge");
   if (actDaysBadge) {
     actDaysBadge.classList.toggle("d-none", !canCurrentUserEdit());
-    actDaysBadge.textContent = `Overall Activity Days: ${state.overallProjectActivityDays || 0}`;
+    actDaysBadge.textContent = `Overall Act Days: ${state.overallProjectActivityDays || 0}`;
   }
   const activeWbCol = document.getElementById("kpiSheets")?.closest(".col-6, .col-md-3, .col-md-4, .col-md-6");
   if (activeWbCol) activeWbCol.classList.add("d-none");
@@ -7546,7 +7546,7 @@ function evaluateApkBannerVisibility() {
         <div class="fw-bold cbe-purple-text small">
           <i class="bi bi-phone-fill me-1"></i> Install App
         </div>
-        <div class="small text-muted">Install on your phone or desktop home screen for instant full-screen access.</div>
+        <div class="small text-muted">Install for instant full-screen access.</div>
       </div>
       <button type="button" id="footerInstallAppBtn" class="btn btn-sm btn-cbe-primary fw-semibold">
         <i class="bi bi-download me-1"></i> Install App
@@ -7924,7 +7924,7 @@ function injectDashboardStatusCharts() {
   card.innerHTML = `
     <div class="card-header ws-pc-phone-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div class="fw-bold text-white" style="color: #ffffff !important;">
-        <i class="bi bi-bar-chart-line-fill me-2" style="color: #f2c94c;"></i>Project &amp; WBS Status Analytics
+        <i class="bi bi-bar-chart-line-fill me-2" style="color: #f2c94c;"></i>Project Status Analytics
       </div>
       <span class="small text-white" style="opacity: 0.9;">%Planned vs. %Actual across all 7 main scopes</span>
     </div>
