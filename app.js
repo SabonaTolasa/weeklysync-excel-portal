@@ -5591,7 +5591,7 @@ function injectHeaderRefreshButton() {
       </li>
       <li>
         <button type="button" id="mobileQuickRefreshBtn" class="dropdown-item d-flex align-items-center gap-2 py-1">
-          <i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Sync / Refresh Now
+          <i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Refresh
         </button>
       </li>
       <li><hr class="dropdown-divider my-1"></li>
@@ -5620,7 +5620,7 @@ function injectHeaderRefreshButton() {
     } finally {
       if (refBtn) {
         refBtn.disabled = false;
-        refBtn.innerHTML = '<i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Sync / Refresh Now';
+        refBtn.innerHTML = '<i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Refresh';
       }
     }
   });
