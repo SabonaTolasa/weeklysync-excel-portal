@@ -6194,7 +6194,7 @@ async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
       }
     }
   }
-  setSyncStatus("Offline / Local", "text-bg-secondary");
+  setSyncStatus("Offline", "text-bg-secondary");
   return false;
 }
 
