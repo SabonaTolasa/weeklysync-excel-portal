@@ -783,7 +783,7 @@ function renderCustomLoginCardUI() {
           <input type="text" id="resetUserTargetInput" class="form-control form-control-sm"
                  placeholder="Enter username to reset" />
           <input type="password" id="resetNewPasswordInput" class="form-control form-control-sm"
-                 placeholder="New password" />
+                 placeholder="New password (or leave blank for default 2026)" />
           <div class="d-flex gap-2">
             <button type="button" id="confirmResetPasswordBtn" class="btn btn-sm btn-success fw-semibold flex-grow-1">
               Save New Password
@@ -6912,11 +6912,34 @@ function renderActiveTable() {
         const isCollapsed = state.collapsedNodes.has(node.index);
         const childCount = node.hasChildren ? countDirectChildren(node.index, wbsNodes) : 0;
 
+        const toggleNodeExpansion = (e) => {
+          if (e) e.stopPropagation();
+          if (state.viewFilter !== "all") {
+            state.viewFilter = "all";
+            document.querySelectorAll("#wbsFilterGroup button").forEach((b) => {
+              b.classList.toggle("active", b.dataset.wbsFilter === "all");
+            });
+            state.collapsedNodes.delete(node.index);
+          } else if (isCollapsed) {
+            state.collapsedNodes.delete(node.index);
+          } else {
+            state.collapsedNodes.add(node.index);
+          }
+          renderActiveTable();
+        };
+
         if (node.hasChildren) {
           const arrowSpan = document.createElement("span");
-          arrowSpan.className = "cbe-purple-text fw-bold";
-          arrowSpan.style.width = "16px";
+          arrowSpan.className = "cbe-purple-text fw-bold user-select-none";
+          arrowSpan.style.display = "inline-flex";
+          arrowSpan.style.alignItems = "center";
+          arrowSpan.style.justifyContent = "center";
+          arrowSpan.style.width = "22px";
+          arrowSpan.style.height = "22px";
+          arrowSpan.style.cursor = "pointer";
+          arrowSpan.title = isCollapsed || state.viewFilter === "summary" ? "Expand sub-items" : "Collapse sub-items";
           arrowSpan.textContent = isCollapsed || state.viewFilter === "summary" ? "▸" : "▾";
+          arrowSpan.onclick = toggleNodeExpansion;
           leftGroup.appendChild(arrowSpan);
         } else {
           const spacer = document.createElement("span");
@@ -6957,20 +6980,7 @@ function renderActiveTable() {
             ? `<i class="bi bi-chevron-up"></i> Hide Details`
             : `<i class="bi bi-eye"></i> Click to See Details (${childCount})`;
 
-          detailBtn.onclick = () => {
-            if (state.viewFilter !== "all") {
-              state.viewFilter = "all";
-              document.querySelectorAll("#wbsFilterGroup button").forEach((b) => {
-                b.classList.toggle("active", b.dataset.wbsFilter === "all");
-              });
-              state.collapsedNodes.delete(node.index);
-            } else if (isCollapsed) {
-              state.collapsedNodes.delete(node.index);
-            } else {
-              state.collapsedNodes.add(node.index);
-            }
-            renderActiveTable();
-          };
+          detailBtn.onclick = toggleNodeExpansion;
           wrapper.appendChild(detailBtn);
         }
 
