@@ -783,7 +783,7 @@ function renderCustomLoginCardUI() {
           <input type="text" id="resetUserTargetInput" class="form-control form-control-sm"
                  placeholder="Enter username to reset" />
           <input type="password" id="resetNewPasswordInput" class="form-control form-control-sm"
-                 placeholder="New password (or leave blank for default 2026)" />
+                 placeholder="New password" />
           <div class="d-flex gap-2">
             <button type="button" id="confirmResetPasswordBtn" class="btn btn-sm btn-success fw-semibold flex-grow-1">
               Save New Password
