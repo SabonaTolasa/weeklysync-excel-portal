@@ -659,13 +659,22 @@ function renderCustomLoginCardUI() {
 
   modalEl.setAttribute("data-bs-backdrop", "static");
   modalEl.setAttribute("data-bs-keyboard", "false");
-  modalEl.classList.add("show");
-  modalEl.style.setProperty("display", "block", "important");
-  modalEl.style.setProperty("opacity", "1", "important");
-  modalEl.style.setProperty("visibility", "visible", "important");
-  modalEl.style.setProperty("pointer-events", "auto", "important");
-  modalEl.style.setProperty("z-index", "1090", "important");
-  modalEl.style.setProperty("background-color", "#ffffff", "important");
+  const isLoggedOut = !(state.user && state.user.name);
+  if (isLoggedOut) {
+    modalEl.classList.add("show");
+    modalEl.style.setProperty("display", "block", "important");
+    modalEl.style.setProperty("opacity", "1", "important");
+    modalEl.style.setProperty("visibility", "visible", "important");
+    modalEl.style.setProperty("pointer-events", "auto", "important");
+    modalEl.style.setProperty("z-index", "1090", "important");
+    modalEl.style.setProperty("background-color", "#ffffff", "important");
+  } else {
+    modalEl.classList.remove("show");
+    modalEl.style.removeProperty("display");
+    modalEl.style.removeProperty("opacity");
+    modalEl.style.removeProperty("visibility");
+    modalEl.style.removeProperty("background-color");
+  }
 
   const dialog = modalEl.querySelector(".modal-dialog");
   if (dialog) {
@@ -774,7 +783,7 @@ function renderCustomLoginCardUI() {
           <input type="text" id="resetUserTargetInput" class="form-control form-control-sm"
                  placeholder="Enter username to reset" />
           <input type="password" id="resetNewPasswordInput" class="form-control form-control-sm"
-                 placeholder="New password" />
+                 placeholder="New password (or leave blank for default 2026)" />
           <div class="d-flex gap-2">
             <button type="button" id="confirmResetPasswordBtn" class="btn btn-sm btn-success fw-semibold flex-grow-1">
               Save New Password
@@ -1941,6 +1950,20 @@ async function exportMilestoneTrackerExcel() {
 
 async function init() {
   ensureInitialUsersPresent();
+  const INACTIVITY_LIMIT_MS = 10 * 60 * 1000;
+  const earlySession = JSON.parse(localStorage.getItem("weeklysync_session") || "null");
+  const earlyLastActive = Number(localStorage.getItem("weeklysync_last_active") || "0");
+  if (earlySession && earlyLastActive && (Date.now() - earlyLastActive > INACTIVITY_LIMIT_MS)) {
+    state.user = null;
+    localStorage.removeItem("weeklysync_session");
+    localStorage.removeItem("weeklysync_last_active");
+  } else if (earlySession && earlySession.name) {
+    const matchedEarly = findRegisteredUser(earlySession.name) || earlySession;
+    state.user = { name: matchedEarly.username || earlySession.name, role: matchedEarly.role || earlySession.role };
+    localStorage.setItem("weeklysync_last_active", String(Date.now()));
+  } else {
+    state.user = null;
+  }
   enforceStrictLoginGate();
   registerServiceWorker();
   evaluateApkBannerVisibility();
@@ -1987,23 +2010,10 @@ async function init() {
   }
   await fetchLatestFromJavaBackend(true, 1);
 
-  // Keep session across page refresh/reload unless inactive for 10 minutes (600,000 ms)
-  const INACTIVITY_LIMIT_MS = 10 * 60 * 1000;
-  const savedSession = JSON.parse(localStorage.getItem("weeklysync_session") || "null");
-  const lastActiveMs = Number(localStorage.getItem("weeklysync_last_active") || "0");
-  const isExpiredByInactivity = Boolean(savedSession && lastActiveMs && (Date.now() - lastActiveMs > INACTIVITY_LIMIT_MS));
-
-  if (isExpiredByInactivity) {
-    state.user = null;
-    localStorage.removeItem("weeklysync_session");
-    localStorage.removeItem("weeklysync_last_active");
-    enforceStrictLoginGate();
-    if (authModalInstance) {
-      authModalInstance.show();
-    }
-  } else if (savedSession && savedSession.name) {
-    const matched = findRegisteredUser(savedSession.name) || savedSession;
-    state.user = { name: matched.username || savedSession.name, role: matched.role || savedSession.role };
+  if (state.user && state.user.name) {
+    const matched = findRegisteredUser(state.user.name) || state.user;
+    state.user = { name: matched.username || state.user.name, role: matched.role || state.user.role };
+    localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
     localStorage.setItem("weeklysync_last_active", String(Date.now()));
     applySessionUI();
   } else {
@@ -2011,6 +2021,7 @@ async function init() {
     enforceStrictLoginGate();
     if (authModalInstance) {
       authModalInstance.show();
+      document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
     }
   }
 
@@ -6403,6 +6414,7 @@ function applySessionUI() {
     roleHint.classList.add("d-none");
   }
 
+  renderMeetingCard();
   updateRolePowerPointButtons();
   showPasswordWarningBanner();
   renderProjectSlideDeck();
