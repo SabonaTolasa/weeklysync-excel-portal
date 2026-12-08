@@ -1011,18 +1011,15 @@ function addWorkingDaysMonToFri(startIso, workDaysCount) {
 function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTitle = "") {
   const fallbackDenom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const liveOverallActDays = Number(state.overallProjectActivityDays);
+  const hasLiveOverallActDays = !isNaN(liveOverallActDays) && liveOverallActDays > 0;
+  const activeDenom = hasLiveOverallActDays ? liveOverallActDays : fallbackDenom;
   const isImportedFromMain = Number(m.effortDaysOverride) > 0;
-  const activeDenom = (isImportedFromMain && !isNaN(liveOverallActDays) && liveOverallActDays > 0)
-    ? liveOverallActDays
-    : fallbackDenom;
   const activities = Number(m.activities) || 0;
   const anchorIso = getEffectiveReportingCutoffIso();
   const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
   if (effectiveFinishSoFar) m.finishSoFar = effectiveFinishSoFar;
   const effectiveCutoffIso = m._draftFinishSoFar || m.finishSoFar || m.finish;
   const planDay = countWorkingDaysMonToFri(m.start, effectiveCutoffIso);
-  // If `Actual End` (`m.today`) matches `Finish` (`m.finish`) and no manual override was just entered,
-  // clear stale fractional `actualDayOverride` so working days align cleanly with `Start` -> `Actual End`.
   if (
     m.today &&
     m.finish &&
@@ -1066,10 +1063,16 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
     const actualEffortDays = Number((totalEffortDays * actualSpanRatio).toFixed(2));
     totalPlannedDate = planDay >= fullSpanDays ? totalEffortDays : cleanPlanEffort;
     totalActualDate = actualEffortDays;
-    plannedCompletedRaw = matchedMainPlanPct !== null
-      ? matchedMainPlanPct
-      : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
-    actualCompletedRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
+    const denomPlanRaw = activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0;
+    const denomActRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
+    if (actualDay >= planDay || Math.abs(totalActualDate - totalPlannedDate) < 0.001) {
+      const alignedPct = matchedMainPlanPct !== null ? matchedMainPlanPct : denomPlanRaw;
+      plannedCompletedRaw = alignedPct;
+      actualCompletedRaw = alignedPct;
+    } else {
+      plannedCompletedRaw = matchedMainPlanPct !== null ? matchedMainPlanPct : denomPlanRaw;
+      actualCompletedRaw = denomActRaw;
+    }
   } else {
     totalPlannedDate = planDay * activities;
     totalActualDate = actualDay * activities;
@@ -1916,7 +1919,7 @@ function renderMilestoneTracker() {
     formulaNote.classList.toggle("d-none", !editable);
     const liveOverall = Number(state.overallProjectActivityDays);
     const denomLabel = (!isNaN(liveOverall) && liveOverall > 0) ? liveOverall : denom;
-    formulaNote.innerHTML = `Imported from Main: <strong>%Actual = (Tot Actual / Overall Act Days [${denomLabel}]) × 100</strong> • <strong>%Planned = (Tot Plan / Overall Act Days [${denomLabel}]) × 100</strong> • Manual: <strong>((Day × Acts) / Total Days [${denom}]) × 100</strong>.`;
+    formulaNote.innerHTML = `<strong>%Actual = (Tot Actual / Overall Act Days [${denomLabel}]) × 100</strong> • <strong>%Planned = (Tot Plan / Overall Act Days [${denomLabel}]) × 100</strong> (applies to both Main &amp; Manual rows).`;
   }
   const devNote = document.getElementById("milestoneDeviationNote");
   if (devNote) {
@@ -7127,9 +7130,10 @@ function recalculateMainTaskRollups(rawRows) {
     if (durCol && effortDays > 0) {
       node.row[durCol] = String(effortDays);
     }
-    const programTotalDays = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-    const planShare = programTotalDays > 0 ? Number(((sumPlannedDays / programTotalDays) * 100).toFixed(2)) : 0;
-    const actualShare = programTotalDays > 0 ? Number(((sumActualDays / programTotalDays) * 100).toFixed(2)) : 0;
+    const fallbackDenom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+    const activeRollupDenom = overallActivityDays > 0 ? overallActivityDays : fallbackDenom;
+    const planShare = activeRollupDenom > 0 ? Number(((sumPlannedDays / activeRollupDenom) * 100).toFixed(2)) : 0;
+    const actualShare = activeRollupDenom > 0 ? Number(((sumActualDays / activeRollupDenom) * 100).toFixed(2)) : 0;
     node.planNum = planShare;
     node.actualNum = actualShare;
     node.variance = Number((actualShare - planShare).toFixed(2));
