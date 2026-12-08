@@ -1049,16 +1049,15 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
   if (isImportedFromMain) {
     const fullSpanDays = Math.max(1, Number(m.durationDays) || effortPerActivity || 1);
     const planSpanRatio = Math.max(0, Math.min(1, planDay / fullSpanDays));
-    const actualEffortDays = Number((actualDay * Math.max(1, effortPerActivity)).toFixed(2));
+    const actualSpanRatio = Math.max(0, actualDay / fullSpanDays);
     const plannedEffortDays = (matchedMainPlanPct !== null && activeDenom > 0)
       ? Number(((matchedMainPlanPct / 100) * activeDenom).toFixed(2))
       : Number((totalEffortDays * planSpanRatio).toFixed(2));
+    const actualEffortDays = Number((totalEffortDays * actualSpanRatio).toFixed(2));
     totalPlannedDate = planDay >= fullSpanDays ? totalEffortDays : plannedEffortDays;
     totalActualDate = actualEffortDays;
-    plannedCompletedRaw = matchedMainPlanPct !== null
-      ? matchedMainPlanPct
-      : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
-    actualCompletedRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
+    plannedCompletedRaw = activeDenom > 0 ? ((totalPlannedDate / activeDenom) * 100) : 0;
+    actualCompletedRaw = activeDenom > 0 ? ((totalActualDate / activeDenom) * 100) : 0;
   } else {
     totalPlannedDate = planDay * activities;
     totalActualDate = actualDay * activities;
@@ -1905,7 +1904,7 @@ function renderMilestoneTracker() {
     formulaNote.classList.toggle("d-none", !editable);
     const liveOverall = Number(state.overallProjectActivityDays);
     const denomLabel = (!isNaN(liveOverall) && liveOverall > 0) ? liveOverall : denom;
-    formulaNote.innerHTML = `Imported from Main: <strong>(Effort / Overall Act Days [${denomLabel}]) × 100</strong> • Manual: <strong>((Day × Acts) / Total Days [${denom}]) × 100</strong> • Mon–Fri working days.`;
+    formulaNote.innerHTML = `Imported from Main: <strong>%Actual = (Tot Actual / Overall Act Days [${denomLabel}]) × 100</strong> • <strong>%Planned = (Tot Plan / Overall Act Days [${denomLabel}]) × 100</strong> • Manual: <strong>((Day × Acts) / Total Days [${denom}]) × 100</strong>.`;
   }
   const devNote = document.getElementById("milestoneDeviationNote");
   if (devNote) {
@@ -1971,13 +1970,22 @@ function renderMilestoneTracker() {
             const pctNum = parseFloat(raw.replace(/[^0-9.]/g, ""));
             const acts = Number(ms.activities) || 1;
             const liveOv = Number(state.overallProjectActivityDays);
-            const effPerAct = Number(ms.effortDaysOverride) > 0 ? Number(ms.effortDaysOverride) : (Number(ms.durationDays) || 1);
-            const actDenom = (Number(ms.effortDaysOverride) > 0 && !isNaN(liveOv) && liveOv > 0) ? liveOv : denom;
+            const isImp = Number(ms.effortDaysOverride) > 0;
+            const effPerAct = isImp ? Number(ms.effortDaysOverride) : (Number(ms.durationDays) || 1);
+            const actDenom = (isImp && !isNaN(liveOv) && liveOv > 0) ? liveOv : denom;
             if (!isNaN(pctNum) && acts > 0) {
-              const nextActualDays = Number(Math.max(0, (pctNum / 100) * actDenom / Math.max(1, effPerAct)).toFixed(2));
+              let nextActualDays;
+              if (isImp) {
+                const spanDays = Math.max(1, Number(ms.durationDays) || effPerAct || 1);
+                const totEff = Math.max(1, effPerAct * acts);
+                const targetActEffort = (pctNum / 100) * actDenom;
+                nextActualDays = Number(Math.max(0, (targetActEffort / totEff) * spanDays).toFixed(2));
+              } else {
+                nextActualDays = Number(Math.max(0, (pctNum / 100) * actDenom / acts).toFixed(2));
+              }
               ms.actualDayOverride = nextActualDays;
               if (ms.start) {
-                ms.today = addWorkingDaysMonToFri(ms.start, nextActualDays);
+                ms.today = addWorkingDaysMonToFri(ms.start, Math.round(nextActualDays));
               }
             }
           }
