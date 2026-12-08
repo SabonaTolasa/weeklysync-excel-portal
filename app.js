@@ -1284,6 +1284,16 @@ function openImportScopeFromMainExcelModal() {
   document.getElementById("confirmImportScopeMainExcelBtn").onclick = () => {
     const chosen = currentScopes[Number(sel.value)] || currentScopes[0];
     const finalTitle = (nameInp?.value || "").trim() || chosen?.suggestedScopeTitle || chosen?.cleanName || "New Scope";
+    const existingScopes = state.milestoneTracker?.scopes || [];
+    const alreadyExists = existingScopes.some((sc) => {
+      const a = normalizeMilestoneLabelForMatch(sc.title);
+      const b = normalizeMilestoneLabelForMatch(finalTitle);
+      return sc.title.trim().toLowerCase() === finalTitle.trim().toLowerCase() || (a && b && a === b);
+    });
+    if (alreadyExists) {
+      alert(`Scope "${finalTitle}" is already imported in Summary. To avoid duplicating milestones, it was not added again.`);
+      return;
+    }
     const childMs = chosen ? getMainExcelMilestonesForScopeTitle(chosen.rawTitle, chosen.index) : [];
     const initialMilestones = childMs.map((mItem, mIdx) => ({ sno: mIdx + 1, name: mItem.cleanName, durationDays: mItem.durationDays, activities: mItem.activities, start: mItem.start, finish: mItem.finish, finishSoFar: mItem.finishSoFar, today: mItem.today }));
     state.milestoneTracker.scopes.push({ id: `scope-${Date.now()}`, title: finalTitle, milestones: initialMilestones });
@@ -1325,6 +1335,15 @@ function openInsertMilestoneFromMainExcelModal(scopeIdx) {
   document.getElementById("confirmInsertMilestoneMainExcelBtn").onclick = () => {
     const chosen = candidates[Number(sel.value)] || candidates[0];
     if (!chosen) return;
+    const chosenNorm = normalizeMilestoneLabelForMatch(chosen.cleanName);
+    const duplicateMs = (scope.milestones || []).some((existing) => {
+      const exNorm = normalizeMilestoneLabelForMatch(existing.name);
+      return existing.name.trim().toLowerCase() === chosen.cleanName.trim().toLowerCase() || (chosenNorm && exNorm && chosenNorm === exNorm);
+    });
+    if (duplicateMs) {
+      alert(`Milestone "${chosen.cleanName}" is already imported under "${scope.title}" in Summary. To avoid duplication, it was not added again.`);
+      return;
+    }
     const newMs = { sno: (scope.milestones || []).length + 1, name: chosen.cleanName, durationDays: chosen.durationDays, activities: chosen.activities, start: chosen.start, finish: chosen.finish, finishSoFar: chosen.finishSoFar, today: chosen.today };
     scope.milestones.push(newMs);
     syncSummaryMilestoneToMainExcel(scope.title, newMs);
