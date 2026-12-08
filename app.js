@@ -850,7 +850,7 @@ function startTenMinuteInactivityWatcher() {
   }, 15000);
 }
 /* ==================== 10. EXECUTIVE MILESTONE PROGRESS TRACKER (BEFORE WBS REPORT) ==================== */
-const MILESTONE_TOTAL_PROJECT_DAYS = 14512;
+const MILESTONE_TOTAL_PROJECT_DAYS = 14342;
 const MILESTONE_TRACKER_KEY = "__WEEKLYSYNC_MILESTONE_TRACKER__";
 let milestoneBarChartInstance = null;
 let milestonePieChartInstance = null;
@@ -1037,8 +1037,8 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
   const effortPerActivity = isImportedFromMain
     ? Number(m.effortDaysOverride)
     : (Number(m.durationDays) || 0);
-  const totalEffortDays = Number((effortPerActivity * activities).toFixed(2));
-  let matchedMainPlanPct = null;
+  const totalEffortDays = effortPerActivity * activities;
+  let matchedMainPlanPctRaw = null;
   if (isImportedFromMain) {
     const rawRows = state.sheets?.[state.activeSheet] || [];
     const nodes = Array.isArray(wbsNodes) && wbsNodes.length > 0
@@ -1047,7 +1047,7 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
     if (Array.isArray(nodes) && nodes.length > 0) {
       const matchedNode = findMatchingMainExcelMilestoneNode(nodes, scopeTitle, m.name);
       if (matchedNode && typeof matchedNode.planNum === "number" && !isNaN(matchedNode.planNum)) {
-        matchedMainPlanPct = Number(matchedNode.planNum.toFixed(2));
+        matchedMainPlanPctRaw = Number(matchedNode.planNum);
       }
     }
   }
@@ -1059,33 +1059,32 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
     const fullSpanDays = Math.max(1, Number(m.durationDays) || effortPerActivity || 1);
     const planSpanRatio = Math.max(0, Math.min(1, planDay / fullSpanDays));
     const actualSpanRatio = Math.max(0, actualDay / fullSpanDays);
-    const cleanPlanEffort = Number((totalEffortDays * planSpanRatio).toFixed(2));
-    const actualEffortDays = Number((totalEffortDays * actualSpanRatio).toFixed(2));
+    const cleanPlanEffort = totalEffortDays * planSpanRatio;
+    const actualEffortDays = totalEffortDays * actualSpanRatio;
     totalPlannedDate = planDay >= fullSpanDays ? totalEffortDays : cleanPlanEffort;
     totalActualDate = actualEffortDays;
     const denomPlanRaw = activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0;
     const denomActRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
-    if (actualDay >= planDay || Math.abs(totalActualDate - totalPlannedDate) < 0.001) {
-      const alignedPct = matchedMainPlanPct !== null ? matchedMainPlanPct : denomPlanRaw;
+    if (actualDay >= planDay || Math.abs(totalActualDate - totalPlannedDate) < 1e-9) {
+      const alignedPct = matchedMainPlanPctRaw !== null ? matchedMainPlanPctRaw : denomPlanRaw;
       plannedCompletedRaw = alignedPct;
       actualCompletedRaw = alignedPct;
     } else {
-      plannedCompletedRaw = matchedMainPlanPct !== null ? matchedMainPlanPct : denomPlanRaw;
+      plannedCompletedRaw = matchedMainPlanPctRaw !== null ? matchedMainPlanPctRaw : denomPlanRaw;
       actualCompletedRaw = denomActRaw;
     }
   } else {
     totalPlannedDate = planDay * activities;
     totalActualDate = actualDay * activities;
-    plannedCompletedRaw = activeDenom > 0 ? ((totalPlannedDate) / activeDenom) * 100 : 0;
-    actualCompletedRaw = activeDenom > 0 ? ((totalActualDate) / activeDenom) * 100 : 0;
+    plannedCompletedRaw = activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0;
+    actualCompletedRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
   }
-  const formulaPlannedPct = Number(plannedCompletedRaw.toFixed(2));
-  m._committedPlannedPct = formulaPlannedPct;
+  m._committedPlannedPct = plannedCompletedRaw;
   if (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct)) {
-    m._draftPlannedPct = formulaPlannedPct;
+    m._draftPlannedPct = plannedCompletedRaw;
   }
-  const plannedCompleted = formulaPlannedPct;
-  const actualCompleted = Number(actualCompletedRaw.toFixed(2));
+  const plannedCompleted = plannedCompletedRaw;
+  const actualCompleted = actualCompletedRaw;
   const deviationRaw = plannedCompleted - actualCompleted;
   return {
     effectiveCutoffIso,
@@ -1100,7 +1099,7 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
     deviationRaw,
     plannedCompleted,
     actualCompleted,
-    deviation: Number(deviationRaw.toFixed(2))
+    deviation: deviationRaw
   };
 }
 function computePlannedUpToChosenDate(startVal, finishVal, chosenIso, activitiesCount = 1, denomDays = MILESTONE_TOTAL_PROJECT_DAYS, isMilestoneMode = false) {
@@ -1852,15 +1851,15 @@ function renderMilestoneTracker() {
           <td class="fw-medium" data-s="${sIdx}" data-m="${mIdx}" data-k="name">${m.name}</td>
           <td class="text-center" data-s="${sIdx}" data-m="${mIdx}" data-k="durationDays">${m.durationDays} days</td>
           <td class="text-center fw-semibold" data-s="${sIdx}" data-m="${mIdx}" data-k="activities">${m.activities}</td>
-          <td class="text-center fw-bold" title="Effort days (Per-activity days x Activities)">${calc.totalEffortDays}</td>
+          <td class="text-center fw-bold" title="Effort days (Per-activity days x Activities)">${Math.abs(calc.totalEffortDays - Math.round(calc.totalEffortDays)) < 1e-6 ? Math.round(calc.totalEffortDays) : Number(calc.totalEffortDays.toFixed(2))}</td>
           <td class="p-1 ws-mt-date-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.start || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="start" /></td>
           <td class="p-1 ws-mt-date-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.finish || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="finish" /></td>
           <td class="text-center fw-semibold ws-mt-plan-cell" title="Cutoff date (Finish if on/before selected date, else selected date)">${formatUsShortDate(calc.effectiveCutoffIso)}</td>
           <td class="text-center fw-bold ws-mt-plan-cell" title="Auto-counted Mon–Fri working days from Start to Cutoff">${calc.planDay}</td>
-          <td class="text-center fw-bold ws-mt-plan-cell">${calc.totalPlannedDate}</td>
+          <td class="text-center fw-bold ws-mt-plan-cell">${Math.abs(calc.totalPlannedDate - Math.round(calc.totalPlannedDate)) < 1e-6 ? Math.round(calc.totalPlannedDate) : Number(calc.totalPlannedDate.toFixed(2))}</td>
           <td class="p-1 ws-mt-actual-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
           <td class="text-center fw-bold ws-mt-actual-cell" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
-          <td class="text-center fw-bold ws-mt-actual-cell">${calc.totalActualDate}</td>
+          <td class="text-center fw-bold ws-mt-actual-cell">${Math.abs(calc.totalActualDate - Math.round(calc.totalActualDate)) < 1e-6 ? Math.round(calc.totalActualDate) : Number(calc.totalActualDate.toFixed(2))}</td>
           <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}" data-s="${sIdx}" data-m="${mIdx}" data-k="actualPctDirect" title="Click to edit % Actual directly (or edit TODAY / Actual Day)">${calc.actualCompleted.toFixed(2)}</td>
           <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
           <td class="ws-mt-dev-cell"></td>
@@ -6731,7 +6730,7 @@ function distributePlannedToLeafSubActivities(parentNode, allNodes, targetPlanPc
       leafPlanDays = totalPlanDaysNeeded * (leafDur / totalDurSum);
       runningPlanDays += leafPlanDays;
     }
-    const leafPct = leafDur > 0 ? Number(Math.min(100, Math.max(0, (leafPlanDays / leafDur) * 100)).toFixed(4)) : 0;
+    const leafPct = leafDur > 0 ? Math.min(100, Math.max(0, (leafPlanDays / leafDur) * 100)) : 0;
     leaf.row._committedPlanPct = leafPct;
     leaf.row._draftPlanPct = leafPct;
     if (planCol) leaf.row[planCol] = String(leafPct);
@@ -6805,8 +6804,8 @@ function syncSummaryMilestoneToMainExcel(scopeTitle, milestoneObj) {
     const dur = Number(targetNode.durDays) || 1;
     const targetActDays = (calc.actualCompleted / 100) * denom;
     const targetPlanDays = (calc.plannedCompleted / 100) * denom;
-    const leafActPct = Number(Math.min(100, Math.max(0, (targetActDays / dur) * 100)).toFixed(4));
-    const leafPlanPct = Number(Math.min(100, Math.max(0, (targetPlanDays / dur) * 100)).toFixed(4));
+    const leafActPct = Math.min(100, Math.max(0, (targetActDays / dur) * 100));
+    const leafPlanPct = Math.min(100, Math.max(0, (targetPlanDays / dur) * 100));
     if (actualCol) targetNode.row[actualCol] = String(leafActPct);
     targetNode.row._actualChangedByEditor = true;
     targetNode.row._committedPlanPct = leafPlanPct;
@@ -7147,11 +7146,11 @@ function recalculateMainTaskRollups(rawRows) {
     }
     const fallbackDenom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
     const activeRollupDenom = overallActivityDays > 0 ? overallActivityDays : fallbackDenom;
-    const planShare = activeRollupDenom > 0 ? Number(((sumPlannedDays / activeRollupDenom) * 100).toFixed(2)) : 0;
-    const actualShare = activeRollupDenom > 0 ? Number(((sumActualDays / activeRollupDenom) * 100).toFixed(2)) : 0;
+    const planShare = activeRollupDenom > 0 ? (sumPlannedDays / activeRollupDenom) * 100 : 0;
+    const actualShare = activeRollupDenom > 0 ? (sumActualDays / activeRollupDenom) * 100 : 0;
     node.planNum = planShare;
     node.actualNum = actualShare;
-    node.variance = Number((actualShare - planShare).toFixed(2));
+    node.variance = actualShare - planShare;
     if (node.planCol) node.row[node.planCol] = String(planShare);
     if (node.actualCol) node.row[node.actualCol] = String(actualShare);
   }
