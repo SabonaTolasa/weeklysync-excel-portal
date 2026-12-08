@@ -1176,7 +1176,20 @@ function getMainExcelScopesAndMilestones(options = {}) {
   };
   const scopeCandidates = [];
   const seenScopeIdx = new Set();
-  if (mode === "seven") {
+  const customSelectedTitles = getSelectedMainExcelScopeTitles();
+  if (mode === "selected" || (mode === "seven" && customSelectedTitles.length > 0)) {
+    const selectedLower = new Set(customSelectedTitles.map((t) => t.toLowerCase()));
+    allItems.forEach((it) => {
+      if (selectedLower.has(it.rawTitle.toLowerCase()) || selectedLower.has(it.cleanName.toLowerCase())) {
+        const node = wbsNodes[it.index];
+        const scObj = resolveNodeWithFirstChildOption(node, it.cleanName);
+        if (scObj && !seenScopeIdx.has(scObj.index)) {
+          seenScopeIdx.add(scObj.index);
+          scopeCandidates.push(scObj);
+        }
+      }
+    });
+  } else if (mode === "seven") {
     const strictCodePrefixes = [
       { code: "1.1.1", prefixRx: /^1\.1\.1\b/i, defaultTitle: "Main Bank" },
       { code: "1.1.2", prefixRx: /^1\.1\.2\b/i, defaultTitle: "Subsidiary Bank" },
@@ -1352,6 +1365,160 @@ function openInsertMilestoneFromMainExcelModal(scopeIdx) {
     bootstrap.Modal.getInstance(modal)?.hide();
     renderWorkspace();
   };
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+function getSelectedMainExcelScopeTitles(sheetName = "") {
+  const activeSh = sheetName || state.activeSheet;
+  try {
+    const saved = JSON.parse(localStorage.getItem("weeklysync_selected_main_scopes") || "{}");
+    const list = saved?.[activeSh];
+    return Array.isArray(list) ? list.map((s) => String(s || "").trim()).filter(Boolean) : [];
+  } catch (_) {
+    return [];
+  }
+}
+function saveSelectedMainExcelScopeTitles(titles, sheetName = "") {
+  const activeSh = sheetName || state.activeSheet;
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem("weeklysync_selected_main_scopes") || "{}") || {};
+  } catch (_) {
+    saved = {};
+  }
+  const clean = [];
+  const seen = new Set();
+  (titles || []).forEach((t) => {
+    const k = String(t || "").trim();
+    if (k && !seen.has(k.toLowerCase())) {
+      seen.add(k.toLowerCase());
+      clean.push(k);
+    }
+  });
+  if (clean.length > 0) {
+    saved[activeSh] = clean;
+  } else {
+    delete saved[activeSh];
+  }
+  localStorage.setItem("weeklysync_selected_main_scopes", JSON.stringify(saved));
+}
+function openSelectMainExcelScopesModal() {
+  if (!canCurrentUserEdit()) return;
+  const rawRows = state.sheets[state.activeSheet] || [];
+  if (!Array.isArray(rawRows) || rawRows.length === 0) {
+    alert("No rows found in the active Main Excel sheet.");
+    return;
+  }
+  const { wbsNodes, allItems } = getMainExcelScopesAndMilestones({ mode: "all" });
+  const currentlySelected = new Set(getSelectedMainExcelScopeTitles().map((s) => s.toLowerCase()));
+  let modal = document.getElementById("selectMainExcelScopesModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "selectMainExcelScopesModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
+            <h6 class="modal-title fw-bold mb-0">
+              <i class="bi bi-funnel-fill me-2" style="color: #f2c94c;"></i>Select Scopes for Main Excel &amp; Summary Import
+            </h6>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-3 vstack gap-2">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+              <input type="text" id="mainScopeFilterSearchInput" class="form-control form-control-sm" style="max-width: 280px;" placeholder="Filter by code or name (e.g. 1.1, 1.2.1)..." />
+              <div class="d-flex gap-1">
+                <button type="button" id="quickSelectSevenScopesBtn" class="btn btn-sm btn-outline-cbe py-0 px-2" style="font-size: 0.75rem;">7 Main Scopes</button>
+                <button type="button" id="clearCustomSelectedScopesBtn" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 0.75rem;">Reset / Show All</button>
+              </div>
+            </div>
+            <div id="mainExcelScopeChecklistBox" class="border rounded p-2 bg-light vstack gap-1" style="max-height: 330px; overflow-y: auto;"></div>
+          </div>
+          <div class="modal-footer bg-light py-2 d-flex justify-content-between align-items-center">
+            <span id="selectedScopeCountBadge" class="small text-muted fw-semibold"></span>
+            <button type="button" id="saveSelectedMainScopesBtn" class="btn btn-sm btn-cbe-primary rounded-pill px-4 fw-semibold">
+              <i class="bi bi-check2-circle me-1"></i>Apply Selected Scopes
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+  const listBox = document.getElementById("mainExcelScopeChecklistBox");
+  const searchInp = document.getElementById("mainScopeFilterSearchInput");
+  const countBadge = document.getElementById("selectedScopeCountBadge");
+  const chosenSet = new Set(currentlySelected);
+  const updateCount = () => {
+    if (countBadge) {
+      countBadge.textContent = chosenSet.size > 0
+        ? `${chosenSet.size} scope(s) selected for Import from Main Excel`
+        : "Using default scopes (none custom-filtered)";
+    }
+  };
+  const renderChecklist = () => {
+    const q = (searchInp?.value || "").trim().toLowerCase();
+    listBox.innerHTML = "";
+    allItems.forEach((it) => {
+      if (q && !it.rawTitle.toLowerCase().includes(q)) return;
+      const isChecked = chosenSet.has(it.rawTitle.toLowerCase()) || chosenSet.has(it.cleanName.toLowerCase());
+      const rowDiv = document.createElement("label");
+      rowDiv.className = "d-flex align-items-center justify-content-between gap-2 px-2 py-1 rounded bg-white border-bottom small";
+      rowDiv.style.cursor = "pointer";
+      rowDiv.style.paddingLeft = `${8 + (it.level || 0) * 12}px`;
+      rowDiv.innerHTML = `
+        <div class="d-flex align-items-center gap-2 text-truncate">
+          <input type="checkbox" class="form-check-input mt-0" ${isChecked ? "checked" : ""} />
+          <span class="fw-semibold text-truncate">${it.rawTitle}</span>
+        </div>
+        <span class="text-muted text-nowrap" style="font-size: 0.72rem;">${it.durationDays}d</span>
+      `;
+      const chk = rowDiv.querySelector("input[type='checkbox']");
+      chk.addEventListener("change", () => {
+        if (chk.checked) chosenSet.add(it.rawTitle.toLowerCase());
+        else {
+          chosenSet.delete(it.rawTitle.toLowerCase());
+          chosenSet.delete(it.cleanName.toLowerCase());
+        }
+        updateCount();
+      });
+      listBox.appendChild(rowDiv);
+    });
+    updateCount();
+  };
+  if (searchInp) {
+    searchInp.value = "";
+    searchInp.oninput = renderChecklist;
+  }
+  document.getElementById("quickSelectSevenScopesBtn").onclick = () => {
+    chosenSet.clear();
+    MAIN_EXCEL_SEVEN_SCOPES.forEach((sc) => {
+      const hit = wbsNodes.find((n) => sc.matchRegex.test(String(n.row?.[n.taskCol] || "").trim()));
+      if (hit) chosenSet.add(String(hit.row?.[hit.taskCol] || "").trim().toLowerCase());
+    });
+    renderChecklist();
+  };
+  document.getElementById("clearCustomSelectedScopesBtn").onclick = () => {
+    chosenSet.clear();
+    saveSelectedMainExcelScopeTitles([]);
+    _defaultCollapsedSheets.delete(state.activeSheet);
+    bootstrap.Modal.getInstance(modal)?.hide();
+    renderWorkspace();
+  };
+  document.getElementById("saveSelectedMainScopesBtn").onclick = () => {
+    const titlesToSave = [];
+    allItems.forEach((it) => {
+      if (chosenSet.has(it.rawTitle.toLowerCase()) || chosenSet.has(it.cleanName.toLowerCase())) {
+        titlesToSave.push(it.rawTitle);
+      }
+    });
+    saveSelectedMainExcelScopeTitles(titlesToSave);
+    _defaultCollapsedSheets.delete(state.activeSheet);
+    bootstrap.Modal.getInstance(modal)?.hide();
+    renderWorkspace();
+  };
+  renderChecklist();
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
 function injectMilestoneTrackerSection() {
@@ -6230,6 +6397,9 @@ function renderWorkspace() {
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
           <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Act Days: 0</span>
+          <button type="button" id="mainHeaderSelectScopesBtn" class="btn btn-sm btn-outline-light rounded-pill px-3 fw-semibold d-none" title="Choose which WBS items act as scopes for Main Excel & Summary import">
+            <i class="bi bi-funnel"></i> Scopes
+          </button>
           <button type="button" id="mainHeaderExportExcelBtn" class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold text-dark shadow-sm" title="Export Excel Workbook">
             <i class="bi bi-file-earmark-spreadsheet"></i> Export
           </button>
@@ -6237,6 +6407,14 @@ function renderWorkspace() {
       </div>
     `;
     homeSec.insertBefore(hdr, kpiRow);
+  }
+  const mainHdrScopesBtn = document.getElementById("mainHeaderSelectScopesBtn");
+  if (mainHdrScopesBtn) {
+    mainHdrScopesBtn.classList.toggle("d-none", !canCurrentUserEdit());
+    if (!mainHdrScopesBtn.dataset.bound) {
+      mainHdrScopesBtn.dataset.bound = "1";
+      mainHdrScopesBtn.addEventListener("click", openSelectMainExcelScopesModal);
+    }
   }
   const mainHdrExportBtn = document.getElementById("mainHeaderExportExcelBtn");
   if (mainHdrExportBtn && !mainHdrExportBtn.dataset.bound) {
@@ -6844,7 +7022,33 @@ function renderActiveTable() {
   const _tblLeft = _tableWrap ? _tableWrap.scrollLeft : 0;
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
-  if (!_defaultCollapsedSheets.has(state.activeSheet)) {
+  const customScopeTitles = getSelectedMainExcelScopeTitles();
+  if (!_defaultCollapsedSheets.has(state.activeSheet) && customScopeTitles.length > 0) {
+    const lowerSet = new Set(customScopeTitles.map((t) => t.toLowerCase()));
+    const matchedIndices = new Set();
+    wbsNodes.forEach((n) => {
+      const rawT = String(n.row?.[n.taskCol] || "").trim().toLowerCase();
+      const cleanT = rawT.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
+      if (lowerSet.has(rawT) || lowerSet.has(cleanT)) matchedIndices.add(n.index);
+    });
+    const ancestorsToOpen = new Set();
+    matchedIndices.forEach((idx) => {
+      let p = wbsNodes[idx]?.parentIndex ?? -1;
+      while (p !== -1) {
+        ancestorsToOpen.add(p);
+        p = wbsNodes[p]?.parentIndex ?? -1;
+      }
+    });
+    wbsNodes.forEach((n) => {
+      if (!n.hasChildren) return;
+      if (ancestorsToOpen.has(n.index) || matchedIndices.has(n.index)) {
+        state.collapsedNodes.delete(n.index);
+      } else {
+        state.collapsedNodes.add(n.index);
+      }
+    });
+    _defaultCollapsedSheets.add(state.activeSheet);
+  } else if (!_defaultCollapsedSheets.has(state.activeSheet)) {
     const codePrefixMap = [
       /^1\.1\.1\b/i,
       /^1\.1\.2\b/i,
