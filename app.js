@@ -1021,6 +1021,18 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
   if (effectiveFinishSoFar) m.finishSoFar = effectiveFinishSoFar;
   const effectiveCutoffIso = m._draftFinishSoFar || m.finishSoFar || m.finish;
   const planDay = countWorkingDaysMonToFri(m.start, effectiveCutoffIso);
+  // If `Actual End` (`m.today`) matches `Finish` (`m.finish`) and no manual override was just entered,
+  // clear stale fractional `actualDayOverride` so working days align cleanly with `Start` -> `Actual End`.
+  if (
+    m.today &&
+    m.finish &&
+    m.today === m.finish &&
+    typeof m.actualDayOverride === "number" &&
+    !isNaN(m.actualDayOverride) &&
+    !Number.isInteger(m.actualDayOverride)
+  ) {
+    delete m.actualDayOverride;
+  }
   const actualDay =
     typeof m.actualDayOverride === "number" && !isNaN(m.actualDayOverride)
       ? m.actualDayOverride
@@ -1050,14 +1062,14 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
     const fullSpanDays = Math.max(1, Number(m.durationDays) || effortPerActivity || 1);
     const planSpanRatio = Math.max(0, Math.min(1, planDay / fullSpanDays));
     const actualSpanRatio = Math.max(0, actualDay / fullSpanDays);
-    const plannedEffortDays = (matchedMainPlanPct !== null && activeDenom > 0)
-      ? Number(((matchedMainPlanPct / 100) * activeDenom).toFixed(2))
-      : Number((totalEffortDays * planSpanRatio).toFixed(2));
+    const cleanPlanEffort = Number((totalEffortDays * planSpanRatio).toFixed(2));
     const actualEffortDays = Number((totalEffortDays * actualSpanRatio).toFixed(2));
-    totalPlannedDate = planDay >= fullSpanDays ? totalEffortDays : plannedEffortDays;
+    totalPlannedDate = planDay >= fullSpanDays ? totalEffortDays : cleanPlanEffort;
     totalActualDate = actualEffortDays;
-    plannedCompletedRaw = activeDenom > 0 ? ((totalPlannedDate / activeDenom) * 100) : 0;
-    actualCompletedRaw = activeDenom > 0 ? ((totalActualDate / activeDenom) * 100) : 0;
+    plannedCompletedRaw = matchedMainPlanPct !== null
+      ? matchedMainPlanPct
+      : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
+    actualCompletedRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
   } else {
     totalPlannedDate = planDay * activities;
     totalActualDate = actualDay * activities;
