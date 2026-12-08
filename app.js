@@ -1860,8 +1860,8 @@ function renderMilestoneTracker() {
           <td class="p-1 ws-mt-actual-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
           <td class="text-center fw-bold ws-mt-actual-cell" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
           <td class="text-center fw-bold ws-mt-actual-cell">${Math.abs(calc.totalActualDate - Math.round(calc.totalActualDate)) < 1e-6 ? Math.round(calc.totalActualDate) : Number(calc.totalActualDate.toFixed(2))}</td>
-          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}" data-s="${sIdx}" data-m="${mIdx}" data-k="actualPctDirect" title="Click to edit % Actual directly (or edit TODAY / Actual Day)">${calc.actualCompleted.toFixed(2)}</td>
-          <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}" data-s="${sIdx}" data-m="${mIdx}" data-k="actualPctDirect" title="Click to edit % Actual directly (or edit TODAY / Actual Day)">${formatAtMostTwoDecimals(calc.actualCompleted)}</td>
+          <td class="text-end fw-bold ws-mt-plan-cell">${formatAtMostTwoDecimals(calc.plannedCompleted)}</td>
           <td class="ws-mt-dev-cell"></td>
           <td class="text-center">
             <button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-ms-s="${sIdx}" data-del-ms-m="${mIdx}" title="Delete milestone"><i class="bi bi-trash"></i></button>
@@ -1874,8 +1874,8 @@ function renderMilestoneTracker() {
           <td class="text-center">${m.durationDays} days</td>
           <td class="text-center ws-mt-date-cell">${formatUsShortDate(m.start)}</td>
           <td class="text-center ws-mt-date-cell">${formatUsShortDate(m.finish)}</td>
-          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}">${calc.actualCompleted.toFixed(2)}</td>
-          <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}">${formatAtMostTwoDecimals(calc.actualCompleted)}</td>
+          <td class="text-end fw-bold ws-mt-plan-cell">${formatAtMostTwoDecimals(calc.plannedCompleted)}</td>
           <td class="ws-mt-dev-cell"></td>
         `;
       }
@@ -1898,18 +1898,18 @@ function renderMilestoneTracker() {
     statusTr.innerHTML = `
       <td></td>
       <td colspan="12" class="fw-bold" style="color: #4a1047;">Status</td>
-      <td class="text-end fw-bold text-success">${totalActualPct.toFixed(2)}</td>
-      <td class="text-end fw-bold text-danger">${totalPlannedPct.toFixed(2)}</td>
-      <td class="text-end fw-bold text-danger">${totalDeviationPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-success">${formatAtMostTwoDecimals(totalActualPct)}</td>
+      <td class="text-end fw-bold text-danger">${formatAtMostTwoDecimals(totalPlannedPct)}</td>
+      <td class="text-end fw-bold text-danger">${formatAtMostTwoDecimals(totalDeviationPct)}</td>
       <td></td>
     `;
   } else {
     statusTr.innerHTML = `
       <td></td>
       <td colspan="4" class="fw-bold" style="color: #4a1047;">Status</td>
-      <td class="text-end fw-bold text-success">${totalActualPct.toFixed(2)}</td>
-      <td class="text-end fw-bold text-danger">${totalPlannedPct.toFixed(2)}</td>
-      <td class="text-end fw-bold text-danger">${totalDeviationPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-success">${formatAtMostTwoDecimals(totalActualPct)}</td>
+      <td class="text-end fw-bold text-danger">${formatAtMostTwoDecimals(totalPlannedPct)}</td>
+      <td class="text-end fw-bold text-danger">${formatAtMostTwoDecimals(totalDeviationPct)}</td>
     `;
   }
   bodyEl.appendChild(statusTr);
@@ -1922,7 +1922,7 @@ function renderMilestoneTracker() {
   }
   const devNote = document.getElementById("milestoneDeviationNote");
   if (devNote) {
-    devNote.textContent = `Overall Planned: ${totalPlannedPct.toFixed(2)}% | Actual: ${totalActualPct.toFixed(2)}% | Deviation: ${totalDeviationPct.toFixed(2)}%`;
+    devNote.textContent = `Overall Planned: ${formatAtMostTwoDecimals(totalPlannedPct)}% | Actual: ${formatAtMostTwoDecimals(totalActualPct)}% | Deviation: ${formatAtMostTwoDecimals(totalDeviationPct)}%`;
   }
   // Bind inline edits for Manager & Developer
   if (editable) {
@@ -2226,7 +2226,7 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
     type: "pie",
     data: {
       labels: [
-        `Actual Completed (${totalActualPct.toFixed(2)}%)`,
+        `Actual Completed (${formatAtMostTwoDecimals(totalActualPct)}%)`,
         `Remaining (${remainingPct.toFixed(2)}%)`
       ],
       datasets: [
@@ -4639,6 +4639,16 @@ function injectPreparePowerPointButton() {
   updateRolePowerPointButtons();
 }
 /* ==================== 3. DATE PICKER, DURATION & AUTO-CLEAR HELPERS ==================== */
+function formatAtMostTwoDecimals(val) {
+  const num = Number(val);
+  if (isNaN(num)) return String(val ?? "");
+  return String(Number(num.toFixed(2)));
+}
+function formatNearestWholeNumber(val) {
+  const num = Number(val);
+  if (isNaN(num)) return String(val ?? "");
+  return String(Math.round(num));
+}
 function formatDurationNumber(val) {
   const str = String(val ?? "").trim();
   const num = parseFloat(str.replace(/[^0-9.]/g, ""));
@@ -7386,7 +7396,9 @@ function renderActiveTable() {
         wrap.style.minWidth = "105px";
         const pctSpan = document.createElement("span");
         pctSpan.className = `fw-semibold ${node.actualNum === 100 ? "text-success" : ""}`;
-        pctSpan.textContent = String(cellText).replace(/%$/, "");
+        pctSpan.textContent = !node.hasChildren
+          ? formatNearestWholeNumber(node.actualNum)
+          : formatAtMostTwoDecimals(node.actualNum);
   if (editable) {
           pctSpan.contentEditable = "true";
           pctSpan.style.minWidth = "38px";
@@ -7482,7 +7494,13 @@ function renderActiveTable() {
           });
         }
       } else {
-        td.textContent = String(cellText).replace(/%$/, "");
+        if (col === node.planCol && !isNaN(node.planNum)) {
+          td.textContent = !node.hasChildren
+            ? formatNearestWholeNumber(node.planNum)
+            : formatAtMostTwoDecimals(node.planNum);
+        } else {
+          td.textContent = String(cellText).replace(/%$/, "");
+        }
         if (col === node.planCol) {
           td.classList.add("fw-semibold");
           if (node.variance !== null && node.variance < 0) td.classList.add("text-danger");
@@ -7519,9 +7537,9 @@ function renderActiveTable() {
       if (node.actualNum === 100 && node.planNum === 100) {
         statusTd.innerHTML = `<span class="badge text-bg-success">Completed</span>`;
       } else if (node.variance !== null && node.variance < 0) {
-        statusTd.innerHTML = `<span class="badge text-bg-danger">Behind (${node.variance}%)</span>`;
+        statusTd.innerHTML = `<span class="badge text-bg-danger">Behind (-${formatAtMostTwoDecimals(Math.abs(node.variance))}%)</span>`;
       } else if (node.variance !== null && node.variance > 0) {
-        statusTd.innerHTML = `<span class="badge text-bg-info">Ahead (+${node.variance}%)</span>`;
+        statusTd.innerHTML = `<span class="badge text-bg-info">Ahead (+${formatAtMostTwoDecimals(node.variance)}%)</span>`;
       } else {
         statusTd.innerHTML = `<span class="badge text-bg-secondary">Scheduled</span>`;
       }
@@ -8071,6 +8089,19 @@ async function exportExactCbsWorkbookWithDropdowns() {
               cell.alignment = { vertical: "middle", horizontal: "left" };
             } else {
               cell.alignment = { vertical: "middle", horizontal: "center" };
+              if (cIdx === actualColIdx && !isNaN(node.actualNum)) {
+                val = !node.hasChildren
+                  ? Math.round(node.actualNum)
+                  : Number(node.actualNum.toFixed(2));
+              } else if (cIdx === planColIdx && !isNaN(node.planNum)) {
+                val = !node.hasChildren
+                  ? Math.round(node.planNum)
+                  : Number(node.planNum.toFixed(2));
+              } else if (/status|variance/i.test(colName) && node.variance !== null && !isNaN(node.variance)) {
+                const absVar = formatAtMostTwoDecimals(Math.abs(node.variance));
+                if (node.variance < 0) val = `Behind (-${absVar}%)`;
+                else if (node.variance > 0) val = `Ahead (+${absVar}%)`;
+              }
             }
             cell.value = val;
             cell.font = {
