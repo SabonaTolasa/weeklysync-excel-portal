@@ -969,6 +969,8 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
     typeof m.actualDayOverride === "number" && !isNaN(m.actualDayOverride)
       ? m.actualDayOverride
       : countWorkingDaysMonToFri(m.start, m.today);
+  const effortPerActivity = Number(m.effortDaysOverride) > 0 ? Number(m.effortDaysOverride) : (Number(m.durationDays) || 0);
+  const totalEffortDays = effortPerActivity * activities;
   const totalPlannedDate = planDay * activities;
   const totalActualDate = actualDay * activities;
   const formulaPlannedPct = Number((((totalPlannedDate) / denom) * 100).toFixed(2));
@@ -1269,31 +1271,31 @@ function openImportScopeFromMainExcelModal() {
     modal.id = "importScopeMainExcelModal";
     modal.className = "modal fade";
     modal.tabIndex = -1;
-    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div class="row g-2"><div class="col-7"><label class="form-label small fw-semibold mb-1">Scope Source / Level</label><select id="mainExcelScopeModeSelect" class="form-select form-select-sm"><option value="seven">Default Scopes</option><option value="level1">Level 1 Branches (1.1, 1.2...)</option><option value="level2">Level 2 Branches (1.1.1, 1.2.1...)</option><option value="all">All Parent Branches (Custom)</option></select></div><div class="col-5 d-flex align-items-end"><div class="form-check small mb-1"><input class="form-check-input" type="checkbox" id="mainExcelFirstChildScopeChk" /><label class="form-check-label fw-semibold" for="mainExcelFirstChildScopeChk">First child = Scope</label></div></div></div><div><label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label><select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select></div><div><label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label><input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Subsidiary Bank" required /></div><button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-check2-circle me-1"></i>Create Scope in Summary</button></div></div></div>`;
+    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div><label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label><select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select></div><div><label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label><input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Subsidiary Bank" required /></div><button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-check2-circle me-1"></i>Create Scope in Summary</button></div></div></div>`;
     document.body.appendChild(modal);
   }
-  const modeSel = document.getElementById("mainExcelScopeModeSelect");
-  const firstChildChk = document.getElementById("mainExcelFirstChildScopeChk");
   const sel = document.getElementById("mainExcelScopePickSelect");
   const nameInp = document.getElementById("mainExcelScopeCustomNameInput");
-  let currentScopes = [];
-  const refreshScopeOptions = () => {
-    const res = getMainExcelScopesAndMilestones({ mode: modeSel?.value || "seven", firstChildAsScope: Boolean(firstChildChk?.checked) });
-    currentScopes = res.scopes || [];
-    sel.innerHTML = "";
-    currentScopes.forEach((sc, idx) => {
-      const opt = document.createElement("option");
-      opt.value = String(idx);
-      opt.textContent = `${sc.rawTitle} (${sc.durationDays}d | ${formatUsShortDate(sc.start)} → ${formatUsShortDate(sc.finish)})`;
-      sel.appendChild(opt);
-    });
-    if (nameInp && currentScopes[0]) nameInp.value = currentScopes[0].suggestedScopeTitle || currentScopes[0].cleanName;
+  const res = getMainExcelScopesAndMilestones({ mode: "seven" });
+  const currentScopes = res.scopes || [];
+  if (!currentScopes || currentScopes.length === 0) {
+    alert("No scopes or tasks found in the active Main Excel sheet.");
+    return;
+  }
+  sel.innerHTML = "";
+  currentScopes.forEach((sc, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = `${sc.rawTitle} (${sc.durationDays}d | ${formatUsShortDate(sc.start)} → ${formatUsShortDate(sc.finish)})`;
+    sel.appendChild(opt);
+  });
+  if (nameInp && currentScopes[0]) {
+    nameInp.value = currentScopes[0].suggestedScopeTitle || currentScopes[0].cleanName;
+  }
+  sel.onchange = () => {
+    const chosen = currentScopes[Number(sel.value)];
+    if (chosen && nameInp) nameInp.value = chosen.suggestedScopeTitle || chosen.cleanName;
   };
-  if (modeSel) modeSel.onchange = refreshScopeOptions;
-  if (firstChildChk) firstChildChk.onchange = refreshScopeOptions;
-  refreshScopeOptions();
-  if (!currentScopes || currentScopes.length === 0) { alert("No scopes or tasks found in the active Main Excel sheet."); return; }
-  sel.onchange = () => { const chosen = currentScopes[Number(sel.value)]; if (chosen && nameInp) nameInp.value = chosen.suggestedScopeTitle || chosen.cleanName; };
   document.getElementById("confirmImportScopeMainExcelBtn").onclick = () => {
     const chosen = currentScopes[Number(sel.value)] || currentScopes[0];
     const finalTitle = (nameInp?.value || "").trim() || chosen?.suggestedScopeTitle || chosen?.cleanName || "New Scope";
@@ -6981,7 +6983,12 @@ function recalculateMainTaskRollups(rawRows) {
       sumActualDays += act.actualActDays || 0;
       totalActDaysUnderParent += act.durDays || 0;
     });
+    const lastChild = leafDescendants[leafDescendants.length - 1];
+    const effortDays = totalActDaysUnderParent > 0
+      ? totalActDaysUnderParent
+      : (lastChild?.durDays || 0);
     node.totalActivityDays = totalActDaysUnderParent;
+    node.durDays = effortDays;
     // Update Start and Finish based on sub-activities' date range when sub-activities exist
     if (minStart && startCol) {
       node.row[startCol] = formatIsoToMsProjectDate(toLocalIsoDate(minStart));
@@ -6989,9 +6996,9 @@ function recalculateMainTaskRollups(rawRows) {
     if (maxFinish && finishCol) {
       node.row[finishCol] = formatIsoToMsProjectDate(toLocalIsoDate(maxFinish));
     }
-    // Parent DURATION (DAYS) is always the working-day range from earliest Start to latest Finish
-    if (durCol && minStart && maxFinish && maxFinish >= minStart) {
-      node.row[durCol] = String(Math.max(1, countMainExcelWorkDays(minStart, maxFinish)));
+    // Parent effort/rollup days equals the sum of child activity effort days (e.g., 4 x 10d = 40d)
+    if (durCol && effortDays > 0) {
+      node.row[durCol] = String(effortDays);
     }
     const programTotalDays = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
     const planShare = programTotalDays > 0 ? Number(((sumPlannedDays / programTotalDays) * 100).toFixed(2)) : 0;
@@ -8038,6 +8045,27 @@ const MAIN_EXCEL_SEVEN_SCOPES = [
   { code: "1.4.2", label: "1.4.2 OCP Subsidiaries", shortLabel: "1.4.2 OCP Subs", matchRegex: /^1\.4\.2\b|ocp\s*sub/i }
 ];
 function computeSevenScopesPlannedVsActual(wbsNodes) {
+  const customTitles = getSelectedMainExcelScopeTitles();
+  if (customTitles.length > 0) {
+    return customTitles.map((rawTitle, idx) => {
+      const cleanRaw = String(rawTitle || "").trim();
+      const cleanShort = cleanRaw.replace(/^\d+(?:\.\d+)*\s+/, "").trim() || cleanRaw;
+      const matched = (wbsNodes || []).find((n) => {
+        const nTitle = String(n.row?.[n.taskCol] || "").trim();
+        const nClean = nTitle.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
+        return nTitle.toLowerCase() === cleanRaw.toLowerCase() || nClean.toLowerCase() === cleanShort.toLowerCase();
+      });
+      const plannedPct = matched && !isNaN(matched.planNum) ? Number(Number(matched.planNum).toFixed(2)) : 0;
+      const actualPct = matched && !isNaN(matched.actualNum) ? Number(Number(matched.actualNum).toFixed(2)) : 0;
+      return {
+        code: String(idx + 1),
+        label: cleanRaw,
+        shortLabel: cleanRaw,
+        plannedPct,
+        actualPct
+      };
+    });
+  }
   return MAIN_EXCEL_SEVEN_SCOPES.map((sc) => {
     const matched = (wbsNodes || []).find((n) => {
       const title = String(n.row?.[n.taskCol] || "").trim();
