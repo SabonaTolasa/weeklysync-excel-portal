@@ -992,6 +992,22 @@ function reconcileMilestoneEffortFromMainExcel(scopeTitle, milestoneObj, wbsNode
   }
   return Number(milestoneObj.effortDaysOverride) > 0 ? Number(milestoneObj.effortDaysOverride) : (Number(milestoneObj.durationDays) || 0);
 }
+function addWorkingDaysMonToFri(startIso, workDaysCount) {
+  if (!startIso || !/^\d{4}-\d{2}-\d{2}$/.test(startIso)) return startIso || "";
+  const [sy, sm, sd] = startIso.split("-").map(Number);
+  const start = new Date(sy, sm - 1, sd);
+  if (isNaN(start)) return startIso;
+  const targetDays = Math.max(0, Math.floor(Number(workDaysCount) || 0));
+  if (targetDays <= 0) return toLocalIsoDate(start);
+  let cur = new Date(start);
+  let counted = cur.getDay() >= 1 && cur.getDay() <= 5 ? 1 : 0;
+  while (counted < targetDays) {
+    cur.setDate(cur.getDate() + 1);
+    const d = cur.getDay();
+    if (d >= 1 && d <= 5) counted++;
+  }
+  return toLocalIsoDate(cur);
+}
 function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTitle = "") {
   const fallbackDenom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const liveOverallActDays = Number(state.overallProjectActivityDays);
@@ -1013,8 +1029,6 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
     ? Number(m.effortDaysOverride)
     : (Number(m.durationDays) || 0);
   const totalEffortDays = Number((effortPerActivity * activities).toFixed(2));
-  const totalPlannedDate = planDay * activities;
-  const totalActualDate = actualDay * activities;
   let matchedMainPlanPct = null;
   if (isImportedFromMain) {
     const rawRows = state.sheets?.[state.activeSheet] || [];
@@ -1028,22 +1042,28 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
       }
     }
   }
+  let totalPlannedDate;
+  let totalActualDate;
   let plannedCompletedRaw;
   let actualCompletedRaw;
   if (isImportedFromMain) {
     const fullSpanDays = Math.max(1, Number(m.durationDays) || effortPerActivity || 1);
-    const actualRatio = Math.max(0, actualDay / fullSpanDays);
-    const actualEffortDays = totalEffortDays * actualRatio;
-    actualCompletedRaw = activeDenom > 0 ? (actualEffortDays / activeDenom) * 100 : 0;
-    if (matchedMainPlanPct !== null) {
-      plannedCompletedRaw = matchedMainPlanPct;
-    } else {
-      const planRatio = Math.max(0, Math.min(1, planDay / fullSpanDays));
-      plannedCompletedRaw = activeDenom > 0 ? ((totalEffortDays * planRatio) / activeDenom) * 100 : 0;
-    }
+    const planSpanRatio = Math.max(0, Math.min(1, planDay / fullSpanDays));
+    const actualEffortDays = Number((actualDay * Math.max(1, effortPerActivity)).toFixed(2));
+    const plannedEffortDays = (matchedMainPlanPct !== null && activeDenom > 0)
+      ? Number(((matchedMainPlanPct / 100) * activeDenom).toFixed(2))
+      : Number((totalEffortDays * planSpanRatio).toFixed(2));
+    totalPlannedDate = planDay >= fullSpanDays ? totalEffortDays : plannedEffortDays;
+    totalActualDate = actualEffortDays;
+    plannedCompletedRaw = matchedMainPlanPct !== null
+      ? matchedMainPlanPct
+      : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
+    actualCompletedRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
   } else {
+    totalPlannedDate = planDay * activities;
+    totalActualDate = actualDay * activities;
     plannedCompletedRaw = activeDenom > 0 ? ((totalPlannedDate) / activeDenom) * 100 : 0;
-    actualCompletedRaw = activeDenom > 0 ? ((actualDay * activities) / activeDenom) * 100 : 0;
+    actualCompletedRaw = activeDenom > 0 ? ((totalActualDate) / activeDenom) * 100 : 0;
   }
   const formulaPlannedPct = Number(plannedCompletedRaw.toFixed(2));
   m._committedPlannedPct = formulaPlannedPct;
@@ -1732,7 +1752,7 @@ function renderMilestoneTracker() {
         <th style="background-color: #2f2f2f; color: #fff; width: 102px;" title="Cutoff date (Finish if past, or last working day before today)">Cutoff</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 78px;">Plan Day</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 82px;">Tot Plan</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 116px;">TODAY</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 116px;">Actual End</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 84px;">Actual Day</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 86px;">Tot Actual</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 86px;">% Actual</th>
@@ -1935,7 +1955,13 @@ function renderMilestoneTracker() {
             delete ms[key];
           } else {
             const num = parseFloat(raw.replace(/[^0-9.]/g, ""));
-            if (!isNaN(num)) ms[key] = num;
+            if (!isNaN(num)) {
+              const cleanDays = Math.max(0, num);
+              ms[key] = cleanDays;
+              if (ms.start) {
+                ms.today = addWorkingDaysMonToFri(ms.start, cleanDays);
+              }
+            }
           }
           ms._actualChangedByEditor = true;
         } else if (key === "actualPctDirect") {
@@ -1944,8 +1970,15 @@ function renderMilestoneTracker() {
           } else {
             const pctNum = parseFloat(raw.replace(/[^0-9.]/g, ""));
             const acts = Number(ms.activities) || 1;
+            const liveOv = Number(state.overallProjectActivityDays);
+            const effPerAct = Number(ms.effortDaysOverride) > 0 ? Number(ms.effortDaysOverride) : (Number(ms.durationDays) || 1);
+            const actDenom = (Number(ms.effortDaysOverride) > 0 && !isNaN(liveOv) && liveOv > 0) ? liveOv : denom;
             if (!isNaN(pctNum) && acts > 0) {
-              ms.actualDayOverride = Number(((pctNum / 100) * denom / acts).toFixed(2));
+              const nextActualDays = Number(Math.max(0, (pctNum / 100) * actDenom / Math.max(1, effPerAct)).toFixed(2));
+              ms.actualDayOverride = nextActualDays;
+              if (ms.start) {
+                ms.today = addWorkingDaysMonToFri(ms.start, nextActualDays);
+              }
             }
           }
           ms._actualChangedByEditor = true;
@@ -2209,7 +2242,7 @@ async function exportMilestoneTrackerExcel() {
   const ws = wb.addWorksheet("Scope & Milestone Status");
   const headers = [
     "S.No", "Task Name", "Duration", "Activities", "Start", "Finish",
-    "Finish So Far", "Plan Day", "Total Planned Date", "TODAY",
+    "Finish So Far", "Plan Day", "Total Planned Date", "Actual End",
     "Actual Day", "Total Actual Date", "%Planned Completed", "%Actual Completed", "Deviation"
   ];
   const hRow = ws.getRow(1);
@@ -6938,6 +6971,8 @@ function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targe
   const rows = state.sheets[state.activeSheet] || [];
   const cols = rows.length > 0 ? Object.keys(rows[0]).filter((k) => !String(k).startsWith("_")) : [];
   const durCol = cols.find((k) => /duration/i.test(k));
+  const startCol = cols.find((k) => /^start/i.test(k));
+  const finishCol = cols.find((k) => /^finish|^end/i.test(k));
   const directChildren = allNodes.filter((c) => c.parentIndex === parentNode.index);
   const descendants = [];
   const queue = [...directChildren];
@@ -6950,24 +6985,30 @@ function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targe
   if (leafDescendants.length === 0) return false;
   const parsedTarget = parseFloat(String(targetVal ?? "").replace(/[^0-9.-]/g, ""));
   const targetPct = !isNaN(parsedTarget) ? Math.max(0, parsedTarget) : 0;
-  const programTotalDays = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const totalActDaysNeeded = (targetPct / 100) * programTotalDays;
-  const durations = leafDescendants.map((leaf) => {
-    const dVal = durCol ? parseFloat(String(leaf.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
-    return !isNaN(dVal) && dVal > 0 ? dVal : 1;
+  const liveOverallActDays = Number(state.overallProjectActivityDays);
+  const fallbackDenom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const activeDenom = (!isNaN(liveOverallActDays) && liveOverallActDays > 0) ? liveOverallActDays : fallbackDenom;
+  const totalActDaysNeeded = (targetPct / 100) * activeDenom;
+  const sortedLeaves = [...leafDescendants].sort((a, b) => {
+    const sa = startCol ? parseMainExcelDate(a.row?.[startCol]) : null;
+    const sb = startCol ? parseMainExcelDate(b.row?.[startCol]) : null;
+    if (sa && sb && sa.getTime() !== sb.getTime()) return sa.getTime() - sb.getTime();
+    const fa = finishCol ? parseMainExcelDate(a.row?.[finishCol]) : null;
+    const fb = finishCol ? parseMainExcelDate(b.row?.[finishCol]) : null;
+    if (fa && fb && fa.getTime() !== fb.getTime()) return fa.getTime() - fb.getTime();
+    return a.index - b.index;
   });
-  const totalDurSum = durations.reduce((acc, d) => acc + d, 0) || leafDescendants.length;
-  let runningActDays = 0;
-  leafDescendants.forEach((leaf, idx) => {
-    const leafDur = durations[idx];
-    let leafActDays;
-    if (idx === leafDescendants.length - 1) {
-      leafActDays = Math.max(0, totalActDaysNeeded - runningActDays);
-    } else {
-      leafActDays = totalActDaysNeeded * (leafDur / totalDurSum);
-      runningActDays += leafActDays;
-    }
-    const leafPct = leafDur > 0 ? Number(((leafActDays / leafDur) * 100).toFixed(4)) : 0;
+  let remainingDays = totalActDaysNeeded;
+  sortedLeaves.forEach((leaf) => {
+    const sDt = startCol ? parseMainExcelDate(leaf.row?.[startCol]) : null;
+    const fDt = finishCol ? parseMainExcelDate(leaf.row?.[finishCol]) : null;
+    const rawDur = durCol ? parseFloat(String(leaf.row?.[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
+    const leafDur = (sDt && fDt && fDt >= sDt)
+      ? Math.max(1, countMainExcelWorkDays(sDt, fDt))
+      : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(leaf.durDays) || 1));
+    const allocatedDays = Math.max(0, Math.min(leafDur, remainingDays));
+    remainingDays = Math.max(0, remainingDays - allocatedDays);
+    const leafPct = leafDur > 0 ? Number(((allocatedDays / leafDur) * 100).toFixed(4)) : 0;
     leaf.row[colName] = String(leafPct);
     leaf.row._actualChangedByEditor = true;
   });
