@@ -1064,9 +1064,15 @@ function applyCalcPlannedDraftForDate(chosenIso) {
       }
     });
   });
+  (state.milestoneTracker?.scopes || []).forEach((sc) => {
+    (sc.milestones || []).forEach((m) => {
+      syncSummaryMilestoneToMainExcel(sc.title, m);
+    });
+  });
   markUnsaved(true);
   renderMilestoneTracker();
   renderWorkspace();
+  warnManagerIfSummaryMainMismatch(false);
 }
 function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
   const chosenPending = state.milestoneTracker?.pendingPlannedCutoffDate;
@@ -1463,9 +1469,11 @@ function renderMilestoneTracker() {
           }
           ms._actualChangedByEditor = true;
         }
+        syncSummaryMilestoneToMainExcel(state.milestoneTracker.scopes[sIdx]?.title, ms);
         saveMilestoneTrackerLocal();
         markUnsaved(true);
-        renderMilestoneTracker();
+        renderWorkspace();
+        warnManagerIfSummaryMainMismatch(false);
       });
     });
     bodyEl.querySelectorAll("[data-date-s]").forEach((inp) => {
@@ -1487,9 +1495,11 @@ function renderMilestoneTracker() {
             ms._actualChangedByEditor = true;
           }
         }
+        syncSummaryMilestoneToMainExcel(state.milestoneTracker.scopes[sIdx]?.title, ms);
         saveMilestoneTrackerLocal();
         markUnsaved(true);
-        renderMilestoneTracker();
+        renderWorkspace();
+        warnManagerIfSummaryMainMismatch(false);
       });
     });
     bodyEl.querySelectorAll("[data-del-scope]").forEach((btn) => {
@@ -1663,7 +1673,6 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
     }
   });
   const remainingPct = Math.max(0, Number((100 - totalActualPct).toFixed(2)));
-  const absDev = Math.max(0, Number(Math.abs(totalDeviationPct).toFixed(2)));
   if (milestonePieChartInstance) milestonePieChartInstance.destroy();
   milestonePieChartInstance = new window.Chart(pieCanvas, {
     plugins: [wsDecimalValueLabelsPlugin],
@@ -1671,13 +1680,12 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
     data: {
       labels: [
         `Actual Completed (${totalActualPct.toFixed(2)}%)`,
-        `Deviation Gap (${absDev.toFixed(2)}%)`,
         `Remaining (${remainingPct.toFixed(2)}%)`
       ],
       datasets: [
         {
-          data: [totalActualPct, absDev, remainingPct],
-          backgroundColor: ["#10b981", "#ef4444", "#6f1d6c"],
+          data: [totalActualPct, remainingPct],
+          backgroundColor: ["#10b981", "#6f1d6c"],
           borderWidth: 2,
           borderColor: "#ffffff"
         }
@@ -1689,7 +1697,7 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
       plugins: {
         title: {
           display: true,
-          text: `Overall Program Completion & Deviation(%)`,
+          text: `Overall Program Completion (%)`,
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
@@ -6128,6 +6136,323 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
   const elapsedDays = countMainExcelWorkDays(sDt, effFinishDt);
   return Number(((elapsedDays / totalDays) * 100).toFixed(2));
 }
+function distributePlannedToLeafSubActivities(parentNode, allNodes, targetPlanPct) {
+  if (!parentNode || !parentNode.hasChildren || !Array.isArray(allNodes)) return false;
+  const rows = state.sheets[state.activeSheet] || [];
+  const cols = rows.length > 0 ? Object.keys(rows[0]).filter((k) => !String(k).startsWith("_")) : [];
+  const durCol = cols.find((k) => /duration/i.test(k));
+  const planCol = parentNode.planCol || cols.find((k) => /%\s*plan/i.test(k));
+  const directChildren = allNodes.filter((c) => c.parentIndex === parentNode.index);
+  const descendants = [];
+  const queue = [...directChildren];
+  while (queue.length > 0) {
+    const curr = queue.shift();
+    descendants.push(curr);
+    allNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
+  }
+  const leafDescendants = descendants.filter((d) => !d.hasChildren);
+  if (leafDescendants.length === 0) return false;
+  const parsedTarget = parseFloat(String(targetPlanPct ?? "").replace(/[^0-9.-]/g, ""));
+  const targetPct = !isNaN(parsedTarget) ? Math.max(0, parsedTarget) : 0;
+  const programTotalDays = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const totalPlanDaysNeeded = (targetPct / 100) * programTotalDays;
+  const durations = leafDescendants.map((leaf) => {
+    const dVal = durCol ? parseFloat(String(leaf.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
+    return !isNaN(dVal) && dVal > 0 ? dVal : 1;
+  });
+  const totalDurSum = durations.reduce((acc, d) => acc + d, 0) || leafDescendants.length;
+  let runningPlanDays = 0;
+  leafDescendants.forEach((leaf, idx) => {
+    const leafDur = durations[idx];
+    let leafPlanDays;
+    if (idx === leafDescendants.length - 1) {
+      leafPlanDays = Math.max(0, totalPlanDaysNeeded - runningPlanDays);
+    } else {
+      leafPlanDays = totalPlanDaysNeeded * (leafDur / totalDurSum);
+      runningPlanDays += leafPlanDays;
+    }
+    const leafPct = leafDur > 0 ? Number(Math.min(100, Math.max(0, (leafPlanDays / leafDur) * 100)).toFixed(4)) : 0;
+    leaf.row._committedPlanPct = leafPct;
+    leaf.row._draftPlanPct = leafPct;
+    if (planCol) leaf.row[planCol] = String(leafPct);
+  });
+  return true;
+}
+function matchSummaryScopeToMainExcelRegex(scopeTitle) {
+  const clean = String(scopeTitle || "").trim();
+  if (/main\s*bank|transact\s*main/i.test(clean)) return /^1\.1\.1\b|transact\s*main/i;
+  if (/subsidiar|transact\s*sub/i.test(clean)) return /^1\.1\.2\b|transact\s*sub/i;
+  if (/ac.*aa/i.test(clean)) return /^1\.2\.1\b|ac\s*(?:to|->|-)\s*aa/i;
+  if (/mm.*ad/i.test(clean)) return /^1\.2\.2\b|mm\s*(?:to|->|-)\s*ad/i;
+  if (/tph|payment/i.test(clean)) return /^1\.3\b|\btph\b|payment\s*hub/i;
+  if (/ocp.*sub/i.test(clean)) return /^1\.4\.2\b|ocp\s*sub/i;
+  if (/ocp/i.test(clean)) return /^1\.4\.1\b|ocp\s*main/i;
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return escaped ? new RegExp(escaped, "i") : null;
+}
+function normalizeMilestoneLabelForMatch(rawTitle) {
+  return String(rawTitle || "")
+    .replace(/^\d+(?:\.\d+)*\s+/, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+function findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneName) {
+  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return null;
+  const scopeRegex = matchSummaryScopeToMainExcelRegex(scopeTitle);
+  const scopeRoot = scopeRegex
+    ? wbsNodes.find((n) => scopeRegex.test(String(n.row?.[n.taskCol] || "").trim()))
+    : null;
+  const targetNorm = normalizeMilestoneLabelForMatch(milestoneName);
+  if (!targetNorm) return null;
+  const isDescendantOf = (candidateIdx, ancestorIdx) => {
+    let p = wbsNodes[candidateIdx]?.parentIndex ?? -1;
+    while (p !== -1) {
+      if (p === ancestorIdx) return true;
+      p = wbsNodes[p]?.parentIndex ?? -1;
+    }
+    return false;
+  };
+  const pool = scopeRoot
+    ? wbsNodes.filter((n) => isDescendantOf(n.index, scopeRoot.index))
+    : wbsNodes;
+  // Exact normalized title match first
+  let hit = pool.find((n) => normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]) === targetNorm);
+  if (hit) return hit;
+  // Partial containment fallback (e.g., "Technical Upgrade from T24 version R17 to R26 (Iteration 1)")
+  hit = pool.find((n) => {
+    const cand = normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]);
+    return cand && (cand.includes(targetNorm) || targetNorm.includes(cand));
+  });
+  return hit || null;
+}
+function syncSummaryMilestoneToMainExcel(scopeTitle, milestoneObj) {
+  const rawRows = state.sheets[state.activeSheet] || [];
+  if (!Array.isArray(rawRows) || rawRows.length === 0 || !milestoneObj) return false;
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const calc = computeMilestoneRowMetrics(milestoneObj, denom);
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
+  const targetNode = findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneObj.name);
+  if (!targetNode) return false;
+  const actualCol = targetNode.actualCol || Object.keys(rawRows[0] || {}).find((k) => /%\s*compl|actual/i.test(k));
+  const planCol = targetNode.planCol || Object.keys(rawRows[0] || {}).find((k) => /%\s*plan/i.test(k));
+  if (targetNode.hasChildren) {
+    if (actualCol) {
+      distributeValueToLeafSubActivities(targetNode, wbsNodes, actualCol, String(calc.actualCompleted));
+    }
+    distributePlannedToLeafSubActivities(targetNode, wbsNodes, calc.plannedCompleted);
+  } else {
+    const dur = Number(targetNode.durDays) || 1;
+    const targetActDays = (calc.actualCompleted / 100) * denom;
+    const targetPlanDays = (calc.plannedCompleted / 100) * denom;
+    const leafActPct = Number(Math.min(100, Math.max(0, (targetActDays / dur) * 100)).toFixed(4));
+    const leafPlanPct = Number(Math.min(100, Math.max(0, (targetPlanDays / dur) * 100)).toFixed(4));
+    if (actualCol) targetNode.row[actualCol] = String(leafActPct);
+    targetNode.row._actualChangedByEditor = true;
+    targetNode.row._committedPlanPct = leafPlanPct;
+    targetNode.row._draftPlanPct = leafPlanPct;
+    if (planCol) targetNode.row[planCol] = String(leafPlanPct);
+  }
+  return true;
+}
+function syncAllSummaryMilestonesToMainExcel() {
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  (state.milestoneTracker?.scopes || []).forEach((sc) => {
+    (sc.milestones || []).forEach((ms) => {
+      syncSummaryMilestoneToMainExcel(sc.title, ms);
+    });
+  });
+  // Also ensure the overall root totals match Summary's exact totals if unmapped rows remain
+  const rawRows = state.sheets[state.activeSheet] || [];
+  if (rawRows.length > 0) {
+    const wbsNodes = recalculateMainTaskRollups(rawRows);
+    const rootNode = wbsNodes.find((n) => n.level === 0) || wbsNodes[0];
+    let sumPlannedPct = 0;
+    let sumActualPct = 0;
+    (state.milestoneTracker?.scopes || []).forEach((sc) => {
+      (sc.milestones || []).forEach((ms) => {
+        const c = computeMilestoneRowMetrics(ms, denom);
+        sumPlannedPct += c.plannedCompleted;
+        sumActualPct += c.actualCompleted;
+      });
+    });
+    const targetTotalPlan = Number(sumPlannedPct.toFixed(2));
+    const targetTotalAct = Number(sumActualPct.toFixed(2));
+    if (rootNode && rootNode.hasChildren) {
+      if (Math.abs((rootNode.actualNum || 0) - targetTotalAct) > 0.01 && rootNode.actualCol) {
+        distributeValueToLeafSubActivities(rootNode, wbsNodes, rootNode.actualCol, String(targetTotalAct));
+      }
+      if (Math.abs((rootNode.planNum || 0) - targetTotalPlan) > 0.01) {
+        distributePlannedToLeafSubActivities(rootNode, wbsNodes, targetTotalPlan);
+      }
+    }
+  }
+}
+function findSummaryVsMainDiscrepancies() {
+  const rawRows = state.sheets[state.activeSheet] || [];
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return { hasGap: false, items: [] };
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
+  let sumPlanned = 0;
+  let sumActual = 0;
+  const discrepancies = [];
+  (state.milestoneTracker?.scopes || []).forEach((sc) => {
+    (sc.milestones || []).forEach((ms) => {
+      const calc = computeMilestoneRowMetrics(ms, denom);
+      sumPlanned += calc.plannedCompleted;
+      sumActual += calc.actualCompleted;
+      const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
+      if (!mainNode) {
+        discrepancies.push({
+          scope: sc.title,
+          milestone: ms.name,
+          reason: "Milestone not found under matching Main Excel scope",
+          sumPlan: calc.plannedCompleted.toFixed(2),
+          mainPlan: "N/A",
+          sumAct: calc.actualCompleted.toFixed(2),
+          mainAct: "N/A"
+        });
+      } else {
+        const mainPlan = Number((mainNode.planNum || 0).toFixed(2));
+        const mainAct = Number((mainNode.actualNum || 0).toFixed(2));
+        const planDiff = Math.abs(calc.plannedCompleted - mainPlan);
+        const actDiff = Math.abs(calc.actualCompleted - mainAct);
+        if (planDiff > 0.05 || actDiff > 0.05) {
+          discrepancies.push({
+            scope: sc.title,
+            milestone: `${ms.name} (${String(mainNode.row?.[mainNode.taskCol] || "").trim()})`,
+            reason: planDiff > 0.05 && actDiff > 0.05
+              ? "% Planned & % Actual differ"
+              : planDiff > 0.05
+              ? "% Planned differs"
+              : "% Actual differs",
+            sumPlan: calc.plannedCompleted.toFixed(2),
+            mainPlan: mainPlan.toFixed(2),
+            sumAct: calc.actualCompleted.toFixed(2),
+            mainAct: mainAct.toFixed(2)
+          });
+        }
+      }
+    });
+  });
+  const rootNode = wbsNodes.find((n) => n.level === 0) || wbsNodes[0];
+  const mainTotalPlan = Number((rootNode?.planNum || 0).toFixed(2));
+  const mainTotalAct = Number((rootNode?.actualNum || 0).toFixed(2));
+  const sumTotalPlan = Number(sumPlanned.toFixed(2));
+  const sumTotalAct = Number(sumActual.toFixed(2));
+  const overallGap = Math.abs(sumTotalPlan - mainTotalPlan) > 0.05 || Math.abs(sumTotalAct - mainTotalAct) > 0.05;
+  return {
+    hasGap: overallGap || discrepancies.length > 0,
+    sumTotalPlan: sumTotalPlan.toFixed(2),
+    sumTotalAct: sumTotalAct.toFixed(2),
+    mainTotalPlan: mainTotalPlan.toFixed(2),
+    mainTotalAct: mainTotalAct.toFixed(2),
+    items: discrepancies
+  };
+}
+let _lastMismatchSignature = "";
+function warnManagerIfSummaryMainMismatch(forceShow = false) {
+  if (!canCurrentUserEdit()) return;
+  const report = findSummaryVsMainDiscrepancies();
+  if (!report.hasGap) {
+    _lastMismatchSignature = "";
+    return;
+  }
+  const sig = `${report.sumTotalPlan}|${report.sumTotalAct}|${report.mainTotalPlan}|${report.mainTotalAct}|${report.items.length}`;
+  if (!forceShow && sig === _lastMismatchSignature) return;
+  _lastMismatchSignature = sig;
+  let modal = document.getElementById("syncMismatchWarningModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "syncMismatchWarningModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #b91c1c 0%, #6f1d6c 100%); border-bottom: 3px solid #f2c94c;">
+            <h6 class="modal-title fw-bold mb-0">
+              <i class="bi bi-exclamation-triangle-fill me-2" style="color: #f2c94c;"></i>Summary vs. Main Excel Gap Warning
+            </h6>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-3">
+            <div id="syncMismatchOverviewBox" class="alert alert-warning border-warning small mb-3"></div>
+            <div class="fw-bold small mb-2" style="color: #4a1047;">Where the Gap Occurred (By Scope &amp; Milestone):</div>
+            <div class="table-responsive" style="max-height: 260px;">
+              <table class="table table-sm table-bordered align-middle small mb-0">
+                <thead class="table-dark text-center">
+                  <tr>
+                    <th class="text-start">Scope</th>
+                    <th class="text-start">Milestone</th>
+                    <th>Summary %Plan</th>
+                    <th>Main %Plan</th>
+                    <th>Summary %Act</th>
+                    <th>Main %Act</th>
+                  </tr>
+                </thead>
+                <tbody id="syncMismatchTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="modal-footer bg-light py-2 d-flex flex-wrap justify-content-between gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">
+              Keep Manual Edit
+            </button>
+            <button type="button" id="autoAlignMainToSummaryBtn" class="btn btn-sm btn-cbe-primary rounded-pill px-3 fw-semibold">
+              <i class="bi bi-arrow-repeat me-1"></i>Sync Main Excel to Match Summary
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    document.getElementById("autoAlignMainToSummaryBtn")?.addEventListener("click", () => {
+      syncAllSummaryMilestonesToMainExcel();
+      markUnsaved(true);
+      bootstrap.Modal.getInstance(modal)?.hide();
+      renderWorkspace();
+    });
+  }
+  const overviewBox = document.getElementById("syncMismatchOverviewBox");
+  if (overviewBox) {
+    overviewBox.innerHTML = `
+      <strong>Totals Mismatch Detected:</strong>
+      Summary shows <strong>${report.sumTotalPlan}% Planned</strong> / <strong>${report.sumTotalAct}% Actual</strong>,
+      while Main Excel shows <strong>${report.mainTotalPlan}% Planned</strong> / <strong>${report.mainTotalAct}% Actual</strong>.
+      Review the exact scope &amp; milestone gaps below or sync Main Excel automatically.
+    `;
+  }
+  const tbody = document.getElementById("syncMismatchTableBody");
+  if (tbody) {
+    tbody.innerHTML = "";
+    if (report.items.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="text-center text-muted py-2">
+            Overall program rollup differs due to other scopes/rows outside the Summary milestones.
+          </td>
+        </tr>
+      `;
+    } else {
+      report.items.forEach((it) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td class="fw-semibold text-nowrap">${it.scope}</td>
+          <td>${it.milestone}</td>
+          <td class="text-end fw-bold">${it.sumPlan}%</td>
+          <td class="text-end fw-bold text-danger">${it.mainPlan}%</td>
+          <td class="text-end fw-bold text-success">${it.sumAct}%</td>
+          <td class="text-end fw-bold text-danger">${it.mainAct}%</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  }
+  if (window.bootstrap) {
+    bootstrap.Modal.getOrCreateInstance(modal).show();
+  }
+}
 function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targetVal) {
   if (!parentNode || !parentNode.hasChildren || !Array.isArray(allNodes)) return false;
   if (colName !== parentNode.actualCol) return false;
@@ -6281,8 +6606,30 @@ function renderActiveTable() {
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
   if (!_defaultCollapsedSheets.has(state.activeSheet)) {
+    const sevenScopeIndices = new Set();
     wbsNodes.forEach((n) => {
-      if (n.hasChildren) state.collapsedNodes.add(n.index);
+      const title = String(n.row?.[n.taskCol] || "").trim();
+      if (MAIN_EXCEL_SEVEN_SCOPES.some((sc) => sc.matchRegex.test(title))) {
+        sevenScopeIndices.add(n.index);
+      }
+    });
+    const isUnderSevenScope = (idx) => {
+      let cur = idx;
+      while (cur !== -1) {
+        if (sevenScopeIndices.has(cur)) return true;
+        cur = wbsNodes[cur]?.parentIndex ?? -1;
+      }
+      return false;
+    };
+    wbsNodes.forEach((n) => {
+      if (!n.hasChildren) return;
+      if (sevenScopeIndices.size > 0) {
+        if (isUnderSevenScope(n.index)) {
+          state.collapsedNodes.add(n.index);
+        }
+      } else if (n.level >= 2) {
+        state.collapsedNodes.add(n.index);
+      }
     });
     _defaultCollapsedSheets.add(state.activeSheet);
   }
@@ -6437,12 +6784,14 @@ function renderActiveTable() {
               if (distributeValueToLeafSubActivities(node, wbsNodes, col, formatted)) {
                 markUnsaved(true);
                 renderWorkspace();
+                warnManagerIfSummaryMainMismatch(false);
               }
             } else if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
               state.sheets[state.activeSheet][node.index][col] = formatted;
               state.sheets[state.activeSheet][node.index]._actualChangedByEditor = true;
               markUnsaved(true);
               renderWorkspace();
+              warnManagerIfSummaryMainMismatch(false);
             }
           });
         }
@@ -6577,27 +6926,6 @@ function renderActiveTable() {
       tr.appendChild(actionTd);
     }
     gridBody.appendChild(tr);
-    // Show Sum of Activity Days under expanded parent rows/milestones that contain activities ONLY for Manager and Admin
-    if (editable && node.hasChildren && (node.totalActivityDays || 0) > 0 && !query && state.viewFilter === "all" && !state.collapsedNodes.has(node.index)) {
-      const sumTr = document.createElement("tr");
-      sumTr.style.backgroundColor = "#f8f4f9";
-      sumTr.className = "fw-semibold small";
-      columns.forEach((col) => {
-        const std = document.createElement("td");
-        if (col === node.taskCol) {
-          std.style.paddingLeft = `${(node.level + 1) * 16}px`;
-          std.innerHTML = `<span class="cbe-purple-text"><i class="bi bi-calculator me-1"></i>Sum of Activity Days</span>`;
-        } else if (col === durCol) {
-          std.innerHTML = `<span class="badge bg-dark">${node.totalActivityDays}</span>`;
-        } else {
-          std.textContent = "";
-        }
-        sumTr.appendChild(std);
-      });
-      if (hasVarianceData) sumTr.appendChild(document.createElement("td"));
-      if (editable) sumTr.appendChild(document.createElement("td"));
-      gridBody.appendChild(sumTr);
-    }
   });
   const metaEl = document.getElementById("activeSheetMeta");
   if (metaEl) {
@@ -7346,21 +7674,19 @@ function renderDashboardStatusCharts() {
       }
     }
   });
-  const posDevPct = Number(Math.abs(planPct - actualPct).toFixed(2));
   if (statusPieChartInstance) statusPieChartInstance.destroy();
   statusPieChartInstance = new window.Chart(pieCanvas, {
     plugins: [wsDecimalValueLabelsPlugin],
     type: "doughnut",
     data: {
       labels: [
-        `%Actual Completed (${actualPct}%)`,
-        `Deviation (${posDevPct}%)`,
-        `Remaining (${remainingPct}%)`
+        `%Actual Completed (${actualPct.toFixed(2)}%)`,
+        `Remaining (${remainingPct.toFixed(2)}%)`
       ],
       datasets: [
         {
-          data: [actualPct, posDevPct, remainingPct],
-          backgroundColor: ["#6f1d6c", "#dc3545", "#d97706"],
+          data: [actualPct, remainingPct],
+          backgroundColor: ["#10b981", "#6f1d6c"],
           borderWidth: 2,
           borderColor: "#ffffff"
         }
