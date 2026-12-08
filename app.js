@@ -1149,8 +1149,15 @@ function getMainExcelScopesAndMilestones() {
     const daysNum = Number(node.durDays) || parseInt(String(node.row?.[durCol] || "10").replace(/[^0-9]/g, ""), 10) || 10;
     const startIso = parseMsProjectDateToIso(node.row?.[startCol]) || "2026-10-16";
     const finishIso = parseMsProjectDateToIso(node.row?.[finishCol]) || startIso;
-    const directChildren = wbsNodes.filter((c) => c.parentIndex === node.index);
-    const actsCount = directChildren.length > 0 ? directChildren.length : 1;
+    const descendants = [];
+    const queue = wbsNodes.filter((c) => c.parentIndex === node.index);
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      descendants.push(curr);
+      wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
+    }
+    const leafDescendants = descendants.filter((d) => !d.hasChildren);
+    const actsCount = leafDescendants.length > 0 ? leafDescendants.length : 1;
     const cutoffIso = resolveFinishSoFarIso(finishIso, finishIso);
     return {
       index: node.index,
