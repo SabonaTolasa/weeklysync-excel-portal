@@ -1900,7 +1900,6 @@ async function init() {
     }
   });
   renderWorkspace();
-  setTimeout(() => warnManagerIfSummaryMainMismatch(false), 600);
 }
 /* ==================== 1. CBE LOGO + DRAFT -> APPROVE & PUBLISH WORKFLOW ==================== */
 function getCbeLogoHtml(sizePx = 32) {
@@ -5670,7 +5669,6 @@ function applyRemoteWorkbook(remotePayload) {
   }
   markUnsaved(false);
   renderWorkspace();
-  setTimeout(() => warnManagerIfSummaryMainMismatch(false), 450);
 }
 async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -7150,6 +7148,39 @@ function bindEvents() {
   });
   document.getElementById("publishCloudBtn")?.addEventListener("click", async () => {
     const btn = document.getElementById("publishCloudBtn");
+    if (canCurrentUserEdit()) {
+      const gapReport = findSummaryVsMainDiscrepancies();
+      if (gapReport.hasGap) {
+        const proceed = await new Promise((resolve) => {
+          warnManagerIfSummaryMainMismatch(true);
+          const modalEl = document.getElementById("syncMismatchWarningModal");
+          const alignBtn = document.getElementById("autoAlignMainToSummaryBtn");
+          let decided = false;
+          const cleanupAndResolve = (val) => {
+            if (decided) return;
+            decided = true;
+            alignBtn?.removeEventListener("click", onAlignClick);
+            modalEl?.removeEventListener("hidden.bs.modal", onHidden);
+            resolve(val);
+          };
+          const onAlignClick = () => {
+            syncAllSummaryMilestonesToMainExcel();
+            markUnsaved(true);
+            renderWorkspace();
+            if (modalEl && window.bootstrap) {
+              bootstrap.Modal.getInstance(modalEl)?.hide();
+            }
+            cleanupAndResolve(true);
+          };
+          const onHidden = () => {
+            cleanupAndResolve(true);
+          };
+          alignBtn?.addEventListener("click", onAlignClick);
+          modalEl?.addEventListener("hidden.bs.modal", onHidden);
+        });
+        if (!proceed) return;
+      }
+    }
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Publishing...';
     try {
