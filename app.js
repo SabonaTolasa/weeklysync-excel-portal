@@ -7030,7 +7030,6 @@ function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targe
     if (fa && fb && fa.getTime() !== fb.getTime()) return fa.getTime() - fb.getTime();
     return a.index - b.index;
   });
-  let remainingDays = totalActDaysNeeded;
   const totalLeavesDur = sortedLeaves.reduce((acc, leaf) => {
     const sDt = startCol ? parseMainExcelDate(leaf.row?.[startCol]) : null;
     const fDt = finishCol ? parseMainExcelDate(leaf.row?.[finishCol]) : null;
@@ -7040,7 +7039,21 @@ function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targe
       : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(leaf.durDays) || 1));
     return acc + dVal;
   }, 0);
+  const allSameStartAndFinish = sortedLeaves.length > 1 && sortedLeaves.every((leaf, idx) => {
+    if (idx === 0) return true;
+    const prev = sortedLeaves[0];
+    const sA = startCol ? parseMainExcelDate(prev.row?.[startCol]) : null;
+    const fA = finishCol ? parseMainExcelDate(prev.row?.[finishCol]) : null;
+    const sB = startCol ? parseMainExcelDate(leaf.row?.[startCol]) : null;
+    const fB = finishCol ? parseMainExcelDate(leaf.row?.[finishCol]) : null;
+    return (
+      sA && fA && sB && fB &&
+      sA.getTime() === sB.getTime() &&
+      fA.getTime() === fB.getTime()
+    );
+  });
   const isFullParentCompletion = targetPct >= 100 || (totalLeavesDur > 0 && totalActDaysNeeded >= totalLeavesDur - 0.05);
+  let remainingDays = totalActDaysNeeded;
   sortedLeaves.forEach((leaf) => {
     const sDt = startCol ? parseMainExcelDate(leaf.row?.[startCol]) : null;
     const fDt = finishCol ? parseMainExcelDate(leaf.row?.[finishCol]) : null;
@@ -7048,12 +7061,18 @@ function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targe
     const leafDur = (sDt && fDt && fDt >= sDt)
       ? Math.max(1, countMainExcelWorkDays(sDt, fDt))
       : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(leaf.durDays) || 1));
-    const allocatedDays = Math.max(0, Math.min(leafDur, remainingDays));
-    remainingDays = Math.max(0, remainingDays - allocatedDays);
-    const leafPct = isFullParentCompletion
-      ? 100
-      : (leafDur > 0 ? Number(((allocatedDays / leafDur) * 100).toFixed(4)) : 0);
-    leaf.row[colName] = String(leafPct);
+    if (isFullParentCompletion) {
+      leaf.row[colName] = "100";
+    } else if (allSameStartAndFinish && totalLeavesDur > 0) {
+      const equalLeafActualDays = totalActDaysNeeded * (leafDur / totalLeavesDur);
+      const leafPct = leafDur > 0 ? Math.min(100, Math.max(0, (equalLeafActualDays / leafDur) * 100)) : 0;
+      leaf.row[colName] = String(leafPct);
+    } else {
+      const allocatedDays = Math.max(0, Math.min(leafDur, remainingDays));
+      remainingDays = Math.max(0, remainingDays - allocatedDays);
+      const leafPct = leafDur > 0 ? Number(((allocatedDays / leafDur) * 100).toFixed(4)) : 0;
+      leaf.row[colName] = String(leafPct);
+    }
     leaf.row._actualChangedByEditor = true;
   });
   return true;
@@ -7534,7 +7553,35 @@ function renderActiveTable() {
     });
     if (hasVarianceData) {
       const statusTd = document.createElement("td");
-      if (node.actualNum === 100 && node.planNum === 100) {
+      const hasLeafDesc = node.hasChildren && wbsNodes.some((d) => {
+        if (d.hasChildren) return false;
+        let p = d.parentIndex;
+        while (p !== -1) {
+          if (p === node.index) return true;
+          p = wbsNodes[p]?.parentIndex ?? -1;
+        }
+        return false;
+      });
+      const allLeavesDone = hasLeafDesc && wbsNodes.filter((d) => {
+        if (d.hasChildren) return false;
+        let p = d.parentIndex;
+        while (p !== -1) {
+          if (p === node.index) return true;
+          p = wbsNodes[p]?.parentIndex ?? -1;
+        }
+        return false;
+      }).every((lf) => Number(lf.actualNum) >= 99.99);
+      const finishDt = finishCol ? parseMainExcelDate(node.row?.[finishCol]) : null;
+      const [ry, rm, rd] = getEffectiveReportingCutoffIso().split("-").map(Number);
+      const cutoffDt = new Date(ry || 2026, (rm || 12) - 1, rd || 8);
+      const isPastAndOnTrack = Boolean(
+        finishDt && finishDt <= cutoffDt && node.planNum > 0 && node.actualNum >= node.planNum - 1e-6
+      );
+      if (
+        (node.actualNum === 100 && node.planNum === 100) ||
+        allLeavesDone ||
+        isPastAndOnTrack
+      ) {
         statusTd.innerHTML = `<span class="badge text-bg-success">Completed</span>`;
       } else if (node.variance !== null && node.variance < 0) {
         statusTd.innerHTML = `<span class="badge text-bg-danger">Behind (-${formatAtMostTwoDecimals(Math.abs(node.variance))}%)</span>`;
@@ -8071,8 +8118,32 @@ async function exportExactCbsWorkbookWithDropdowns() {
           row.height = 21;
           const effectiveLevel = node.hasChildren ? Math.max(0, (node.level || 0)) : Math.max(1, (node.level || 0) + 1);
           row.outlineLevel = Math.min(7, effectiveLevel);
+          const hasExpLeaf = node.hasChildren && wbsNodes.some((d) => {
+            if (d.hasChildren) return false;
+            let p = d.parentIndex;
+            while (p !== -1) {
+              if (p === node.index) return true;
+              p = wbsNodes[p]?.parentIndex ?? -1;
+            }
+            return false;
+          });
+          const expLeavesDone = hasExpLeaf && wbsNodes.filter((d) => {
+            if (d.hasChildren) return false;
+            let p = d.parentIndex;
+            while (p !== -1) {
+              if (p === node.index) return true;
+              p = wbsNodes[p]?.parentIndex ?? -1;
+            }
+            return false;
+          }).every((lf) => Number(lf.actualNum) >= 99.99);
+          const expFinishDt = finishCol ? parseMainExcelDate(node.row?.[finishCol]) : null;
+          const [ery, erm, erd] = getEffectiveReportingCutoffIso().split("-").map(Number);
+          const expCutoffDt = new Date(ery || 2026, (erm || 12) - 1, erd || 8);
+          const expPastOnTrack = Boolean(
+            expFinishDt && expFinishDt <= expCutoffDt && node.planNum > 0 && node.actualNum >= node.planNum - 1e-6
+          );
           const derivedStatus =
-            node.actualNum === 100 && (isNaN(node.planNum) || node.planNum === 100)
+            ((node.actualNum === 100 && (isNaN(node.planNum) || node.planNum === 100)) || expLeavesDone || expPastOnTrack)
               ? "Completed"
               : node.variance !== null && node.variance < 0
               ? "Behind Plan"
