@@ -993,7 +993,12 @@ function reconcileMilestoneEffortFromMainExcel(scopeTitle, milestoneObj, wbsNode
   return Number(milestoneObj.effortDaysOverride) > 0 ? Number(milestoneObj.effortDaysOverride) : (Number(milestoneObj.durationDays) || 0);
 }
 function computeMilestoneRowMetrics(m, denominatorDays) {
-  const denom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const fallbackDenom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const liveOverallActDays = Number(state.overallProjectActivityDays);
+  const isImportedFromMain = Number(m.effortDaysOverride) > 0;
+  const activeDenom = (isImportedFromMain && !isNaN(liveOverallActDays) && liveOverallActDays > 0)
+    ? liveOverallActDays
+    : fallbackDenom;
   const activities = Number(m.activities) || 0;
   const anchorIso = getEffectiveReportingCutoffIso();
   const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
@@ -1004,18 +1009,32 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
     typeof m.actualDayOverride === "number" && !isNaN(m.actualDayOverride)
       ? m.actualDayOverride
       : countWorkingDaysMonToFri(m.start, m.today);
-  const effortPerActivity = Number(m.effortDaysOverride) > 0 ? Number(m.effortDaysOverride) : (Number(m.durationDays) || 0);
+  const effortPerActivity = isImportedFromMain
+    ? Number(m.effortDaysOverride)
+    : (Number(m.durationDays) || 0);
   const totalEffortDays = Number((effortPerActivity * activities).toFixed(2));
   const totalPlannedDate = planDay * activities;
   const totalActualDate = actualDay * activities;
-  const formulaPlannedPct = Number((((totalPlannedDate) / denom) * 100).toFixed(2));
+  let plannedCompletedRaw;
+  let actualCompletedRaw;
+  if (isImportedFromMain) {
+    const fullSpanDays = Math.max(1, Number(m.durationDays) || effortPerActivity || 1);
+    const planRatio = Math.max(0, Math.min(1, planDay / fullSpanDays));
+    const actualRatio = Math.max(0, actualDay / fullSpanDays);
+    const plannedEffortDays = totalEffortDays * planRatio;
+    const actualEffortDays = totalEffortDays * actualRatio;
+    plannedCompletedRaw = activeDenom > 0 ? (plannedEffortDays / activeDenom) * 100 : 0;
+    actualCompletedRaw = activeDenom > 0 ? (actualEffortDays / activeDenom) * 100 : 0;
+  } else {
+    plannedCompletedRaw = activeDenom > 0 ? ((totalPlannedDate) / activeDenom) * 100 : 0;
+    actualCompletedRaw = activeDenom > 0 ? ((actualDay * activities) / activeDenom) * 100 : 0;
+  }
+  const formulaPlannedPct = Number(plannedCompletedRaw.toFixed(2));
   m._committedPlannedPct = formulaPlannedPct;
   if (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct)) {
     m._draftPlannedPct = formulaPlannedPct;
   }
   const plannedCompleted = formulaPlannedPct;
-  const plannedCompletedRaw = (plannedCompleted / 100) * denom;
-  const actualCompletedRaw = ((actualDay * activities) / denom) * 100;
   const actualCompleted = Number(actualCompletedRaw.toFixed(2));
   const deviationRaw = plannedCompleted - actualCompleted;
   return {
