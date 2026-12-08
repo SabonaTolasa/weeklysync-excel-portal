@@ -1135,6 +1135,268 @@ function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
     });
   });
 }
+function getMainExcelScopesAndMilestones() {
+  const rawRows = state.sheets[state.activeSheet] || [];
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return { scopes: [], allItems: [] };
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
+  const cols = Object.keys(rawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
+  const durCol = cols.find((k) => /duration/i.test(k));
+  const startCol = cols.find((k) => /^start/i.test(k));
+  const finishCol = cols.find((k) => /^finish|^end/i.test(k));
+  const toItem = (node) => {
+    const rawTitle = String(node.row?.[node.taskCol] || "").trim();
+    const cleanName = rawTitle.replace(/^\d+(?:\.\d+)*\s+/, "").trim() || rawTitle;
+    const daysNum = Number(node.durDays) || parseInt(String(node.row?.[durCol] || "10").replace(/[^0-9]/g, ""), 10) || 10;
+    const startIso = parseMsProjectDateToIso(node.row?.[startCol]) || "2026-10-16";
+    const finishIso = parseMsProjectDateToIso(node.row?.[finishCol]) || startIso;
+    const directChildren = wbsNodes.filter((c) => c.parentIndex === node.index);
+    const actsCount = directChildren.length > 0 ? directChildren.length : 1;
+    const cutoffIso = resolveFinishSoFarIso(finishIso, finishIso);
+    return {
+      index: node.index,
+      level: node.level,
+      parentIndex: node.parentIndex,
+      rawTitle,
+      cleanName,
+      durationDays: daysNum,
+      activities: actsCount,
+      start: startIso,
+      finish: finishIso,
+      finishSoFar: cutoffIso,
+      today: cutoffIso
+    };
+  };
+  const allItems = wbsNodes.map(toItem);
+  const scopeCandidates = [];
+  const seenScopeIdx = new Set();
+  MAIN_EXCEL_SEVEN_SCOPES.forEach((sc) => {
+    const hit = wbsNodes.find((n) => sc.matchRegex.test(String(n.row?.[n.taskCol] || "").trim()));
+    if (hit && !seenScopeIdx.has(hit.index)) {
+      seenScopeIdx.add(hit.index);
+      const item = toItem(hit);
+      scopeCandidates.push({
+        ...item,
+        suggestedScopeTitle: sc.code === "1.1.2" ? "Subsidiary Bank" : sc.code === "1.1.1" ? "Main Bank" : item.cleanName
+      });
+    }
+  });
+  wbsNodes.forEach((n) => {
+    if (n.hasChildren && !seenScopeIdx.has(n.index)) {
+      seenScopeIdx.add(n.index);
+      const it = toItem(n);
+      scopeCandidates.push({
+        ...it,
+        suggestedScopeTitle: it.cleanName
+      });
+    }
+  });
+  return { wbsNodes, scopes: scopeCandidates, allItems };
+}
+function getMainExcelMilestonesForScopeTitle(scopeTitle) {
+  const { wbsNodes, allItems } = getMainExcelScopesAndMilestones();
+  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
+  const scopeRegex = matchSummaryScopeToMainExcelRegex(scopeTitle);
+  const scopeRoot = scopeRegex
+    ? wbsNodes.find((n) => scopeRegex.test(String(n.row?.[n.taskCol] || "").trim()))
+    : null;
+  if (!scopeRoot) {
+    return allItems.filter((it) => it.level >= 1);
+  }
+  const isDesc = (idx) => {
+    let p = wbsNodes[idx]?.parentIndex ?? -1;
+    while (p !== -1) {
+      if (p === scopeRoot.index) return true;
+      p = wbsNodes[p]?.parentIndex ?? -1;
+    }
+    return false;
+  };
+  const scopedItems = allItems.filter((it) => isDesc(it.index));
+  return scopedItems.length > 0 ? scopedItems : allItems.filter((it) => it.level >= 1);
+}
+function openImportScopeFromMainExcelModal() {
+  if (!canCurrentUserEdit()) return;
+  const { scopes } = getMainExcelScopesAndMilestones();
+  if (!scopes || scopes.length === 0) {
+    alert("No scopes or tasks found in the active Main Excel sheet.");
+    return;
+  }
+  let modal = document.getElementById("importScopeMainExcelModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "importScopeMainExcelModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 460px;">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
+            <h6 class="modal-title fw-bold mb-0">
+              <i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel
+            </h6>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-3 vstack gap-3">
+            <div>
+              <label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label>
+              <select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select>
+            </div>
+            <div>
+              <label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label>
+              <input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Subsidiary Bank" required />
+            </div>
+            <button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2">
+              <i class="bi bi-check2-circle me-1"></i>Create Scope in Summary
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+  const sel = document.getElementById("mainExcelScopePickSelect");
+  const nameInp = document.getElementById("mainExcelScopeCustomNameInput");
+  sel.innerHTML = "";
+  scopes.forEach((sc, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = `${sc.rawTitle} (${sc.durationDays}d | ${formatUsShortDate(sc.start)} → ${formatUsShortDate(sc.finish)})`;
+    sel.appendChild(opt);
+  });
+  if (nameInp && scopes[0]) {
+    nameInp.value = scopes[0].suggestedScopeTitle || scopes[0].cleanName;
+  }
+  sel.onchange = () => {
+    const chosen = scopes[Number(sel.value)];
+    if (chosen && nameInp) {
+      nameInp.value = chosen.suggestedScopeTitle || chosen.cleanName;
+    }
+  };
+  const confirmBtn = document.getElementById("confirmImportScopeMainExcelBtn");
+  confirmBtn.onclick = () => {
+    const chosen = scopes[Number(sel.value)] || scopes[0];
+    const finalTitle = (nameInp?.value || "").trim() || chosen?.suggestedScopeTitle || chosen?.cleanName || "New Scope";
+    const childMs = chosen ? getMainExcelMilestonesForScopeTitle(chosen.rawTitle) : [];
+    const initialMilestones = childMs.length > 0
+      ? childMs.slice(0, 8).map((mItem, mIdx) => ({
+          sno: mIdx + 1,
+          name: mItem.cleanName,
+          durationDays: mItem.durationDays,
+          activities: mItem.activities,
+          start: mItem.start,
+          finish: mItem.finish,
+          finishSoFar: mItem.finishSoFar,
+          today: mItem.today
+        }))
+      : [
+          {
+            sno: 1,
+            name: chosen?.cleanName || "New Milestone",
+            durationDays: chosen?.durationDays || 10,
+            activities: chosen?.activities || 1,
+            start: chosen?.start || "2026-11-01",
+            finish: chosen?.finish || "2026-11-13",
+            finishSoFar: chosen?.finishSoFar || "2026-11-13",
+            today: chosen?.today || "2026-11-13"
+          }
+        ];
+    state.milestoneTracker.scopes.push({
+      id: `scope-${Date.now()}`,
+      title: finalTitle,
+      milestones: initialMilestones
+    });
+    saveMilestoneTrackerLocal();
+    markUnsaved(true);
+    bootstrap.Modal.getInstance(modal)?.hide();
+    renderWorkspace();
+  };
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+function openInsertMilestoneFromMainExcelModal(scopeIdx) {
+  if (!canCurrentUserEdit()) return;
+  const scope = state.milestoneTracker?.scopes?.[scopeIdx];
+  if (!scope) return;
+  const candidates = getMainExcelMilestonesForScopeTitle(scope.title);
+  if (!candidates || candidates.length === 0) {
+    alert(`No matching milestones found in Main Excel for "${scope.title}".`);
+    return;
+  }
+  let modal = document.getElementById("insertMilestoneMainExcelModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "insertMilestoneMainExcelModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 480px;">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
+            <h6 class="modal-title fw-bold mb-0">
+              <i class="bi bi-list-check me-2" style="color: #f2c94c;"></i>Insert Milestone from Main Excel
+            </h6>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-3 vstack gap-3">
+            <div class="small text-muted" id="insertMsScopeContextText"></div>
+            <div>
+              <label class="form-label small fw-semibold mb-1">Select Milestone / Task from Main Excel</label>
+              <select id="mainExcelMilestonePickSelect" class="form-select form-select-sm"></select>
+            </div>
+            <div class="p-2 rounded bg-light border small" id="mainExcelMilestonePreviewBox"></div>
+            <button type="button" id="confirmInsertMilestoneMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2">
+              <i class="bi bi-plus-circle me-1"></i>Insert Milestone
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+  const ctxEl = document.getElementById("insertMsScopeContextText");
+  const sel = document.getElementById("mainExcelMilestonePickSelect");
+  const prevBox = document.getElementById("mainExcelMilestonePreviewBox");
+  if (ctxEl) ctxEl.innerHTML = `Target Scope: <strong>${scope.title}</strong>`;
+  sel.innerHTML = "";
+  candidates.forEach((cItem, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = `${cItem.rawTitle} (${cItem.durationDays}d)`;
+    sel.appendChild(opt);
+  });
+  const updatePreview = () => {
+    const chosen = candidates[Number(sel.value)] || candidates[0];
+    if (!chosen || !prevBox) return;
+    prevBox.innerHTML = `
+      <div><strong>Milestone:</strong> ${chosen.cleanName}</div>
+      <div><strong>Days:</strong> ${chosen.durationDays} days &nbsp;|&nbsp; <strong>Activities:</strong> ${chosen.activities}</div>
+      <div><strong>Start:</strong> ${formatUsShortDate(chosen.start)} &nbsp;|&nbsp; <strong>Finish:</strong> ${formatUsShortDate(chosen.finish)}</div>
+    `;
+  };
+  sel.onchange = updatePreview;
+  updatePreview();
+  const confirmBtn = document.getElementById("confirmInsertMilestoneMainExcelBtn");
+  confirmBtn.onclick = () => {
+    const chosen = candidates[Number(sel.value)] || candidates[0];
+    if (!chosen) return;
+    const nextSno = (scope.milestones || []).length + 1;
+    const newMs = {
+      sno: nextSno,
+      name: chosen.cleanName,
+      durationDays: chosen.durationDays,
+      activities: chosen.activities,
+      start: chosen.start,
+      finish: chosen.finish,
+      finishSoFar: chosen.finishSoFar,
+      today: chosen.today
+    };
+    scope.milestones.push(newMs);
+    syncSummaryMilestoneToMainExcel(scope.title, newMs);
+    saveMilestoneTrackerLocal();
+    markUnsaved(true);
+    bootstrap.Modal.getInstance(modal)?.hide();
+    renderWorkspace();
+  };
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
 function injectMilestoneTrackerSection() {
   const homeSec = document.getElementById("homeSection");
   const kpiRow = document.getElementById("kpiRow");
@@ -1171,9 +1433,23 @@ function injectMilestoneTrackerSection() {
         <button type="button" id="calcSummaryPlanBtn" class="btn btn-sm btn-outline-light rounded-pill px-3">
           <i class="bi bi-calendar-check"></i> Calc % Plan
         </button>
-        <button type="button" id="addMilestoneScopeBtn" class="btn btn-sm btn-outline-light rounded-pill px-3">
-          <i class="bi bi-folder-plus"></i> + Scope
-        </button>
+        <div class="dropdown d-inline-flex" id="addMilestoneScopeDropdownWrap">
+          <button type="button" id="addMilestoneScopeBtn" class="btn btn-sm btn-outline-light rounded-pill px-3 dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+            <i class="bi bi-folder-plus"></i> + Scope
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end shadow-lg border rounded-3 py-1" style="min-width: 210px; font-size: 0.83rem; z-index: 1080 !important;">
+            <li>
+              <button type="button" id="manualAddMilestoneScopeBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold">
+                <i class="bi bi-pencil-square" style="color: #6f1d6c;"></i> Manual Scope
+              </button>
+            </li>
+            <li>
+              <button type="button" id="importScopeFromMainExcelBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold">
+                <i class="bi bi-file-earmark-spreadsheet" style="color: #10b981;"></i> Import from Main Excel
+              </button>
+            </li>
+          </ul>
+        </div>
         <button type="button" id="exportMilestoneExcelBtn" class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold text-dark shadow-sm">
           <i class="bi bi-file-earmark-spreadsheet"></i> Export
         </button>
@@ -1220,7 +1496,11 @@ function injectMilestoneTrackerSection() {
       renderWorkspace();
     }
   });
-  document.getElementById("addMilestoneScopeBtn")?.addEventListener("click", () => {
+  const scopeDdBtn = document.getElementById("addMilestoneScopeBtn");
+  if (scopeDdBtn && window.bootstrap?.Dropdown) {
+    window.bootstrap.Dropdown.getOrCreateInstance(scopeDdBtn, { popperConfig: { strategy: "fixed" } });
+  }
+  document.getElementById("manualAddMilestoneScopeBtn")?.addEventListener("click", () => {
     if (!canCurrentUserEdit()) return;
     const title = prompt("Enter new Scope header (e.g. Digital Channels / Interfaces):");
     if (!title || !title.trim()) return;
@@ -1244,6 +1524,7 @@ function injectMilestoneTrackerSection() {
     markUnsaved(true);
     renderMilestoneTracker();
   });
+  document.getElementById("importScopeFromMainExcelBtn")?.addEventListener("click", openImportScopeFromMainExcelModal);
   document.getElementById("exportMilestoneExcelBtn")?.addEventListener("click", exportMilestoneTrackerExcel);
 }
 function renderMilestoneTracker() {
@@ -1320,7 +1601,21 @@ function renderMilestoneTracker() {
         <td colspan="13" class="fw-bold" data-scope-title="${sIdx}">${scope.title}</td>
         <td class="ws-mt-dev-cell"></td>
         <td class="text-center text-nowrap">
-          <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 me-1 rounded-pill" style="font-size: 0.7rem;" data-add-ms="${sIdx}" title="Add Milestone under ${scope.title}">+ MS</button>
+          <div class="dropdown d-inline-block me-1">
+            <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 rounded-pill dropdown-toggle" style="font-size: 0.7rem;" data-bs-toggle="dropdown" aria-expanded="false" title="Add Milestone under ${scope.title}">+ MS</button>
+            <ul class="dropdown-menu dropdown-menu-end shadow border rounded-3 py-1" style="min-width: 190px; font-size: 0.78rem; z-index: 1080 !important;">
+              <li>
+                <button type="button" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold" data-add-ms-manual="${sIdx}">
+                  <i class="bi bi-pencil-square" style="color: #6f1d6c;"></i> Manual Milestone
+                </button>
+              </li>
+              <li>
+                <button type="button" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold" data-add-ms-excel="${sIdx}">
+                  <i class="bi bi-file-earmark-spreadsheet" style="color: #10b981;"></i> Insert from Main Excel
+                </button>
+              </li>
+            </ul>
+          </div>
           <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 rounded-pill" style="font-size: 0.7rem;" data-del-scope="${sIdx}" title="Delete Scope ${scope.title}"><i class="bi bi-trash"></i></button>
         </td>
       `;
@@ -1518,9 +1813,14 @@ function renderMilestoneTracker() {
         renderMilestoneTracker();
       });
     });
-    bodyEl.querySelectorAll("[data-add-ms]").forEach((btn) => {
+    bodyEl.querySelectorAll("[data-bs-toggle='dropdown']").forEach((el) => {
+      if (window.bootstrap?.Dropdown) {
+        window.bootstrap.Dropdown.getOrCreateInstance(el, { popperConfig: { strategy: "fixed" } });
+      }
+    });
+    bodyEl.querySelectorAll("[data-add-ms-manual]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const sIdx = Number(btn.dataset.addMs);
+        const sIdx = Number(btn.dataset.addMsManual);
         const scope = state.milestoneTracker.scopes[sIdx];
         if (!scope) return;
         const name = prompt(`Add Milestone under "${scope.title}":`);
@@ -1540,6 +1840,12 @@ function renderMilestoneTracker() {
         saveMilestoneTrackerLocal();
         markUnsaved(true);
         renderMilestoneTracker();
+      });
+    });
+    bodyEl.querySelectorAll("[data-add-ms-excel]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sIdx = Number(btn.dataset.addMsExcel);
+        openInsertMilestoneFromMainExcelModal(sIdx);
       });
     });
     bodyEl.querySelectorAll("[data-del-ms-s]").forEach((btn) => {
@@ -6580,11 +6886,26 @@ function renderActiveTable() {
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
   if (!_defaultCollapsedSheets.has(state.activeSheet)) {
+    const codePrefixMap = [
+      /^1\.1\.1\b/i,
+      /^1\.1\.2\b/i,
+      /^1\.2\.1\b/i,
+      /^1\.2\.2\b/i,
+      /^1\.3\b/i,
+      /^1\.4\.1\b/i,
+      /^1\.4\.2\b/i
+    ];
     const sevenScopeIndices = new Set();
-    MAIN_EXCEL_SEVEN_SCOPES.forEach((sc) => {
-      const hit = wbsNodes.find((n) => sc.matchRegex.test(String(n.row?.[n.taskCol] || "").trim()));
+    codePrefixMap.forEach((rx) => {
+      const hit = wbsNodes.find((n) => rx.test(String(n.row?.[n.taskCol] || "").trim()));
       if (hit) sevenScopeIndices.add(hit.index);
     });
+    if (sevenScopeIndices.size === 0) {
+      MAIN_EXCEL_SEVEN_SCOPES.forEach((sc) => {
+        const hit = wbsNodes.find((n) => sc.matchRegex.test(String(n.row?.[n.taskCol] || "").trim()));
+        if (hit) sevenScopeIndices.add(hit.index);
+      });
+    }
     const ancestorOfSevenScope = new Set();
     sevenScopeIndices.forEach((idx) => {
       let p = wbsNodes[idx]?.parentIndex ?? -1;
