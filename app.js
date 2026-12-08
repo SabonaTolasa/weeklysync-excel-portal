@@ -7082,7 +7082,7 @@ function recalculateMainTaskRollups(rawRows) {
       ? Number(node.row._draftPlanPct)
       : Number(node.row._committedPlanPct);
     let actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
-    if (actualPct >= 98.5 && planPct >= 99.9) {
+    if (actualPct >= 90 && planPct >= 99.9) {
       actualPct = 100;
     }
     node.durDays = durDays;
@@ -7155,6 +7155,15 @@ function recalculateMainTaskRollups(rawRows) {
     if (node.planCol) node.row[node.planCol] = String(planShare);
     if (node.actualCol) node.row[node.actualCol] = String(actualShare);
   }
+  // Ensure leaf nodes that are 100% planned and >= 90% actual reflect 100% leaf completion
+  wbsNodes.forEach((node) => {
+    if (!node.hasChildren && node.planNum >= 99.9 && node.actualNum >= 90) {
+      node.actualNum = 100;
+      node.actualActDays = node.durDays;
+      node.variance = Number((100 - node.planNum).toFixed(2));
+      if (node.actualCol) node.row[node.actualCol] = "100";
+    }
+  });
   return wbsNodes;
 }
 let _defaultCollapsedSheets = new Set();
