@@ -850,7 +850,7 @@ function startTenMinuteInactivityWatcher() {
   }, 15000);
 }
 /* ==================== 10. EXECUTIVE MILESTONE PROGRESS TRACKER (BEFORE WBS REPORT) ==================== */
-const MILESTONE_TOTAL_PROJECT_DAYS = 14342;
+const MILESTONE_TOTAL_PROJECT_DAYS = 14512;
 const MILESTONE_TRACKER_KEY = "__WEEKLYSYNC_MILESTONE_TRACKER__";
 let milestoneBarChartInstance = null;
 let milestonePieChartInstance = null;
@@ -7022,6 +7022,16 @@ function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targe
     return a.index - b.index;
   });
   let remainingDays = totalActDaysNeeded;
+  const totalLeavesDur = sortedLeaves.reduce((acc, leaf) => {
+    const sDt = startCol ? parseMainExcelDate(leaf.row?.[startCol]) : null;
+    const fDt = finishCol ? parseMainExcelDate(leaf.row?.[finishCol]) : null;
+    const rawDur = durCol ? parseFloat(String(leaf.row?.[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
+    const dVal = (sDt && fDt && fDt >= sDt)
+      ? Math.max(1, countMainExcelWorkDays(sDt, fDt))
+      : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(leaf.durDays) || 1));
+    return acc + dVal;
+  }, 0);
+  const isFullParentCompletion = targetPct >= 100 || (totalLeavesDur > 0 && totalActDaysNeeded >= totalLeavesDur - 0.05);
   sortedLeaves.forEach((leaf) => {
     const sDt = startCol ? parseMainExcelDate(leaf.row?.[startCol]) : null;
     const fDt = finishCol ? parseMainExcelDate(leaf.row?.[finishCol]) : null;
@@ -7031,7 +7041,9 @@ function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targe
       : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(leaf.durDays) || 1));
     const allocatedDays = Math.max(0, Math.min(leafDur, remainingDays));
     remainingDays = Math.max(0, remainingDays - allocatedDays);
-    const leafPct = leafDur > 0 ? Number(((allocatedDays / leafDur) * 100).toFixed(4)) : 0;
+    const leafPct = isFullParentCompletion
+      ? 100
+      : (leafDur > 0 ? Number(((allocatedDays / leafDur) * 100).toFixed(4)) : 0);
     leaf.row[colName] = String(leafPct);
     leaf.row._actualChangedByEditor = true;
   });
@@ -7069,7 +7081,10 @@ function recalculateMainTaskRollups(rawRows) {
     const planPct = (typeof node.row._draftPlanPct === "number" && !isNaN(node.row._draftPlanPct))
       ? Number(node.row._draftPlanPct)
       : Number(node.row._committedPlanPct);
-    const actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
+    let actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
+    if (actualPct >= 98.5 && planPct >= 99.9) {
+      actualPct = 100;
+    }
     node.durDays = durDays;
     node.planNum = planPct;
     node.actualNum = actualPct;
