@@ -1900,6 +1900,7 @@ async function init() {
     }
   });
   renderWorkspace();
+  setTimeout(() => warnManagerIfSummaryMainMismatch(false), 600);
 }
 /* ==================== 1. CBE LOGO + DRAFT -> APPROVE & PUBLISH WORKFLOW ==================== */
 function getCbeLogoHtml(sizePx = 32) {
@@ -5669,6 +5670,7 @@ function applyRemoteWorkbook(remotePayload) {
   }
   markUnsaved(false);
   renderWorkspace();
+  setTimeout(() => warnManagerIfSummaryMainMismatch(false), 450);
 }
 async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -6607,13 +6609,20 @@ function renderActiveTable() {
   const wbsNodes = recalculateMainTaskRollups(rawRows);
   if (!_defaultCollapsedSheets.has(state.activeSheet)) {
     const sevenScopeIndices = new Set();
-    wbsNodes.forEach((n) => {
-      const title = String(n.row?.[n.taskCol] || "").trim();
-      if (MAIN_EXCEL_SEVEN_SCOPES.some((sc) => sc.matchRegex.test(title))) {
-        sevenScopeIndices.add(n.index);
+    MAIN_EXCEL_SEVEN_SCOPES.forEach((sc) => {
+      const hit = wbsNodes.find((n) => sc.matchRegex.test(String(n.row?.[n.taskCol] || "").trim()));
+      if (hit) sevenScopeIndices.add(hit.index);
+    });
+    const ancestorOfSevenScope = new Set();
+    sevenScopeIndices.forEach((idx) => {
+      let p = wbsNodes[idx]?.parentIndex ?? -1;
+      while (p !== -1) {
+        ancestorOfSevenScope.add(p);
+        p = wbsNodes[p]?.parentIndex ?? -1;
       }
     });
-    const isUnderSevenScope = (idx) => {
+    const isAtOrUnderSevenScope = (idx) => {
+      if (ancestorOfSevenScope.has(idx)) return false;
       let cur = idx;
       while (cur !== -1) {
         if (sevenScopeIndices.has(cur)) return true;
@@ -6624,7 +6633,7 @@ function renderActiveTable() {
     wbsNodes.forEach((n) => {
       if (!n.hasChildren) return;
       if (sevenScopeIndices.size > 0) {
-        if (isUnderSevenScope(n.index)) {
+        if (isAtOrUnderSevenScope(n.index)) {
           state.collapsedNodes.add(n.index);
         }
       } else if (n.level >= 2) {
