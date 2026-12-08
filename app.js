@@ -957,6 +957,41 @@ function resolveFinishSoFarIso(finishIso, fallbackIso = "", anchorIso = "") {
   }
   return finishIso;
 }
+function reconcileMilestoneEffortFromMainExcel(scopeTitle, milestoneObj, wbsNodes = null) {
+  if (!milestoneObj) return Number(milestoneObj?.effortDaysOverride) > 0 ? Number(milestoneObj.effortDaysOverride) : (Number(milestoneObj?.durationDays) || 0);
+  const rawRows = state.sheets?.[state.activeSheet] || [];
+  const nodes = Array.isArray(wbsNodes) && wbsNodes.length > 0 ? wbsNodes : (Array.isArray(rawRows) && rawRows.length > 0 ? analyzeWbsRows(rawRows) : []);
+  if (Array.isArray(nodes) && nodes.length > 0) {
+    const matched = findMatchingMainExcelMilestoneNode(nodes, scopeTitle, milestoneObj.name);
+    if (matched && matched.hasChildren) {
+      const descendants = [];
+      const queue = nodes.filter((c) => c.parentIndex === matched.index);
+      while (queue.length > 0) { const curr = queue.shift(); descendants.push(curr); nodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc)); }
+      const leaves = descendants.filter((d) => !d.hasChildren);
+      const cols = rawRows[0] ? Object.keys(rawRows[0]).filter((k) => !String(k).startsWith("_")) : [];
+      const durCol = cols.find((k) => /duration/i.test(k));
+      const startCol = cols.find((k) => /^start/i.test(k));
+      const finishCol = cols.find((k) => /^finish|^end/i.test(k));
+      if (leaves.length > 0) {
+        let leafSum = 0;
+        leaves.forEach((lf) => {
+          const sDt = startCol ? parseMainExcelDate(lf.row?.[startCol]) : null;
+          const fDt = finishCol ? parseMainExcelDate(lf.row?.[finishCol]) : null;
+          const rawDur = durCol ? parseFloat(String(lf.row?.[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
+          const dVal = (sDt && fDt && fDt >= sDt) ? Math.max(1, countMainExcelWorkDays(sDt, fDt)) : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(lf.durDays) || 0));
+          leafSum += dVal;
+        });
+        if (leafSum > 0) {
+          const acts = Number(milestoneObj.activities) || leaves.length || 1;
+          const perActEffort = Number((leafSum / acts).toFixed(2));
+          milestoneObj.effortDaysOverride = perActEffort;
+          return perActEffort;
+        }
+      }
+    }
+  }
+  return Number(milestoneObj.effortDaysOverride) > 0 ? Number(milestoneObj.effortDaysOverride) : (Number(milestoneObj.durationDays) || 0);
+}
 function computeMilestoneRowMetrics(m, denominatorDays) {
   const denom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const activities = Number(m.activities) || 0;
@@ -970,7 +1005,7 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
       ? m.actualDayOverride
       : countWorkingDaysMonToFri(m.start, m.today);
   const effortPerActivity = Number(m.effortDaysOverride) > 0 ? Number(m.effortDaysOverride) : (Number(m.durationDays) || 0);
-  const totalEffortDays = effortPerActivity * activities;
+  const totalEffortDays = Number((effortPerActivity * activities).toFixed(2));
   const totalPlannedDate = planDay * activities;
   const totalActualDate = actualDay * activities;
   const formulaPlannedPct = Number((((totalPlannedDate) / denom) * 100).toFixed(2));
@@ -987,6 +1022,8 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
     effectiveCutoffIso,
     planDay,
     actualDay,
+    effortPerActivity,
+    totalEffortDays,
     totalPlannedDate,
     totalActualDate,
     plannedCompletedRaw,
@@ -1379,42 +1416,59 @@ function getSelectedMainExcelScopeTitles(sheetName = "") {
     return [];
   }
 }
+function getAncestorAndDescendantIndices(targetIdx, wbsNodes) {
+  const related = new Set();
+  if (typeof targetIdx !== "number" || !Array.isArray(wbsNodes) || !wbsNodes[targetIdx]) return related;
+  let p = wbsNodes[targetIdx].parentIndex ?? -1;
+  while (p !== -1) { related.add(p); p = wbsNodes[p]?.parentIndex ?? -1; }
+  const queue = wbsNodes.filter((c) => c.parentIndex === targetIdx).map((c) => c.index);
+  while (queue.length > 0) { const currIdx = queue.shift(); related.add(currIdx); wbsNodes.filter((c) => c.parentIndex === currIdx).forEach((gc) => queue.push(gc.index)); }
+  return related;
+}
+function filterNonOverlappingScopeTitles(titles, wbsNodes = null) {
+  const clean = [];
+  const seen = new Set();
+  (titles || []).forEach((t) => { const k = String(t || "").trim(); if (k && !seen.has(k.toLowerCase())) { seen.add(k.toLowerCase()); clean.push(k); } });
+  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0 || clean.length <= 1) return clean;
+  const matchedNodes = [];
+  clean.forEach((title) => {
+    const hit = wbsNodes.find((n) => {
+      const rawT = String(n.row?.[n.taskCol] || "").trim().toLowerCase();
+      const cleanT = rawT.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
+      const low = title.toLowerCase();
+      return rawT === low || cleanT === low;
+    });
+    if (hit) matchedNodes.push({ title, node: hit });
+  });
+  const excludedIndices = new Set();
+  for (let i = 0; i < matchedNodes.length; i++) {
+    const aIdx = matchedNodes[i].node.index;
+    if (excludedIndices.has(aIdx)) continue;
+    const relA = getAncestorAndDescendantIndices(aIdx, wbsNodes);
+    for (let j = i + 1; j < matchedNodes.length; j++) {
+      const bIdx = matchedNodes[j].node.index;
+      if (relA.has(bIdx)) excludedIndices.add(bIdx);
+    }
+  }
+  return matchedNodes.filter((item) => !excludedIndices.has(item.node.index)).map((item) => item.title);
+}
 function saveSelectedMainExcelScopeTitles(titles, sheetName = "") {
   const activeSh = sheetName || state.activeSheet;
   let saved = {};
-  try {
-    saved = JSON.parse(localStorage.getItem("weeklysync_selected_main_scopes") || "{}") || {};
-  } catch (_) {
-    saved = {};
-  }
-  const clean = [];
-  const seen = new Set();
-  (titles || []).forEach((t) => {
-    const k = String(t || "").trim();
-    if (k && !seen.has(k.toLowerCase())) {
-      seen.add(k.toLowerCase());
-      clean.push(k);
-    }
-  });
-  if (clean.length > 0) {
-    saved[activeSh] = clean;
-  } else {
-    delete saved[activeSh];
-  }
+  try { saved = JSON.parse(localStorage.getItem("weeklysync_selected_main_scopes") || "{}") || {}; } catch (_) { saved = {}; }
+  const rawRows = state.sheets?.[activeSh] || [];
+  const wbsNodes = Array.isArray(rawRows) && rawRows.length > 0 ? analyzeWbsRows(rawRows) : null;
+  const filtered = filterNonOverlappingScopeTitles(titles, wbsNodes);
+  if (filtered.length > 0) saved[activeSh] = filtered;
+  else delete saved[activeSh];
   localStorage.setItem("weeklysync_selected_main_scopes", JSON.stringify(saved));
 }
 function openSelectMainExcelScopesModal() {
   if (!canCurrentUserEdit()) return;
   const rawRows = state.sheets[state.activeSheet] || [];
-  if (!Array.isArray(rawRows) || rawRows.length === 0) {
-    alert("No rows found in the active Main Excel sheet.");
-    return;
-  }
+  if (!Array.isArray(rawRows) || rawRows.length === 0) { alert("No rows found in the active Main Excel sheet."); return; }
   const { wbsNodes, allItems } = getMainExcelScopesAndMilestones({ mode: "all" });
-  const branchItems = allItems.filter((it) => {
-    const node = wbsNodes[it.index];
-    return Boolean(node && node.hasChildren);
-  });
+  const branchItems = allItems.filter((it) => Boolean(wbsNodes[it.index]?.hasChildren));
   const candidates = branchItems.length > 0 ? branchItems : allItems;
   const currentlySelected = new Set(getSelectedMainExcelScopeTitles().map((s) => s.toLowerCase()));
   let modal = document.getElementById("selectMainExcelScopesModal");
@@ -1423,44 +1477,14 @@ function openSelectMainExcelScopesModal() {
     modal.id = "selectMainExcelScopesModal";
     modal.className = "modal fade";
     modal.tabIndex = -1;
-    modal.innerHTML = `
-      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
-          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
-            <h6 class="modal-title fw-bold mb-0">
-              <i class="bi bi-funnel-fill me-2" style="color: #f2c94c;"></i>Select Scopes for Main Excel &amp; Summary Import
-            </h6>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-          </div>
-          <div class="modal-body p-3 vstack gap-2">
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-              <input type="text" id="mainScopeFilterSearchInput" class="form-control form-control-sm" style="max-width: 300px;" placeholder="Filter scopes (e.g. 1.1, 1.1.1, 1.2.1)..." />
-              <button type="button" id="clearCustomSelectedScopesBtn" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 0.75rem;">Reset / Show All</button>
-            </div>
-            <div id="mainExcelScopeChecklistBox" class="border rounded p-2 bg-light vstack gap-1" style="max-height: 330px; overflow-y: auto;"></div>
-          </div>
-          <div class="modal-footer bg-light py-2 d-flex justify-content-between align-items-center">
-            <span id="selectedScopeCountBadge" class="small text-muted fw-semibold"></span>
-            <button type="button" id="saveSelectedMainScopesBtn" class="btn btn-sm btn-cbe-primary rounded-pill px-4 fw-semibold">
-              <i class="bi bi-check2-circle me-1"></i>Apply Selected Scopes
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
+    modal.innerHTML = `<div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-funnel-fill me-2" style="color: #f2c94c;"></i>Select Scopes for Main Excel &amp; Summary Import</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-2"><div class="d-flex flex-wrap align-items-center justify-content-between gap-2"><input type="text" id="mainScopeFilterSearchInput" class="form-control form-control-sm" style="max-width: 300px;" placeholder="Filter scopes (e.g. 1.1, 1.1.1, 1.2.1)..." /><button type="button" id="clearCustomSelectedScopesBtn" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 0.75rem;">Reset / Show All</button></div><div id="mainExcelScopeChecklistBox" class="border rounded p-2 bg-light vstack gap-1" style="max-height: 330px; overflow-y: auto;"></div></div><div class="modal-footer bg-light py-2 d-flex justify-content-between align-items-center"><span id="selectedScopeCountBadge" class="small text-muted fw-semibold"></span><button type="button" id="saveSelectedMainScopesBtn" class="btn btn-sm btn-cbe-primary rounded-pill px-4 fw-semibold"><i class="bi bi-check2-circle me-1"></i>Apply Selected Scopes</button></div></div></div>`;
     document.body.appendChild(modal);
   }
   const listBox = document.getElementById("mainExcelScopeChecklistBox");
   const searchInp = document.getElementById("mainScopeFilterSearchInput");
   const countBadge = document.getElementById("selectedScopeCountBadge");
   const chosenSet = new Set(currentlySelected);
-  const updateCount = () => {
-    if (countBadge) {
-      countBadge.textContent = chosenSet.size > 0
-        ? `${chosenSet.size} scope(s) selected for Main Excel & Summary Import`
-        : "No custom scopes selected (showing default scopes)";
-    }
-  };
+  const updateCount = () => { if (countBadge) countBadge.textContent = chosenSet.size > 0 ? `${chosenSet.size} scope(s) selected for Main Excel & Summary Import` : "No custom scopes selected (showing default scopes)"; };
   const renderChecklist = () => {
     const q = (searchInp?.value || "").trim().toLowerCase();
     listBox.innerHTML = "";
@@ -1471,30 +1495,25 @@ function openSelectMainExcelScopesModal() {
       rowDiv.className = "d-flex align-items-center justify-content-between gap-2 px-2 py-1 rounded bg-white border-bottom small";
       rowDiv.style.cursor = "pointer";
       rowDiv.style.paddingLeft = `${8 + (it.level || 0) * 12}px`;
-      rowDiv.innerHTML = `
-        <div class="d-flex align-items-center gap-2 text-truncate">
-          <input type="checkbox" class="form-check-input mt-0" ${isChecked ? "checked" : ""} />
-          <span class="fw-semibold text-truncate">${it.rawTitle}</span>
-        </div>
-        <span class="text-muted text-nowrap" style="font-size: 0.72rem;">${it.durationDays}d</span>
-      `;
+      rowDiv.innerHTML = `<div class="d-flex align-items-center gap-2 text-truncate"><input type="checkbox" class="form-check-input mt-0" ${isChecked ? "checked" : ""} /><span class="fw-semibold text-truncate">${it.rawTitle}</span></div><span class="text-muted text-nowrap" style="font-size: 0.72rem;">${it.durationDays}d</span>`;
       const chk = rowDiv.querySelector("input[type='checkbox']");
       chk.addEventListener("change", () => {
-        if (chk.checked) chosenSet.add(it.rawTitle.toLowerCase());
-        else {
+        if (chk.checked) {
+          const relIndices = getAncestorAndDescendantIndices(it.index, wbsNodes);
+          relIndices.forEach((relIdx) => { const relItem = allItems[relIdx]; if (relItem) { chosenSet.delete(relItem.rawTitle.toLowerCase()); chosenSet.delete(relItem.cleanName.toLowerCase()); } });
+          chosenSet.add(it.rawTitle.toLowerCase());
+          renderChecklist();
+        } else {
           chosenSet.delete(it.rawTitle.toLowerCase());
           chosenSet.delete(it.cleanName.toLowerCase());
+          updateCount();
         }
-        updateCount();
       });
       listBox.appendChild(rowDiv);
     });
     updateCount();
   };
-  if (searchInp) {
-    searchInp.value = "";
-    searchInp.oninput = renderChecklist;
-  }
+  if (searchInp) { searchInp.value = ""; searchInp.oninput = renderChecklist; }
   document.getElementById("clearCustomSelectedScopesBtn").onclick = () => {
     chosenSet.clear();
     saveSelectedMainExcelScopeTitles([]);
@@ -1504,12 +1523,8 @@ function openSelectMainExcelScopesModal() {
   };
   document.getElementById("saveSelectedMainScopesBtn").onclick = () => {
     const titlesToSave = [];
-    candidates.forEach((it) => {
-      if (chosenSet.has(it.rawTitle.toLowerCase()) || chosenSet.has(it.cleanName.toLowerCase())) {
-        titlesToSave.push(it.rawTitle);
-      }
-    });
-    saveSelectedMainExcelScopeTitles(titlesToSave);
+    candidates.forEach((it) => { if (chosenSet.has(it.rawTitle.toLowerCase()) || chosenSet.has(it.cleanName.toLowerCase())) titlesToSave.push(it.rawTitle); });
+    saveSelectedMainExcelScopeTitles(filterNonOverlappingScopeTitles(titlesToSave, wbsNodes));
     _defaultCollapsedSheets.delete(state.activeSheet);
     bootstrap.Modal.getInstance(modal)?.hide();
     renderWorkspace();
@@ -1676,6 +1691,7 @@ function renderMilestoneTracker() {
         <th class="text-start" style="background-color: #2f2f2f; color: #fff; min-width: 210px;">Task Name</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 72px;">Days</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 64px;">Acts</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 78px;" title="Effort days (Per-activity days x Activities)">Effort</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 116px;">Start</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 116px;">Finish</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 102px;" title="Cutoff date (Finish if past, or last working day before today)">Cutoff</th>
@@ -1684,8 +1700,8 @@ function renderMilestoneTracker() {
         <th style="background-color: #2f2f2f; color: #fff; width: 116px;">TODAY</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 84px;">Actual Day</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 86px;">Tot Actual</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 88px;">% Planned</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 86px;">% Actual</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 88px;">% Planned</th>
         <th style="background-color: #c00000; color: #fff; width: 84px;">Deviation</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 40px;"></th>
       </tr>
@@ -1699,8 +1715,8 @@ function renderMilestoneTracker() {
         <th style="background-color: #2f2f2f; color: #fff; width: 85px;">Days</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 105px;">Start</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 105px;">Finish</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 96px;">% Planned</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 96px;">% Actual</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 96px;">% Planned</th>
         <th style="background-color: #c00000; color: #fff; width: 96px;">Deviation</th>
       </tr>
     `;
@@ -1718,7 +1734,7 @@ function renderMilestoneTracker() {
     if (editable) {
       scopeTr.innerHTML = `
         <td></td>
-        <td colspan="13" class="fw-bold" data-scope-title="${sIdx}">${scope.title}</td>
+        <td colspan="14" class="fw-bold" data-scope-title="${sIdx}">${scope.title}</td>
         <td class="ws-mt-dev-cell"></td>
         <td class="text-center text-nowrap">
           <div class="dropdown d-inline-block me-1">
@@ -1748,6 +1764,7 @@ function renderMilestoneTracker() {
     }
     bodyEl.appendChild(scopeTr);
     (scope.milestones || []).forEach((m, mIdx) => {
+      reconcileMilestoneEffortFromMainExcel(scope.title, m);
       const calc = computeMilestoneRowMetrics(m, denom);
       const exactPlanPct = denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
       const exactActPct = denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
@@ -1766,6 +1783,7 @@ function renderMilestoneTracker() {
           <td class="fw-medium" data-s="${sIdx}" data-m="${mIdx}" data-k="name">${m.name}</td>
           <td class="text-center" data-s="${sIdx}" data-m="${mIdx}" data-k="durationDays">${m.durationDays} days</td>
           <td class="text-center fw-semibold" data-s="${sIdx}" data-m="${mIdx}" data-k="activities">${m.activities}</td>
+          <td class="text-center fw-bold" title="Effort days (Per-activity days x Activities)">${calc.totalEffortDays}</td>
           <td class="p-1 ws-mt-date-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.start || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="start" /></td>
           <td class="p-1 ws-mt-date-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.finish || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="finish" /></td>
           <td class="text-center fw-semibold ws-mt-plan-cell" title="Cutoff date (Finish if on/before selected date, else selected date)">${formatUsShortDate(calc.effectiveCutoffIso)}</td>
@@ -1774,8 +1792,8 @@ function renderMilestoneTracker() {
           <td class="p-1 ws-mt-actual-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
           <td class="text-center fw-bold ws-mt-actual-cell" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
           <td class="text-center fw-bold ws-mt-actual-cell">${calc.totalActualDate}</td>
-          <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
           <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}" data-s="${sIdx}" data-m="${mIdx}" data-k="actualPctDirect" title="Click to edit % Actual directly (or edit TODAY / Actual Day)">${calc.actualCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
           <td class="ws-mt-dev-cell"></td>
           <td class="text-center">
             <button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-ms-s="${sIdx}" data-del-ms-m="${mIdx}" title="Delete milestone"><i class="bi bi-trash"></i></button>
@@ -1788,8 +1806,8 @@ function renderMilestoneTracker() {
           <td class="text-center">${m.durationDays} days</td>
           <td class="text-center ws-mt-date-cell">${formatUsShortDate(m.start)}</td>
           <td class="text-center ws-mt-date-cell">${formatUsShortDate(m.finish)}</td>
-          <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
           <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}">${calc.actualCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
           <td class="ws-mt-dev-cell"></td>
         `;
       }
@@ -1805,9 +1823,9 @@ function renderMilestoneTracker() {
   if (editable) {
     statusTr.innerHTML = `
       <td></td>
-      <td colspan="11" class="fw-bold" style="color: #4a1047;">Status</td>
-      <td class="text-end fw-bold text-danger">${totalPlannedPct.toFixed(2)}</td>
+      <td colspan="12" class="fw-bold" style="color: #4a1047;">Status</td>
       <td class="text-end fw-bold text-success">${totalActualPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-danger">${totalPlannedPct.toFixed(2)}</td>
       <td class="text-end fw-bold text-danger">${totalDeviationPct.toFixed(2)}</td>
       <td></td>
     `;
@@ -1815,8 +1833,8 @@ function renderMilestoneTracker() {
     statusTr.innerHTML = `
       <td></td>
       <td colspan="4" class="fw-bold" style="color: #4a1047;">Status</td>
-      <td class="text-end fw-bold text-danger">${totalPlannedPct.toFixed(2)}</td>
       <td class="text-end fw-bold text-success">${totalActualPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-danger">${totalPlannedPct.toFixed(2)}</td>
       <td class="text-end fw-bold text-danger">${totalDeviationPct.toFixed(2)}</td>
     `;
   }
