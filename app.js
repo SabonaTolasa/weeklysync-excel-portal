@@ -1135,9 +1135,9 @@ function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
     });
   });
 }
-function getMainExcelScopesAndMilestones() {
+function getMainExcelScopesAndMilestones(options = {}) {
   const rawRows = state.sheets[state.activeSheet] || [];
-  if (!Array.isArray(rawRows) || rawRows.length === 0) return { scopes: [], allItems: [] };
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return { scopes: [], allItems: [], wbsNodes: [] };
   const wbsNodes = recalculateMainTaskRollups(rawRows);
   const cols = Object.keys(rawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
   const durCol = cols.find((k) => /duration/i.test(k));
@@ -1159,159 +1159,134 @@ function getMainExcelScopesAndMilestones() {
     const leafDescendants = descendants.filter((d) => !d.hasChildren);
     const actsCount = leafDescendants.length > 0 ? leafDescendants.length : 1;
     const cutoffIso = resolveFinishSoFarIso(finishIso, finishIso);
-    return {
-      index: node.index,
-      level: node.level,
-      parentIndex: node.parentIndex,
-      rawTitle,
-      cleanName,
-      durationDays: daysNum,
-      activities: actsCount,
-      start: startIso,
-      finish: finishIso,
-      finishSoFar: cutoffIso,
-      today: cutoffIso
-    };
+    return { index: node.index, level: node.level, parentIndex: node.parentIndex, rawTitle, cleanName, durationDays: daysNum, activities: actsCount, start: startIso, finish: finishIso, finishSoFar: cutoffIso, today: cutoffIso };
   };
   const allItems = wbsNodes.map(toItem);
-  const strictCodePrefixes = [
-    { code: "1.1.1", prefixRx: /^1\.1\.1\b/i, defaultTitle: "Main Bank" },
-    { code: "1.1.2", prefixRx: /^1\.1\.2\b/i, defaultTitle: "Subsidiary Bank" },
-    { code: "1.2.1", prefixRx: /^1\.2\.1\b/i, defaultTitle: "AC to AA Conversion & Migration" },
-    { code: "1.2.2", prefixRx: /^1\.2\.2\b/i, defaultTitle: "MM to AD Data Migration & Extraction" },
-    { code: "1.3", prefixRx: /^1\.3\b/i, defaultTitle: "Temenos Payment Hub (TPH) Implementation" },
-    { code: "1.4.1", prefixRx: /^1\.4\.1\b/i, defaultTitle: "OCP Main" },
-    { code: "1.4.2", prefixRx: /^1\.4\.2\b/i, defaultTitle: "OCP Subsidiaries" }
-  ];
+  const mode = options.mode || "seven";
+  const firstChildAsScope = Boolean(options.firstChildAsScope);
+  const resolveNodeWithFirstChildOption = (node, fallbackTitle = "") => {
+    if (!node) return null;
+    let targetNode = node;
+    if (firstChildAsScope) {
+      const firstChild = wbsNodes.find((c) => c.parentIndex === node.index);
+      if (firstChild) targetNode = firstChild;
+    }
+    const item = toItem(targetNode);
+    return { ...item, suggestedScopeTitle: fallbackTitle || item.cleanName };
+  };
   const scopeCandidates = [];
   const seenScopeIdx = new Set();
-  strictCodePrefixes.forEach((scMeta, idx) => {
-    const fallbackRx = MAIN_EXCEL_SEVEN_SCOPES[idx]?.matchRegex;
-    const hit = wbsNodes.find((n) => scMeta.prefixRx.test(String(n.row?.[n.taskCol] || "").trim()))
-      || (fallbackRx ? wbsNodes.find((n) => fallbackRx.test(String(n.row?.[n.taskCol] || "").trim())) : null);
-    if (hit && !seenScopeIdx.has(hit.index)) {
-      seenScopeIdx.add(hit.index);
-      const item = toItem(hit);
-      scopeCandidates.push({
-        ...item,
-        code: scMeta.code,
-        suggestedScopeTitle: scMeta.defaultTitle || item.cleanName
+  if (mode === "seven") {
+    const strictCodePrefixes = [
+      { code: "1.1.1", prefixRx: /^1\.1\.1\b/i, defaultTitle: "Main Bank" },
+      { code: "1.1.2", prefixRx: /^1\.1\.2\b/i, defaultTitle: "Subsidiary Bank" },
+      { code: "1.2.1", prefixRx: /^1\.2\.1\b/i, defaultTitle: "AC to AA Conversion & Migration" },
+      { code: "1.2.2", prefixRx: /^1\.2\.2\b/i, defaultTitle: "MM to AD Data Migration & Extraction" },
+      { code: "1.3", prefixRx: /^1\.3\b/i, defaultTitle: "Temenos Payment Hub (TPH) Implementation" },
+      { code: "1.4.1", prefixRx: /^1\.4\.1\b/i, defaultTitle: "OCP Main" },
+      { code: "1.4.2", prefixRx: /^1\.4\.2\b/i, defaultTitle: "OCP Subsidiaries" }
+    ];
+    strictCodePrefixes.forEach((scMeta, idx) => {
+      const fallbackRx = MAIN_EXCEL_SEVEN_SCOPES[idx]?.matchRegex;
+      const hit = wbsNodes.find((n) => scMeta.prefixRx.test(String(n.row?.[n.taskCol] || "").trim())) || (fallbackRx ? wbsNodes.find((n) => fallbackRx.test(String(n.row?.[n.taskCol] || "").trim())) : null);
+      if (hit) {
+        const scObj = resolveNodeWithFirstChildOption(hit, firstChildAsScope ? "" : scMeta.defaultTitle);
+        if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push({ ...scObj, code: scMeta.code }); }
+      }
+    });
+    if (scopeCandidates.length === 0) {
+      wbsNodes.filter((n) => n.hasChildren).forEach((n) => {
+        const scObj = resolveNodeWithFirstChildOption(n, "");
+        if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push(scObj); }
       });
     }
-  });
+  } else if (mode === "level1") {
+    wbsNodes.filter((n) => n.level === 1 || /^1\.\d+\b/.test(String(n.row?.[n.taskCol] || "").trim())).forEach((n) => {
+      const scObj = resolveNodeWithFirstChildOption(n, "");
+      if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push(scObj); }
+    });
+  } else if (mode === "level2") {
+    wbsNodes.filter((n) => n.level === 2 || /^1\.\d+\.\d+\b/.test(String(n.row?.[n.taskCol] || "").trim())).forEach((n) => {
+      const scObj = resolveNodeWithFirstChildOption(n, "");
+      if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push(scObj); }
+    });
+  } else {
+    wbsNodes.filter((n) => n.hasChildren).forEach((n) => {
+      const scObj = resolveNodeWithFirstChildOption(n, "");
+      if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push(scObj); }
+    });
+  }
   return { wbsNodes, scopes: scopeCandidates, allItems };
 }
-function getMainExcelMilestonesForScopeTitle(scopeTitle) {
-  const { wbsNodes, allItems } = getMainExcelScopesAndMilestones();
+function getMainExcelMilestonesForScopeTitle(scopeTitle, explicitNodeIndex = null) {
+  const { wbsNodes, allItems } = getMainExcelScopesAndMilestones({ mode: "all" });
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
-  const cleanScope = String(scopeTitle || "").trim();
-  let scopeRegex = null;
-  if (/main\s*bank|transact\s*main|^1\.1\.1\b/i.test(cleanScope)) scopeRegex = /^1\.1\.1\b/i;
-  else if (/subsidiar|transact\s*sub|^1\.1\.2\b/i.test(cleanScope)) scopeRegex = /^1\.1\.2\b/i;
-  else if (/ac.*aa|^1\.2\.1\b/i.test(cleanScope)) scopeRegex = /^1\.2\.1\b/i;
-  else if (/mm.*ad|^1\.2\.2\b/i.test(cleanScope)) scopeRegex = /^1\.2\.2\b/i;
-  else if (/tph|payment|^1\.3\b/i.test(cleanScope)) scopeRegex = /^1\.3\b/i;
-  else if (/ocp.*sub|^1\.4\.2\b/i.test(cleanScope)) scopeRegex = /^1\.4\.2\b/i;
-  else if (/ocp|^1\.4\.1\b/i.test(cleanScope)) scopeRegex = /^1\.4\.1\b/i;
-  else scopeRegex = matchSummaryScopeToMainExcelRegex(cleanScope);
-  const scopeRoot = scopeRegex
-    ? wbsNodes.find((n) => scopeRegex.test(String(n.row?.[n.taskCol] || "").trim()))
-    : null;
-  if (!scopeRoot) {
-    return allItems.filter((it) => it.level >= 1);
+  let scopeRoot = null;
+  if (typeof explicitNodeIndex === "number" && wbsNodes[explicitNodeIndex]) {
+    scopeRoot = wbsNodes[explicitNodeIndex];
+  } else {
+    const cleanScope = String(scopeTitle || "").trim();
+    let scopeRegex = null;
+    if (/main\s*bank|transact\s*main|^1\.1\.1\b/i.test(cleanScope)) scopeRegex = /^1\.1\.1\b/i;
+    else if (/subsidiar|transact\s*sub|^1\.1\.2\b/i.test(cleanScope)) scopeRegex = /^1\.1\.2\b/i;
+    else if (/ac.*aa|^1\.2\.1\b/i.test(cleanScope)) scopeRegex = /^1\.2\.1\b/i;
+    else if (/mm.*ad|^1\.2\.2\b/i.test(cleanScope)) scopeRegex = /^1\.2\.2\b/i;
+    else if (/tph|payment|^1\.3\b/i.test(cleanScope)) scopeRegex = /^1\.3\b/i;
+    else if (/ocp.*sub|^1\.4\.2\b/i.test(cleanScope)) scopeRegex = /^1\.4\.2\b/i;
+    else if (/ocp|^1\.4\.1\b/i.test(cleanScope)) scopeRegex = /^1\.4\.1\b/i;
+    else scopeRegex = matchSummaryScopeToMainExcelRegex(cleanScope);
+    scopeRoot = scopeRegex ? wbsNodes.find((n) => scopeRegex.test(String(n.row?.[n.taskCol] || "").trim())) : null;
   }
+  if (!scopeRoot) return allItems.filter((it) => it.level >= 1);
   const isDescendant = (idx) => {
     if (idx === scopeRoot.index) return false;
     let p = wbsNodes[idx]?.parentIndex ?? -1;
-    while (p !== -1) {
-      if (p === scopeRoot.index) return true;
-      p = wbsNodes[p]?.parentIndex ?? -1;
-    }
+    while (p !== -1) { if (p === scopeRoot.index) return true; p = wbsNodes[p]?.parentIndex ?? -1; }
     return false;
   };
   const descendants = allItems.filter((it) => isDescendant(it.index));
-  const targetLevel = scopeRoot.level + 1;
-  const directSubMilestones = descendants.filter((it) => it.level === targetLevel);
+  const directSubMilestones = descendants.filter((it) => it.level === scopeRoot.level + 1);
   return directSubMilestones.length > 0 ? directSubMilestones : descendants;
 }
 function openImportScopeFromMainExcelModal() {
   if (!canCurrentUserEdit()) return;
-  const { scopes } = getMainExcelScopesAndMilestones();
-  if (!scopes || scopes.length === 0) {
-    alert("No scopes or tasks found in the active Main Excel sheet.");
-    return;
-  }
   let modal = document.getElementById("importScopeMainExcelModal");
   if (!modal) {
     modal = document.createElement("div");
     modal.id = "importScopeMainExcelModal";
     modal.className = "modal fade";
     modal.tabIndex = -1;
-    modal.innerHTML = `
-      <div class="modal-dialog modal-dialog-centered" style="max-width: 460px;">
-        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
-          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
-            <h6 class="modal-title fw-bold mb-0">
-              <i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel
-            </h6>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-          </div>
-          <div class="modal-body p-3 vstack gap-3">
-            <div>
-              <label class="form-label small fw-semibold mb-1">Select Scope from Main Excel (7 Main Scopes)</label>
-              <select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select>
-            </div>
-            <div>
-              <label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label>
-              <input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Subsidiary Bank" required />
-            </div>
-            <button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2">
-              <i class="bi bi-check2-circle me-1"></i>Create Scope in Summary
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
+    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div class="row g-2"><div class="col-7"><label class="form-label small fw-semibold mb-1">Scope Source / Level</label><select id="mainExcelScopeModeSelect" class="form-select form-select-sm"><option value="seven">7 Main Scopes (Default)</option><option value="level1">Level 1 Branches (1.1, 1.2...)</option><option value="level2">Level 2 Branches (1.1.1, 1.2.1...)</option><option value="all">All Parent Branches (Custom)</option></select></div><div class="col-5 d-flex align-items-end"><div class="form-check small mb-1"><input class="form-check-input" type="checkbox" id="mainExcelFirstChildScopeChk" /><label class="form-check-label fw-semibold" for="mainExcelFirstChildScopeChk">First child = Scope</label></div></div></div><div><label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label><select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select></div><div><label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label><input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Subsidiary Bank" required /></div><button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-check2-circle me-1"></i>Create Scope in Summary</button></div></div></div>`;
     document.body.appendChild(modal);
   }
+  const modeSel = document.getElementById("mainExcelScopeModeSelect");
+  const firstChildChk = document.getElementById("mainExcelFirstChildScopeChk");
   const sel = document.getElementById("mainExcelScopePickSelect");
   const nameInp = document.getElementById("mainExcelScopeCustomNameInput");
-  sel.innerHTML = "";
-  scopes.forEach((sc, idx) => {
-    const opt = document.createElement("option");
-    opt.value = String(idx);
-    opt.textContent = `${sc.rawTitle} (${sc.durationDays}d | ${formatUsShortDate(sc.start)} → ${formatUsShortDate(sc.finish)})`;
-    sel.appendChild(opt);
-  });
-  if (nameInp && scopes[0]) {
-    nameInp.value = scopes[0].suggestedScopeTitle || scopes[0].cleanName;
-  }
-  sel.onchange = () => {
-    const chosen = scopes[Number(sel.value)];
-    if (chosen && nameInp) {
-      nameInp.value = chosen.suggestedScopeTitle || chosen.cleanName;
-    }
-  };
-  const confirmBtn = document.getElementById("confirmImportScopeMainExcelBtn");
-  confirmBtn.onclick = () => {
-    const chosen = scopes[Number(sel.value)] || scopes[0];
-    const finalTitle = (nameInp?.value || "").trim() || chosen?.suggestedScopeTitle || chosen?.cleanName || "New Scope";
-    const childMs = chosen ? getMainExcelMilestonesForScopeTitle(chosen.rawTitle) : [];
-    const initialMilestones = childMs.map((mItem, mIdx) => ({
-      sno: mIdx + 1,
-      name: mItem.cleanName,
-      durationDays: mItem.durationDays,
-      activities: mItem.activities,
-      start: mItem.start,
-      finish: mItem.finish,
-      finishSoFar: mItem.finishSoFar,
-      today: mItem.today
-    }));
-    state.milestoneTracker.scopes.push({
-      id: `scope-${Date.now()}`,
-      title: finalTitle,
-      milestones: initialMilestones
+  let currentScopes = [];
+  const refreshScopeOptions = () => {
+    const res = getMainExcelScopesAndMilestones({ mode: modeSel?.value || "seven", firstChildAsScope: Boolean(firstChildChk?.checked) });
+    currentScopes = res.scopes || [];
+    sel.innerHTML = "";
+    currentScopes.forEach((sc, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = `${sc.rawTitle} (${sc.durationDays}d | ${formatUsShortDate(sc.start)} → ${formatUsShortDate(sc.finish)})`;
+      sel.appendChild(opt);
     });
+    if (nameInp && currentScopes[0]) nameInp.value = currentScopes[0].suggestedScopeTitle || currentScopes[0].cleanName;
+  };
+  if (modeSel) modeSel.onchange = refreshScopeOptions;
+  if (firstChildChk) firstChildChk.onchange = refreshScopeOptions;
+  refreshScopeOptions();
+  if (!currentScopes || currentScopes.length === 0) { alert("No scopes or tasks found in the active Main Excel sheet."); return; }
+  sel.onchange = () => { const chosen = currentScopes[Number(sel.value)]; if (chosen && nameInp) nameInp.value = chosen.suggestedScopeTitle || chosen.cleanName; };
+  document.getElementById("confirmImportScopeMainExcelBtn").onclick = () => {
+    const chosen = currentScopes[Number(sel.value)] || currentScopes[0];
+    const finalTitle = (nameInp?.value || "").trim() || chosen?.suggestedScopeTitle || chosen?.cleanName || "New Scope";
+    const childMs = chosen ? getMainExcelMilestonesForScopeTitle(chosen.rawTitle, chosen.index) : [];
+    const initialMilestones = childMs.map((mItem, mIdx) => ({ sno: mIdx + 1, name: mItem.cleanName, durationDays: mItem.durationDays, activities: mItem.activities, start: mItem.start, finish: mItem.finish, finishSoFar: mItem.finishSoFar, today: mItem.today }));
+    state.milestoneTracker.scopes.push({ id: `scope-${Date.now()}`, title: finalTitle, milestones: initialMilestones });
     saveMilestoneTrackerLocal();
     markUnsaved(true);
     bootstrap.Modal.getInstance(modal)?.hide();
@@ -1324,39 +1299,14 @@ function openInsertMilestoneFromMainExcelModal(scopeIdx) {
   const scope = state.milestoneTracker?.scopes?.[scopeIdx];
   if (!scope) return;
   const candidates = getMainExcelMilestonesForScopeTitle(scope.title);
-  if (!candidates || candidates.length === 0) {
-    alert(`No child milestones found under Main Excel for "${scope.title}".`);
-    return;
-  }
+  if (!candidates || candidates.length === 0) { alert(`No child milestones found under Main Excel for "${scope.title}".`); return; }
   let modal = document.getElementById("insertMilestoneMainExcelModal");
   if (!modal) {
     modal = document.createElement("div");
     modal.id = "insertMilestoneMainExcelModal";
     modal.className = "modal fade";
     modal.tabIndex = -1;
-    modal.innerHTML = `
-      <div class="modal-dialog modal-dialog-centered" style="max-width: 480px;">
-        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
-          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
-            <h6 class="modal-title fw-bold mb-0">
-              <i class="bi bi-list-check me-2" style="color: #f2c94c;"></i>Insert Milestone from Main Excel
-            </h6>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-          </div>
-          <div class="modal-body p-3 vstack gap-3">
-            <div class="small text-muted" id="insertMsScopeContextText"></div>
-            <div>
-              <label class="form-label small fw-semibold mb-1">Select Milestone under Scope from Main Excel</label>
-              <select id="mainExcelMilestonePickSelect" class="form-select form-select-sm"></select>
-            </div>
-            <div class="p-2 rounded bg-light border small" id="mainExcelMilestonePreviewBox"></div>
-            <button type="button" id="confirmInsertMilestoneMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2">
-              <i class="bi bi-plus-circle me-1"></i>Insert Milestone
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
+    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-list-check me-2" style="color: #f2c94c;"></i>Insert Milestone from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div class="small text-muted" id="insertMsScopeContextText"></div><div><label class="form-label small fw-semibold mb-1">Select Milestone under Scope from Main Excel</label><select id="mainExcelMilestonePickSelect" class="form-select form-select-sm"></select></div><div class="p-2 rounded bg-light border small" id="mainExcelMilestonePreviewBox"></div><button type="button" id="confirmInsertMilestoneMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-plus-circle me-1"></i>Insert Milestone</button></div></div></div>`;
     document.body.appendChild(modal);
   }
   const ctxEl = document.getElementById("insertMsScopeContextText");
@@ -1364,38 +1314,18 @@ function openInsertMilestoneFromMainExcelModal(scopeIdx) {
   const prevBox = document.getElementById("mainExcelMilestonePreviewBox");
   if (ctxEl) ctxEl.innerHTML = `Target Scope: <strong>${scope.title}</strong>`;
   sel.innerHTML = "";
-  candidates.forEach((cItem, idx) => {
-    const opt = document.createElement("option");
-    opt.value = String(idx);
-    opt.textContent = `${cItem.rawTitle} (${cItem.durationDays}d)`;
-    sel.appendChild(opt);
-  });
+  candidates.forEach((cItem, idx) => { const opt = document.createElement("option"); opt.value = String(idx); opt.textContent = `${cItem.rawTitle} (${cItem.durationDays}d)`; sel.appendChild(opt); });
   const updatePreview = () => {
     const chosen = candidates[Number(sel.value)] || candidates[0];
     if (!chosen || !prevBox) return;
-    prevBox.innerHTML = `
-      <div><strong>Milestone:</strong> ${chosen.cleanName}</div>
-      <div><strong>Days:</strong> ${chosen.durationDays} days &nbsp;|&nbsp; <strong>Activities:</strong> ${chosen.activities}</div>
-      <div><strong>Start:</strong> ${formatUsShortDate(chosen.start)} &nbsp;|&nbsp; <strong>Finish:</strong> ${formatUsShortDate(chosen.finish)}</div>
-    `;
+    prevBox.innerHTML = `<div><strong>Milestone:</strong> ${chosen.cleanName}</div><div><strong>Days:</strong> ${chosen.durationDays} days &nbsp;|&nbsp; <strong>Activities:</strong> ${chosen.activities}</div><div><strong>Start:</strong> ${formatUsShortDate(chosen.start)} &nbsp;|&nbsp; <strong>Finish:</strong> ${formatUsShortDate(chosen.finish)}</div>`;
   };
   sel.onchange = updatePreview;
   updatePreview();
-  const confirmBtn = document.getElementById("confirmInsertMilestoneMainExcelBtn");
-  confirmBtn.onclick = () => {
+  document.getElementById("confirmInsertMilestoneMainExcelBtn").onclick = () => {
     const chosen = candidates[Number(sel.value)] || candidates[0];
     if (!chosen) return;
-    const nextSno = (scope.milestones || []).length + 1;
-    const newMs = {
-      sno: nextSno,
-      name: chosen.cleanName,
-      durationDays: chosen.durationDays,
-      activities: chosen.activities,
-      start: chosen.start,
-      finish: chosen.finish,
-      finishSoFar: chosen.finishSoFar,
-      today: chosen.today
-    };
+    const newMs = { sno: (scope.milestones || []).length + 1, name: chosen.cleanName, durationDays: chosen.durationDays, activities: chosen.activities, start: chosen.start, finish: chosen.finish, finishSoFar: chosen.finishSoFar, today: chosen.today };
     scope.milestones.push(newMs);
     syncSummaryMilestoneToMainExcel(scope.title, newMs);
     saveMilestoneTrackerLocal();
@@ -1637,8 +1567,10 @@ function renderMilestoneTracker() {
     bodyEl.appendChild(scopeTr);
     (scope.milestones || []).forEach((m, mIdx) => {
       const calc = computeMilestoneRowMetrics(m, denom);
-      grandPlannedRaw += calc.plannedCompleted;
-      grandActualRaw += calc.actualCompleted;
+      const exactPlanPct = denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
+      const exactActPct = denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
+      grandPlannedRaw += exactPlanPct;
+      grandActualRaw += exactActPct;
       const shortScope = scope.title.replace(/\s*Bank\s*/i, "").trim();
       const shortName = m.name.length > 22 ? m.name.slice(0, 22) + "…" : m.name;
       chartLabels.push(`${shortScope}: ${shortName}`);
