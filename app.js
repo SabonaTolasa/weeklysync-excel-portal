@@ -992,7 +992,7 @@ function reconcileMilestoneEffortFromMainExcel(scopeTitle, milestoneObj, wbsNode
   }
   return Number(milestoneObj.effortDaysOverride) > 0 ? Number(milestoneObj.effortDaysOverride) : (Number(milestoneObj.durationDays) || 0);
 }
-function computeMilestoneRowMetrics(m, denominatorDays) {
+function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTitle = "") {
   const fallbackDenom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const liveOverallActDays = Number(state.overallProjectActivityDays);
   const isImportedFromMain = Number(m.effortDaysOverride) > 0;
@@ -1015,16 +1015,32 @@ function computeMilestoneRowMetrics(m, denominatorDays) {
   const totalEffortDays = Number((effortPerActivity * activities).toFixed(2));
   const totalPlannedDate = planDay * activities;
   const totalActualDate = actualDay * activities;
+  let matchedMainPlanPct = null;
+  if (isImportedFromMain) {
+    const rawRows = state.sheets?.[state.activeSheet] || [];
+    const nodes = Array.isArray(wbsNodes) && wbsNodes.length > 0
+      ? wbsNodes
+      : (Array.isArray(rawRows) && rawRows.length > 0 ? recalculateMainTaskRollups(rawRows) : []);
+    if (Array.isArray(nodes) && nodes.length > 0) {
+      const matchedNode = findMatchingMainExcelMilestoneNode(nodes, scopeTitle, m.name);
+      if (matchedNode && typeof matchedNode.planNum === "number" && !isNaN(matchedNode.planNum)) {
+        matchedMainPlanPct = Number(matchedNode.planNum.toFixed(2));
+      }
+    }
+  }
   let plannedCompletedRaw;
   let actualCompletedRaw;
   if (isImportedFromMain) {
     const fullSpanDays = Math.max(1, Number(m.durationDays) || effortPerActivity || 1);
-    const planRatio = Math.max(0, Math.min(1, planDay / fullSpanDays));
     const actualRatio = Math.max(0, actualDay / fullSpanDays);
-    const plannedEffortDays = totalEffortDays * planRatio;
     const actualEffortDays = totalEffortDays * actualRatio;
-    plannedCompletedRaw = activeDenom > 0 ? (plannedEffortDays / activeDenom) * 100 : 0;
     actualCompletedRaw = activeDenom > 0 ? (actualEffortDays / activeDenom) * 100 : 0;
+    if (matchedMainPlanPct !== null) {
+      plannedCompletedRaw = matchedMainPlanPct;
+    } else {
+      const planRatio = Math.max(0, Math.min(1, planDay / fullSpanDays));
+      plannedCompletedRaw = activeDenom > 0 ? ((totalEffortDays * planRatio) / activeDenom) * 100 : 0;
+    }
   } else {
     plannedCompletedRaw = activeDenom > 0 ? ((totalPlannedDate) / activeDenom) * 100 : 0;
     actualCompletedRaw = activeDenom > 0 ? ((actualDay * activities) / activeDenom) * 100 : 0;
@@ -1631,7 +1647,7 @@ function injectMilestoneTrackerSection() {
         </table>
       </div>
       <div class="mt-2 d-flex flex-wrap justify-content-between align-items-center gap-2 text-muted" style="font-size: 0.75rem;">
-        <span id="milestoneFormulaNote">Formula: <strong>%Planned = ((Plan Day × Activities) / Total Days) × 100</strong> • <strong>%Actual = ((Actual Day × Activities) / Total Days) × 100</strong> • Working days Mon–Fri counted from Start Date.</span>
+        <span id="milestoneFormulaNote">Imported from Main: <strong>(Effort / Overall Act Days) × 100</strong> (Effort = Dur×Acts) • Manual: <strong>((Day × Acts) / Total Days) × 100</strong> • Mon–Fri working days.</span>
         <span id="milestoneDeviationNote" class="fw-semibold text-danger"></span>
       </div>
     </div>
@@ -1784,7 +1800,7 @@ function renderMilestoneTracker() {
     bodyEl.appendChild(scopeTr);
     (scope.milestones || []).forEach((m, mIdx) => {
       reconcileMilestoneEffortFromMainExcel(scope.title, m);
-      const calc = computeMilestoneRowMetrics(m, denom);
+      const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
       const exactPlanPct = denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
       const exactActPct = denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
       grandPlannedRaw += exactPlanPct;
@@ -1859,7 +1875,12 @@ function renderMilestoneTracker() {
   }
   bodyEl.appendChild(statusTr);
   const formulaNote = document.getElementById("milestoneFormulaNote");
-  if (formulaNote) formulaNote.classList.toggle("d-none", !editable);
+  if (formulaNote) {
+    formulaNote.classList.toggle("d-none", !editable);
+    const liveOverall = Number(state.overallProjectActivityDays);
+    const denomLabel = (!isNaN(liveOverall) && liveOverall > 0) ? liveOverall : denom;
+    formulaNote.innerHTML = `Imported from Main: <strong>(Effort / Overall Act Days [${denomLabel}]) × 100</strong> • Manual: <strong>((Day × Acts) / Total Days [${denom}]) × 100</strong> • Mon–Fri working days.`;
+  }
   const devNote = document.getElementById("milestoneDeviationNote");
   if (devNote) {
     devNote.textContent = `Overall Planned: ${totalPlannedPct.toFixed(2)}% | Actual: ${totalActualPct.toFixed(2)}% | Deviation: ${totalDeviationPct.toFixed(2)}%`;
@@ -2206,9 +2227,10 @@ async function exportMilestoneTrackerExcel() {
     }
     sRow.getCell(15).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF0000" } };
     (scope.milestones || []).forEach((m) => {
+      reconcileMilestoneEffortFromMainExcel(scope.title, m);
       const rIdx = rowCursor++;
       const r = ws.getRow(rIdx);
-      const calc = computeMilestoneRowMetrics(m, denom);
+      const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
       r.getCell(1).value = m.sno;
       r.getCell(2).value = m.name;
       r.getCell(3).value = `${m.durationDays} days`;
@@ -6748,7 +6770,8 @@ function findSummaryVsMainDiscrepancies() {
   const discrepancies = [];
   (state.milestoneTracker?.scopes || []).forEach((sc) => {
     (sc.milestones || []).forEach((ms) => {
-      const calc = computeMilestoneRowMetrics(ms, denom);
+      reconcileMilestoneEffortFromMainExcel(sc.title, ms, wbsNodes);
+      const calc = computeMilestoneRowMetrics(ms, denom, wbsNodes, sc.title);
       sumPlanned += calc.plannedCompleted;
       sumActual += calc.actualCompleted;
       const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
