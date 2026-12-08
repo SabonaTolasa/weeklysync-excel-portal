@@ -1269,7 +1269,7 @@ function openImportScopeFromMainExcelModal() {
     modal.id = "importScopeMainExcelModal";
     modal.className = "modal fade";
     modal.tabIndex = -1;
-    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div class="row g-2"><div class="col-7"><label class="form-label small fw-semibold mb-1">Scope Source / Level</label><select id="mainExcelScopeModeSelect" class="form-select form-select-sm"><option value="seven">7 Main Scopes (Default)</option><option value="level1">Level 1 Branches (1.1, 1.2...)</option><option value="level2">Level 2 Branches (1.1.1, 1.2.1...)</option><option value="all">All Parent Branches (Custom)</option></select></div><div class="col-5 d-flex align-items-end"><div class="form-check small mb-1"><input class="form-check-input" type="checkbox" id="mainExcelFirstChildScopeChk" /><label class="form-check-label fw-semibold" for="mainExcelFirstChildScopeChk">First child = Scope</label></div></div></div><div><label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label><select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select></div><div><label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label><input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Subsidiary Bank" required /></div><button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-check2-circle me-1"></i>Create Scope in Summary</button></div></div></div>`;
+    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div class="row g-2"><div class="col-7"><label class="form-label small fw-semibold mb-1">Scope Source / Level</label><select id="mainExcelScopeModeSelect" class="form-select form-select-sm"><option value="seven">Default Scopes</option><option value="level1">Level 1 Branches (1.1, 1.2...)</option><option value="level2">Level 2 Branches (1.1.1, 1.2.1...)</option><option value="all">All Parent Branches (Custom)</option></select></div><div class="col-5 d-flex align-items-end"><div class="form-check small mb-1"><input class="form-check-input" type="checkbox" id="mainExcelFirstChildScopeChk" /><label class="form-check-label fw-semibold" for="mainExcelFirstChildScopeChk">First child = Scope</label></div></div></div><div><label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label><select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select></div><div><label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label><input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Subsidiary Bank" required /></div><button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-check2-circle me-1"></i>Create Scope in Summary</button></div></div></div>`;
     document.body.appendChild(modal);
   }
   const modeSel = document.getElementById("mainExcelScopeModeSelect");
@@ -1409,6 +1409,11 @@ function openSelectMainExcelScopesModal() {
     return;
   }
   const { wbsNodes, allItems } = getMainExcelScopesAndMilestones({ mode: "all" });
+  const branchItems = allItems.filter((it) => {
+    const node = wbsNodes[it.index];
+    return Boolean(node && node.hasChildren);
+  });
+  const candidates = branchItems.length > 0 ? branchItems : allItems;
   const currentlySelected = new Set(getSelectedMainExcelScopeTitles().map((s) => s.toLowerCase()));
   let modal = document.getElementById("selectMainExcelScopesModal");
   if (!modal) {
@@ -1427,11 +1432,8 @@ function openSelectMainExcelScopesModal() {
           </div>
           <div class="modal-body p-3 vstack gap-2">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-              <input type="text" id="mainScopeFilterSearchInput" class="form-control form-control-sm" style="max-width: 280px;" placeholder="Filter by code or name (e.g. 1.1, 1.2.1)..." />
-              <div class="d-flex gap-1">
-                <button type="button" id="quickSelectSevenScopesBtn" class="btn btn-sm btn-outline-cbe py-0 px-2" style="font-size: 0.75rem;">7 Main Scopes</button>
-                <button type="button" id="clearCustomSelectedScopesBtn" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 0.75rem;">Reset / Show All</button>
-              </div>
+              <input type="text" id="mainScopeFilterSearchInput" class="form-control form-control-sm" style="max-width: 300px;" placeholder="Filter scopes (e.g. 1.1, 1.1.1, 1.2.1)..." />
+              <button type="button" id="clearCustomSelectedScopesBtn" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 0.75rem;">Reset / Show All</button>
             </div>
             <div id="mainExcelScopeChecklistBox" class="border rounded p-2 bg-light vstack gap-1" style="max-height: 330px; overflow-y: auto;"></div>
           </div>
@@ -1453,14 +1455,14 @@ function openSelectMainExcelScopesModal() {
   const updateCount = () => {
     if (countBadge) {
       countBadge.textContent = chosenSet.size > 0
-        ? `${chosenSet.size} scope(s) selected for Import from Main Excel`
-        : "Using default scopes (none custom-filtered)";
+        ? `${chosenSet.size} scope(s) selected for Main Excel & Summary Import`
+        : "No custom scopes selected (showing default scopes)";
     }
   };
   const renderChecklist = () => {
     const q = (searchInp?.value || "").trim().toLowerCase();
     listBox.innerHTML = "";
-    allItems.forEach((it) => {
+    candidates.forEach((it) => {
       if (q && !it.rawTitle.toLowerCase().includes(q)) return;
       const isChecked = chosenSet.has(it.rawTitle.toLowerCase()) || chosenSet.has(it.cleanName.toLowerCase());
       const rowDiv = document.createElement("label");
@@ -1491,14 +1493,6 @@ function openSelectMainExcelScopesModal() {
     searchInp.value = "";
     searchInp.oninput = renderChecklist;
   }
-  document.getElementById("quickSelectSevenScopesBtn").onclick = () => {
-    chosenSet.clear();
-    MAIN_EXCEL_SEVEN_SCOPES.forEach((sc) => {
-      const hit = wbsNodes.find((n) => sc.matchRegex.test(String(n.row?.[n.taskCol] || "").trim()));
-      if (hit) chosenSet.add(String(hit.row?.[hit.taskCol] || "").trim().toLowerCase());
-    });
-    renderChecklist();
-  };
   document.getElementById("clearCustomSelectedScopesBtn").onclick = () => {
     chosenSet.clear();
     saveSelectedMainExcelScopeTitles([]);
@@ -1508,7 +1502,7 @@ function openSelectMainExcelScopesModal() {
   };
   document.getElementById("saveSelectedMainScopesBtn").onclick = () => {
     const titlesToSave = [];
-    allItems.forEach((it) => {
+    candidates.forEach((it) => {
       if (chosenSet.has(it.rawTitle.toLowerCase()) || chosenSet.has(it.cleanName.toLowerCase())) {
         titlesToSave.push(it.rawTitle);
       }
@@ -7041,7 +7035,7 @@ function renderActiveTable() {
     });
     wbsNodes.forEach((n) => {
       if (!n.hasChildren) return;
-      if (ancestorsToOpen.has(n.index) || matchedIndices.has(n.index)) {
+      if (ancestorsToOpen.has(n.index) && !matchedIndices.has(n.index)) {
         state.collapsedNodes.delete(n.index);
       } else {
         state.collapsedNodes.add(n.index);
