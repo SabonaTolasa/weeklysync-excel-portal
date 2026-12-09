@@ -6825,9 +6825,28 @@ function syncSummaryMilestoneToMainExcel(scopeTitle, milestoneObj) {
   return true;
 }
 function syncAllSummaryMilestonesToMainExcel() {
+  const rawRows = state.sheets?.[state.activeSheet] || [];
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return;
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
   (state.milestoneTracker?.scopes || []).forEach((sc) => {
     (sc.milestones || []).forEach((ms) => {
-      syncSummaryMilestoneToMainExcel(sc.title, ms);
+      reconcileMilestoneEffortFromMainExcel(sc.title, ms, wbsNodes);
+      const calc = computeMilestoneRowMetrics(ms, denom, wbsNodes, sc.title);
+      const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
+      if (!mainNode) {
+        syncSummaryMilestoneToMainExcel(sc.title, ms);
+        return;
+      }
+      const mainPlan = Number(mainNode.planNum || 0);
+      const mainAct = Number(mainNode.actualNum || 0);
+      const planDiff = Math.abs(calc.plannedCompleted - mainPlan);
+      const actDiff = Math.abs(calc.actualCompleted - mainAct);
+      const sameRoundedPlan = formatAtMostTwoDecimals(calc.plannedCompleted) === formatAtMostTwoDecimals(mainPlan);
+      const sameRoundedAct = formatAtMostTwoDecimals(calc.actualCompleted) === formatAtMostTwoDecimals(mainAct);
+      if ((planDiff > 0.05 && !sameRoundedPlan) || (actDiff > 0.05 && !sameRoundedAct)) {
+        syncSummaryMilestoneToMainExcel(sc.title, ms);
+      }
     });
   });
 }
@@ -7583,9 +7602,19 @@ function renderActiveTable() {
         isPastAndOnTrack
       ) {
         statusTd.innerHTML = `<span class="badge text-bg-success">Completed</span>`;
-      } else if (node.variance !== null && node.variance < 0) {
+      } else if (
+        node.variance !== null &&
+        node.variance < 0 &&
+        Math.abs(node.variance) >= 0.01 &&
+        formatAtMostTwoDecimals(Math.abs(node.variance)) !== "0"
+      ) {
         statusTd.innerHTML = `<span class="badge text-bg-danger">Behind (-${formatAtMostTwoDecimals(Math.abs(node.variance))}%)</span>`;
-      } else if (node.variance !== null && node.variance > 0) {
+      } else if (
+        node.variance !== null &&
+        node.variance > 0 &&
+        Math.abs(node.variance) >= 0.01 &&
+        formatAtMostTwoDecimals(Math.abs(node.variance)) !== "0"
+      ) {
         statusTd.innerHTML = `<span class="badge text-bg-info">Ahead (+${formatAtMostTwoDecimals(node.variance)}%)</span>`;
       } else {
         statusTd.innerHTML = `<span class="badge text-bg-secondary">Scheduled</span>`;
@@ -8170,8 +8199,10 @@ async function exportExactCbsWorkbookWithDropdowns() {
                   : Number(node.planNum.toFixed(2));
               } else if (/status|variance/i.test(colName) && node.variance !== null && !isNaN(node.variance)) {
                 const absVar = formatAtMostTwoDecimals(Math.abs(node.variance));
-                if (node.variance < 0) val = `Behind (-${absVar}%)`;
-                else if (node.variance > 0) val = `Ahead (+${absVar}%)`;
+                if (Math.abs(node.variance) >= 0.01 && absVar !== "0") {
+                  if (node.variance < 0) val = `Behind (-${absVar}%)`;
+                  else if (node.variance > 0) val = `Ahead (+${absVar}%)`;
+                }
               }
             }
             cell.value = val;
