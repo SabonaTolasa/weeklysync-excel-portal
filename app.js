@@ -7151,10 +7151,33 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
   const cutoffIso = state.milestoneTracker?.pendingPlannedCutoffDate || getEffectiveReportingCutoffIso();
   const [ry, rm, rd] = cutoffIso.split("-").map(Number);
   const cutoffDt = new Date(ry || 2026, (rm || 12) - 1, rd || 9);
-  const definedScopes = getDefinedMainExcelScopeRoots(wbsNodes);
+  const selectedScopes = getDefinedMainExcelScopeRoots(wbsNodes);
+  const defaultScopeDefs = [
+    { rx: /^1\.1\.1\b/i, scope: "Main Bank" },
+    { rx: /^1\.1\.2\b/i, scope: "Subsidiary Bank" },
+    { rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
+    { rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
+    { rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
+    { rx: /^1\.4\.1\b/i, scope: "OCP Main" },
+    { rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
+  ];
+  const candidateScopes = [...selectedScopes];
+  const seenScopeIdx = new Set(candidateScopes.map((s) => s.node.index));
+  defaultScopeDefs.forEach((def) => {
+    const hit = wbsNodes.find((n) => def.rx.test(String(n.row?.[n.taskCol] || "").trim()));
+    if (hit && !seenScopeIdx.has(hit.index)) {
+      seenScopeIdx.add(hit.index);
+      const matchedExisting = (state.milestoneTracker?.scopes || []).find((sc) => {
+        const a = normalizeMilestoneLabelForMatch(sc.title);
+        const b = normalizeMilestoneLabelForMatch(def.scope);
+        return sc.title.trim().toLowerCase() === def.scope.toLowerCase() || (a && b && a === b);
+      });
+      candidateScopes.push({ node: hit, scopeTitle: matchedExisting ? matchedExisting.title : def.scope });
+    }
+  });
   const results = [];
   const seenNodes = new Set();
-  definedScopes.forEach(({ node: scopeNode, scopeTitle }) => {
+  candidateScopes.forEach(({ node: scopeNode, scopeTitle }) => {
     const firstLevelChildren = wbsNodes.filter((c) => c.parentIndex === scopeNode.index);
     const hasEditedDescendant = (parentIdx) => {
       const q = wbsNodes.filter((c) => c.parentIndex === parentIdx);
@@ -7188,61 +7211,29 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
     }
     firstLevelChildren.forEach((childNode) => {
       if (seenNodes.has(childNode.index)) return;
-      seenNodes.add(childNode.index);
-      if (isMainNodeAlreadyImportedToSummary(childNode, scopeTitle)) return;
       const rawTitle = String(childNode.row?.[childNode.taskCol] || "").trim();
       if (!rawTitle) return;
+      if (isMainNodeAlreadyImportedToSummary(childNode, scopeTitle)) return;
       const manualEdited = Boolean(childNode.row?._actualChangedByEditor) || hasEditedDescendant(childNode.index);
+      const hasNonZeroAct = Number(childNode.actualNum || 0) > 0;
       const grandChildren = wbsNodes.filter((gc) => gc.parentIndex === childNode.index);
       const firstSub = grandChildren.length > 0 ? grandChildren[0] : childNode;
       const startDt = startCol
         ? (parseMainExcelDate(firstSub?.row?.[startCol]) || parseMainExcelDate(childNode.row?.[startCol]))
         : null;
       const startBegunByCalc = Boolean(startDt && startDt <= cutoffDt && Number(childNode.planNum || 0) > 0);
-      if (manualEdited || startBegunByCalc) {
+      if (manualEdited || hasNonZeroAct || startBegunByCalc) {
+        seenNodes.add(childNode.index);
         results.push({
           scope: scopeTitle,
           milestone: rawTitle,
           mainNodeIndex: childNode.index,
           canDirectImport: true,
-          reason: manualEdited
-            ? `Import to Summary under "${scopeTitle}" (% Actual manually changed in Main Excel)`
+          reason: (manualEdited || hasNonZeroAct)
+            ? `Import first-child milestone to Summary under "${scopeTitle}" (% Actual changed)`
             : `Import to Summary under "${scopeTitle}" (Start reached by Calc % Plan date ${formatUsShortDate(cutoffIso)})`
         });
       }
-    });
-  });
-  // Also surface any first-child milestone under a defined scope (such as 1.4.1.1 Project Initiation)
-  // that has a non-zero % Actual or manual edit and is not currently present in Summary.
-  definedScopes.forEach(({ node: scopeNode, scopeTitle }) => {
-    const firstLevelChildren = wbsNodes.filter((c) => c.parentIndex === scopeNode.index);
-    firstLevelChildren.forEach((childNode) => {
-      if (seenNodes.has(childNode.index)) return;
-      if (isMainNodeAlreadyImportedToSummary(childNode, scopeTitle)) return;
-      const msTitle = String(childNode.row?.[childNode.taskCol] || "").trim();
-      if (!msTitle) return;
-      const hasDescAct = wbsNodes.some((d) => {
-        if (d.hasChildren) return false;
-        let p = d.parentIndex;
-        while (typeof p === "number" && p >= 0 && wbsNodes[p]) {
-          if (p === childNode.index) return true;
-          p = wbsNodes[p]?.parentIndex ?? -1;
-        }
-        return false;
-      });
-      const hasAnyActualOrEdit =
-        Boolean(childNode.row?._actualChangedByEditor) ||
-        Number(childNode.actualNum || 0) > 0 ||
-        (hasDescAct && Number(childNode.actualNum || 0) > 0);
-      if (!hasAnyActualOrEdit) return;
-      seenNodes.add(childNode.index);
-      results.push({
-        scope: scopeTitle,
-        milestone: msTitle,
-        mainNodeIndex: childNode.index,
-        canDirectImport: true,
-        reason: `Import first-child milestone to Summary under "${scopeTitle}" (% Actual changed)`
-      });
     });
   });
   return results;
