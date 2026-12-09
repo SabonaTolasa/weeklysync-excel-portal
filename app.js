@@ -7002,15 +7002,21 @@ function isMainNodeAlreadyImportedToSummary(node, scopeTitle) {
   const normNode = normalizeMilestoneLabelForMatch(rawTitle);
   if (!normNode) return false;
   const scopes = state.milestoneTracker?.scopes || [];
-  const matchingScopes = scopeTitle
-    ? scopes.filter((sc) => sc.title.trim().toLowerCase() === String(scopeTitle).trim().toLowerCase())
-    : scopes;
-  const pool = matchingScopes.length > 0 ? matchingScopes : scopes;
-  return pool.some((sc) =>
+  if (!scopeTitle) return false;
+  const cleanScopeLow = String(scopeTitle).trim().toLowerCase();
+  const matchingScopes = scopes.filter((sc) => {
+    const scLow = sc.title.trim().toLowerCase();
+    if (scLow === cleanScopeLow) return true;
+    const scNormA = normalizeMilestoneLabelForMatch(sc.title);
+    const scNormB = normalizeMilestoneLabelForMatch(scopeTitle);
+    return Boolean(scNormA && scNormB && scNormA === scNormB);
+  });
+  if (matchingScopes.length === 0) return false;
+  return matchingScopes.some((sc) =>
     (sc.milestones || []).some((ms) => {
       const normMs = normalizeMilestoneLabelForMatch(ms.name);
       if (!normMs) return false;
-      return normMs === normNode || normMs.includes(normNode) || normNode.includes(normMs);
+      return normMs === normNode;
     })
   );
 }
@@ -7176,7 +7182,7 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
     }
   });
   const results = [];
-  const seenNodes = new Set();
+  const seenEntries = new Set();
   candidateScopes.forEach(({ node: scopeNode, scopeTitle }) => {
     const firstLevelChildren = wbsNodes.filter((c) => c.parentIndex === scopeNode.index);
     const hasEditedDescendant = (parentIdx) => {
@@ -7189,14 +7195,15 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
       return false;
     };
     if (firstLevelChildren.length === 0) {
-      if (seenNodes.has(scopeNode.index)) return;
-      seenNodes.add(scopeNode.index);
+      const entryKey = `${scopeTitle.toLowerCase()}::${scopeNode.index}`;
+      if (seenEntries.has(entryKey)) return;
       if (isMainNodeAlreadyImportedToSummary(scopeNode, scopeTitle)) return;
       const rawTitle = String(scopeNode.row?.[scopeNode.taskCol] || "").trim();
       const manualEdited = Boolean(scopeNode.row?._actualChangedByEditor);
       const startDt = startCol ? parseMainExcelDate(scopeNode.row?.[startCol]) : null;
       const startBegunByCalc = Boolean(startDt && startDt <= cutoffDt && Number(scopeNode.planNum || 0) > 0);
       if (manualEdited || startBegunByCalc) {
+        seenEntries.add(entryKey);
         results.push({
           scope: scopeTitle,
           milestone: rawTitle,
@@ -7210,7 +7217,8 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
       return;
     }
     firstLevelChildren.forEach((childNode) => {
-      if (seenNodes.has(childNode.index)) return;
+      const entryKey = `${scopeTitle.toLowerCase()}::${childNode.index}`;
+      if (seenEntries.has(entryKey)) return;
       const rawTitle = String(childNode.row?.[childNode.taskCol] || "").trim();
       if (!rawTitle) return;
       if (isMainNodeAlreadyImportedToSummary(childNode, scopeTitle)) return;
@@ -7223,14 +7231,14 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
         : null;
       const startBegunByCalc = Boolean(startDt && startDt <= cutoffDt && Number(childNode.planNum || 0) > 0);
       if (manualEdited || hasNonZeroAct || startBegunByCalc) {
-        seenNodes.add(childNode.index);
+        seenEntries.add(entryKey);
         results.push({
           scope: scopeTitle,
           milestone: rawTitle,
           mainNodeIndex: childNode.index,
           canDirectImport: true,
           reason: (manualEdited || hasNonZeroAct)
-            ? `Import first-child milestone to Summary under "${scopeTitle}" (% Actual changed)`
+            ? `Import milestone to Summary under "${scopeTitle}" (% Actual changed)`
             : `Import to Summary under "${scopeTitle}" (Start reached by Calc % Plan date ${formatUsShortDate(cutoffIso)})`
         });
       }
