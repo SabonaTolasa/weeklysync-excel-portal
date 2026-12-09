@@ -7645,6 +7645,8 @@ function recalculateMainTaskRollups(rawRows) {
     if (maxFinish && finishCol) {
       node.row[finishCol] = formatIsoToMsProjectDate(toLocalIsoDate(maxFinish));
     }
+    // Display MS Project calendar-span working days (Start -> Finish) in the parent DAYS column
+    // (e.g., 475, 342, 5, 12, 10) while keeping effortDays / overallActivityDays (14512) for % rollups
     const existingParentDur = durCol ? parseFloat(String(node.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
     const spanWorkDays = (minStart && maxFinish && maxFinish >= minStart)
       ? Math.max(1, countMainExcelWorkDays(minStart, maxFinish))
@@ -8533,7 +8535,7 @@ function colIndexToExcelLetter(colIdxZeroBased) {
   }
   return s;
 }
-async async function exportExactCbsWorkbookWithDropdowns() {
+async function exportExactCbsWorkbookWithDropdowns() {
   const filename = `CBE_CBS_Upgrade_Report_${new Date().toISOString().slice(0, 10)}.xlsx`;
   if (!window.ExcelJS && typeof ensureExternalVisualLibraries === "function") {
     ensureExternalVisualLibraries();
@@ -8552,9 +8554,15 @@ async async function exportExactCbsWorkbookWithDropdowns() {
           properties: { outlineLevelRow: 7 }
         });
         const wbsNodes = recalculateMainTaskRollups(rawRows);
-        const baseCols = rawRows.length > 0 ? Object.keys(rawRows[0]) : ["Task Name", "Duration", "Start", "Finish", "% Actual Complete", "%Plan complete"];
-        const hasStatusCol = baseCols.some((c) => /status|variance/i.test(c));
-        const exportCols = hasStatusCol ? [...baseCols] : [...baseCols, "Status / Variance"];
+        const rawCols = rawRows.length > 0
+          ? Object.keys(rawRows[0]).filter((k) => !String(k).startsWith("_"))
+          : ["Task Name", "Duration", "Start", "Finish", "% Actual Complete", "%Plan complete"];
+        const durCol = rawCols.find((k) => /duration/i.test(k));
+        const finishCol = rawCols.find((k) => /^finish|^end/i.test(k));
+        const sampleActualCol = wbsNodes[0]?.actualCol || rawCols.find((k) => /%\s*compl|actual/i.test(k));
+        const samplePlanCol = wbsNodes[0]?.planCol || rawCols.find((k) => /%\s*plan/i.test(k));
+        const hasStatusCol = rawCols.some((c) => /status|variance/i.test(c));
+        const exportCols = hasStatusCol ? [...rawCols] : [...rawCols, "Status"];
         const totalCols = exportCols.length;
         const lastColLetter = colIndexToExcelLetter(totalCols - 1);
         // Title Banner Row 1 & Row 2
@@ -8573,12 +8581,15 @@ async async function exportExactCbsWorkbookWithDropdowns() {
         r2.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
         ws.getRow(2).height = 20;
         ws.getRow(3).height = 8;
-        // Header Row 4
+        // Header Row 4 (matching Main Excel table labels: Days, % Planned, % Actual, Status)
         const headerRow = ws.getRow(4);
         headerRow.height = 24;
         exportCols.forEach((colName, cIdx) => {
           const cell = headerRow.getCell(cIdx + 1);
-          cell.value = colName;
+          let headerLabel = colName === durCol ? "Days" : colName;
+          if (colName === samplePlanCol) headerLabel = "% Planned";
+          else if (colName === sampleActualCol) headerLabel = "% Actual";
+          cell.value = headerLabel;
           cell.font = { name: "Calibri", size: 10.5, bold: true, color: { argb: "FFFFFFFF" } };
           cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF842580" } };
           cell.alignment = {
@@ -8596,8 +8607,8 @@ async async function exportExactCbsWorkbookWithDropdowns() {
         // AutoFilter on header row
         ws.autoFilter = `A4:${lastColLetter}4`;
         const statusColIdx = exportCols.findIndex((c) => /status|variance/i.test(c));
-        const actualColIdx = exportCols.findIndex((c) => /%\s*compl|actual/i.test(c));
-        const planColIdx = exportCols.findIndex((c) => /%\s*plan/i.test(c));
+        const actualColIdx = exportCols.findIndex((c) => c === sampleActualCol || /%\s*compl|actual/i.test(c));
+        const planColIdx = exportCols.findIndex((c) => c === samplePlanCol || /%\s*plan/i.test(c));
         const ownerColIdx = exportCols.findIndex((c) => /owner|responsible|assigned/i.test(c));
         const uniqueOwners = [
           ...new Set(
@@ -8639,44 +8650,47 @@ async async function exportExactCbsWorkbookWithDropdowns() {
           const expPastOnTrack = Boolean(
             expFinishDt && expFinishDt <= expCutoffDt && node.planNum > 0 && node.actualNum >= node.planNum - 1e-6
           );
-          const derivedStatus =
-            ((node.actualNum === 100 && (isNaN(node.planNum) || node.planNum === 100)) || expLeavesDone || expPastOnTrack)
-              ? "Completed"
-              : node.variance !== null && node.variance < 0
-              ? "Behind Plan"
-              : node.variance !== null && node.variance > 0
-              ? "Ahead of Plan"
-              : node.actualNum > 0
-              ? "In Progress"
-              : "Scheduled";
+          let derivedStatus = "Scheduled";
+          if ((node.actualNum === 100 && (isNaN(node.planNum) || node.planNum === 100)) || expLeavesDone || expPastOnTrack) {
+            derivedStatus = "Completed";
+          } else if (
+            node.variance !== null &&
+            node.variance < 0 &&
+            Math.abs(node.variance) >= 0.01 &&
+            formatAtMostTwoDecimals(Math.abs(node.variance)) !== "0"
+          ) {
+            derivedStatus = `Behind (-${formatAtMostTwoDecimals(Math.abs(node.variance))}%)`;
+          } else if (
+            node.variance !== null &&
+            node.variance > 0 &&
+            Math.abs(node.variance) >= 0.01 &&
+            formatAtMostTwoDecimals(Math.abs(node.variance)) !== "0"
+          ) {
+            derivedStatus = `Ahead (+${formatAtMostTwoDecimals(node.variance)}%)`;
+          } else if (node.actualNum > 0) {
+            derivedStatus = "In Progress";
+          }
           exportCols.forEach((colName, cIdx) => {
             const cell = row.getCell(cIdx + 1);
-            let val = colName === "Status / Variance" && !hasStatusCol ? derivedStatus : (node.row[colName] ?? "");
+            let val = colName === "Status" && !hasStatusCol ? derivedStatus : (node.row[colName] ?? "");
             if (cIdx === 0) {
               val = `${"   ".repeat(node.level || 0)}${String(val).trim()}`;
               cell.alignment = { vertical: "middle", horizontal: "left" };
             } else {
               cell.alignment = { vertical: "middle", horizontal: "center" };
-              if (cIdx === actualColIdx && !isNaN(node.actualNum)) {
+              if (colName === durCol) {
+                const cleanDur = Number(formatDurationNumber(val));
+                val = !isNaN(cleanDur) ? cleanDur : val;
+              } else if (cIdx === actualColIdx && !isNaN(node.actualNum)) {
                 val = !node.hasChildren
                   ? Math.round(node.actualNum)
                   : Number(node.actualNum.toFixed(2));
-                if (/%/.test(String(colName))) {
-                  val = Number(val);
-                }
               } else if (cIdx === planColIdx && !isNaN(node.planNum)) {
                 val = !node.hasChildren
                   ? Math.round(node.planNum)
                   : Number(node.planNum.toFixed(2));
-                if (/%/.test(String(colName))) {
-                  val = Number(val);
-                }
-              } else if (/status|variance/i.test(colName) && node.variance !== null && !isNaN(node.variance)) {
-                const absVar = formatAtMostTwoDecimals(Math.abs(node.variance));
-                if (Math.abs(node.variance) >= 0.01 && absVar !== "0") {
-                  if (node.variance < 0) val = `Behind (-${absVar}%)`;
-                  else if (node.variance > 0) val = `Ahead (+${absVar}%)`;
-                }
+              } else if (/status|variance/i.test(colName) && hasStatusCol) {
+                val = derivedStatus;
               }
             }
             cell.value = val;
@@ -8688,7 +8702,7 @@ async async function exportExactCbsWorkbookWithDropdowns() {
             };
             if (node.hasChildren) {
               cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3E8F3" } };
-            } else if (derivedStatus === "Behind Plan") {
+            } else if (derivedStatus.startsWith("Behind")) {
               cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFDECEC" } };
             }
             cell.border = {
@@ -8698,7 +8712,7 @@ async async function exportExactCbsWorkbookWithDropdowns() {
               right: { style: "thin", color: { argb: "FFE5E7EB" } }
             };
           });
-          // Native Excel Dropdown on Status / Variance column
+          // Native Excel Dropdown on Status column
           if (statusColIdx !== -1) {
             const statusCell = row.getCell(statusColIdx + 1);
             const curStatusText = String(statusCell.value || "").trim();
@@ -8723,11 +8737,10 @@ async async function exportExactCbsWorkbookWithDropdowns() {
               showErrorMessage: false
             };
           }
-          // Native Excel Dropdown on % Actual and % Planned columns (0 to 100)
+          // Native Excel Dropdown on % Actual and % Planned columns
           [actualColIdx, planColIdx].forEach((pIdx) => {
             if (pIdx !== -1) {
-              const pctCell = row.getCell(pIdx + 1);
-              pctCell.dataValidation = {
+              row.getCell(pIdx + 1).dataValidation = {
                 type: "list",
                 allowBlank: true,
                 showInputMessage: true,
@@ -8821,8 +8834,18 @@ async async function exportExactCbsWorkbookWithDropdowns() {
       console.warn("ExcelJS formatted export fallback to SheetJS:", err);
     }
   }
-  // Fallback to SheetJS if ExcelJS hasn't finished loading
-  exportWorkbookToXlsx(state.sheets, filename);
+  // Fallback to SheetJS if ExcelJS hasn't finished loading (strip internal _ keys)
+  const cleanSheetsForFallback = {};
+  for (const [shName, rows] of Object.entries(state.sheets || {})) {
+    cleanSheetsForFallback[shName] = (rows || []).map((r) => {
+      const clean = {};
+      Object.keys(r || {}).forEach((k) => {
+        if (!String(k).startsWith("_")) clean[k] = r[k];
+      });
+      return clean;
+    });
+  }
+  exportWorkbookToXlsx(cleanSheetsForFallback, filename);
 }
 const MAIN_EXCEL_SEVEN_SCOPES = [
   { code: "1.1.1", label: "1.1.1 Transact Main", shortLabel: "1.1.1 Transact Main", matchRegex: /^1\.1\.1\b|transact\s*main/i },
