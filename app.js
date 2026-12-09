@@ -7212,40 +7212,37 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
       }
     });
   });
-  // Also surface any manually edited Main Excel row under a defined scope by resolving
-  // to the direct first-level child milestone under that scope (e.g., 1.4.1.1 Project Initiation)
-  wbsNodes.forEach((node) => {
-    if (!node || node.level === 0 || !node.row?._actualChangedByEditor) return;
-    const matchedScope = definedScopes.find(({ node: sRoot }) => {
-      if (node.index === sRoot.index) return true;
-      let p = node.parentIndex;
-      while (typeof p === "number" && p >= 0 && wbsNodes[p]) {
-        if (p === sRoot.index) return true;
-        p = wbsNodes[p]?.parentIndex ?? -1;
-      }
-      return false;
-    });
-    if (!matchedScope) return;
-    let targetMilestoneNode = node;
-    let curN = node;
-    while (typeof curN.parentIndex === "number" && curN.parentIndex >= 0 && wbsNodes[curN.parentIndex]) {
-      if (curN.parentIndex === matchedScope.node.index) {
-        targetMilestoneNode = curN;
-        break;
-      }
-      curN = wbsNodes[curN.parentIndex];
-    }
-    if (seenNodes.has(targetMilestoneNode.index)) return;
-    if (isMainNodeAlreadyImportedToSummary(targetMilestoneNode, matchedScope.scopeTitle)) return;
-    const msTitle = String(targetMilestoneNode.row?.[targetMilestoneNode.taskCol] || "").trim();
-    if (!msTitle) return;
-    seenNodes.add(targetMilestoneNode.index);
-    results.push({
-      scope: matchedScope.scopeTitle,
-      milestone: msTitle,
-      mainNodeIndex: targetMilestoneNode.index,
-      canDirectImport: true,
-      reason: `Import first-child milestone to Summary under "${matchedScope.scopeTitle}" (% Actual changed)`
+  // Also surface any first-child milestone under a defined scope (such as 1.4.1.1 Project Initiation)
+  // that has a non-zero % Actual or manual edit and is not currently present in Summary.
+  definedScopes.forEach(({ node: scopeNode, scopeTitle }) => {
+    const firstLevelChildren = wbsNodes.filter((c) => c.parentIndex === scopeNode.index);
+    firstLevelChildren.forEach((childNode) => {
+      if (seenNodes.has(childNode.index)) return;
+      if (isMainNodeAlreadyImportedToSummary(childNode, scopeTitle)) return;
+      const msTitle = String(childNode.row?.[childNode.taskCol] || "").trim();
+      if (!msTitle) return;
+      const hasDescAct = wbsNodes.some((d) => {
+        if (d.hasChildren) return false;
+        let p = d.parentIndex;
+        while (typeof p === "number" && p >= 0 && wbsNodes[p]) {
+          if (p === childNode.index) return true;
+          p = wbsNodes[p]?.parentIndex ?? -1;
+        }
+        return false;
+      });
+      const hasAnyActualOrEdit =
+        Boolean(childNode.row?._actualChangedByEditor) ||
+        Number(childNode.actualNum || 0) > 0 ||
+        (hasDescAct && Number(childNode.actualNum || 0) > 0);
+      if (!hasAnyActualOrEdit) return;
+      seenNodes.add(childNode.index);
+      results.push({
+        scope: scopeTitle,
+        milestone: msTitle,
+        mainNodeIndex: childNode.index,
+        canDirectImport: true,
+        reason: `Import first-child milestone to Summary under "${scopeTitle}" (% Actual changed)`
+      });
     });
   });
   return results;
