@@ -5530,8 +5530,8 @@ function injectCommentsSection() {
   homeSec.appendChild(card);
   document.getElementById("postCommentForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const authorName = state.user?.name || "Team Member";
-    const authorRole = state.user?.role || "Team Member";
+    const authorName = state.user?.name || "Team";
+    const authorRole = state.user?.role || "Team";
     const text = document.getElementById("commentTextInput").value.trim();
     const wbsRef = document.getElementById("commentWbsRefSelect").value;
     if (!text) return;
@@ -5585,7 +5585,7 @@ function renderCommentsList() {
     return;
   }
   const currentUserName = state.user?.name || "Member";
-  const currentUserRole = state.user?.role || "Team Member";
+  const currentUserRole = state.user?.role || "Team";
   const reactionEmojis = ["👍", "👏", "✅", "⚠️"];
   listEl.innerHTML = "";
   state.comments.forEach((c, idx) => {
@@ -5863,9 +5863,9 @@ function openUserManagementModal() {
               <div class="col-8 col-md-4">
                 <label class="form-label small text-muted fw-semibold mb-1">Assigned Role</label>
                 <select id="newUserRoleSelect" class="form-select form-select-sm">
+                  <option value="Team" selected>Team (View Only)</option>
                   <option value="Manager">Manager (Modify & Approve)</option>
                   <option value="VP">VP / Director (View Only)</option>
-                  <option value="Team Member">Team Member (View Only)</option>
                   <option value="Developer">Developer (Full Admin)</option>
                 </select>
               </div>
@@ -5928,16 +5928,19 @@ function renderUsersRegistryTable() {
   const tbody = document.getElementById("usersRegistryTableBody");
   if (!tbody) return;
   tbody.innerHTML = "";
+  const formatRoleDisplay = (r) => (String(r || "").trim() === "Team Member" ? "Team" : (r || "Team"));
   state.usersRegistry.forEach((u, idx) => {
     const tr = document.createElement("tr");
     const statusBadge = u.mustChangePassword
       ? `<span class="badge text-bg-warning">Default (${DEFAULT_TEMP_PASSWORD})</span>`
       : `<span class="badge text-bg-success">Custom Password Set</span>`;
+    const displayRole = formatRoleDisplay(u.role);
     tr.innerHTML = `
       <td class="fw-semibold">${u.username}</td>
-      <td>${u.role}</td>
+      <td>${displayRole}</td>
       <td>${statusBadge}</td>
-      <td class="d-flex gap-1">
+      <td class="d-flex gap-1 text-nowrap">
+        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-role-idx="${idx}" title="Change role without resetting password">Role</button>
         <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-reset-idx="${idx}" title="Reset to ${DEFAULT_TEMP_PASSWORD}">Reset</button>
         ${
           u.username.toLowerCase() !== "sabona"
@@ -5946,6 +5949,41 @@ function renderUsersRegistryTable() {
         }
       </td>
     `;
+    tr.querySelector("[data-role-idx]")?.addEventListener("click", async () => {
+      const currentRole = formatRoleDisplay(state.usersRegistry[idx].role);
+      const entered = prompt(
+        `Change role for "${u.username}" (existing password will NOT be reset):
+Enter one of: Team, Manager, VP, Developer`,
+        currentRole
+      );
+      if (!entered || !entered.trim()) return;
+      const clean = entered.trim().toLowerCase();
+      let nextRole = null;
+      if (clean === "team" || clean === "team member") nextRole = "Team";
+      else if (clean === "manager") nextRole = "Manager";
+      else if (clean === "vp" || clean === "director" || clean === "vp / director") nextRole = "VP";
+      else if (clean === "developer" || clean === "admin") nextRole = "Developer";
+      if (!nextRole) {
+        alert('Invalid role. Please enter "Team", "Manager", "VP", or "Developer".');
+        return;
+      }
+      if (nextRole === currentRole) return;
+      // Preserve password, mustChangePassword, and passwordUpdatedAt untouched
+      state.usersRegistry[idx].role = nextRole;
+      saveUsersRegistryLocal();
+      if (state.user && state.user.name.trim().toLowerCase() === u.username.trim().toLowerCase()) {
+        state.user.role = nextRole;
+        localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
+        applySessionUI();
+      }
+      markUnsaved(true);
+      renderUsersRegistryTable();
+      try {
+        await publishPortalStateToCloud(state.user?.name || "Sabona");
+        await syncWorkbookToJavaBackend();
+        markUnsaved(false);
+      } catch (_) {}
+    });
     tr.querySelector("[data-reset-idx]")?.addEventListener("click", async () => {
       state.usersRegistry[idx].password = DEFAULT_TEMP_PASSWORD;
       state.usersRegistry[idx].mustChangePassword = true;
