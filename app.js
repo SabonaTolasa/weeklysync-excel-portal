@@ -857,7 +857,7 @@ function startTenMinuteInactivityWatcher() {
   }, 15000);
 }
 /* ==================== 10. EXECUTIVE MILESTONE PROGRESS TRACKER (BEFORE WBS REPORT) ==================== */
-const MILESTONE_TOTAL_PROJECT_DAYS = 14342;
+const MILESTONE_TOTAL_PROJECT_DAYS = 14512;
 const MILESTONE_TRACKER_KEY = "__WEEKLYSYNC_MILESTONE_TRACKER__";
 let milestoneBarChartInstance = null;
 let milestonePieChartInstance = null;
