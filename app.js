@@ -4116,8 +4116,16 @@ function renderProjectSlideDeck() {
       if (isPctValField) {
         el.addEventListener("focus", () => {
           const stripped = el.textContent.replace(/%/g, "").trim();
-          if (stripped !== el.textContent.trim()) {
+          const num = parseFloat(stripped);
+          if (stripped === "" || (!isNaN(num) && num === 0)) {
+            el.textContent = "";
+          } else {
             el.textContent = stripped;
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
           }
         });
       }
@@ -4774,7 +4782,8 @@ function formatIsoToMsProjectDate(isoStr) {
 function attachZeroAutoClear(el) {
   el.addEventListener("focus", () => {
     const raw = el.textContent.trim();
-    if (raw === "0" || raw === "0%" || raw === "0.0%") {
+    const num = parseFloat(raw.replace(/%/g, "").trim());
+    if (raw === "" || (!isNaN(num) && num === 0)) {
       el.textContent = "";
     } else {
       const range = document.createRange();
