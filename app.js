@@ -2098,6 +2098,7 @@ function renderMilestoneTracker() {
         scope.milestones.forEach((item, idx) => {
           item.sno = idx + 1;
         });
+        _lastMismatchSignature = "";
         saveMilestoneTrackerLocal();
         markUnsaved(true);
         renderMilestoneTracker();
@@ -7000,15 +7001,18 @@ function isMainNodeAlreadyImportedToSummary(node, scopeTitle) {
   const rawTitle = String(node.row?.[node.taskCol] || "").trim();
   const normNode = normalizeMilestoneLabelForMatch(rawTitle);
   if (!normNode) return false;
-  return (state.milestoneTracker?.scopes || []).some((sc) => {
-    const sameScope = !scopeTitle || sc.title.trim().toLowerCase() === String(scopeTitle).trim().toLowerCase();
-    return (sc.milestones || []).some((ms) => {
+  const scopes = state.milestoneTracker?.scopes || [];
+  const matchingScopes = scopeTitle
+    ? scopes.filter((sc) => sc.title.trim().toLowerCase() === String(scopeTitle).trim().toLowerCase())
+    : scopes;
+  const pool = matchingScopes.length > 0 ? matchingScopes : scopes;
+  return pool.some((sc) =>
+    (sc.milestones || []).some((ms) => {
       const normMs = normalizeMilestoneLabelForMatch(ms.name);
       if (!normMs) return false;
-      const matchesName = normMs === normNode || normMs.includes(normNode) || normNode.includes(normMs);
-      return matchesName && (sameScope || normMs === normNode);
-    });
-  });
+      return normMs === normNode || normMs.includes(normNode) || normNode.includes(normMs);
+    })
+  );
 }
 function getDefinedMainExcelScopeRoots(wbsNodes) {
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
@@ -7885,9 +7889,10 @@ function renderActiveTable() {
             } else if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
               state.sheets[state.activeSheet][node.index][col] = formatted;
               state.sheets[state.activeSheet][node.index]._actualChangedByEditor = true;
+              _lastMismatchSignature = "";
               markUnsaved(true);
               renderWorkspace();
-              warnManagerIfSummaryMainMismatch(false);
+              warnManagerIfSummaryMainMismatch(true);
             }
           });
         }
