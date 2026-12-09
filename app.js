@@ -6949,6 +6949,21 @@ function syncAllSummaryMilestonesToMainExcel() {
       }
     });
   });
+  // Clear unimported manual % Actual edits on Main Excel leaf rows when syncing to Summary
+  const refreshedNodes = recalculateMainTaskRollups(rawRows);
+  refreshedNodes.forEach((node) => {
+    if (!node || node.hasChildren || !node.row?._actualChangedByEditor) return;
+    const scopeTitle = resolveSpecificSummaryScopeForMainNode(node, refreshedNodes);
+    const matchedMs = (state.milestoneTracker?.scopes || [])
+      .filter((sc) => sc.title.trim().toLowerCase() === scopeTitle.trim().toLowerCase())
+      .flatMap((sc) => sc.milestones || [])
+      .some((ms) => findMatchingMainExcelMilestoneNode(refreshedNodes, scopeTitle, ms.name)?.index === node.parentIndex);
+    if (!matchedMs && node.actualCol) {
+      node.row[node.actualCol] = "0";
+      delete node.row._actualChangedByEditor;
+    }
+  });
+  recalculateMainTaskRollups(rawRows);
 }
 function resolveSpecificSummaryScopeForMainNode(node, wbsNodes) {
   if (!node) return "Main Bank";
@@ -7185,6 +7200,40 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
             : `Import to Summary under "${scopeTitle}" (Start reached by Calc % Plan date ${formatUsShortDate(cutoffIso)})`
         });
       }
+    });
+  });
+  // Also surface any manually edited Main Excel row (e.g., 1.4.1.1 Project Initiation = 0.21)
+  // that is not aligned to a Summary milestone so it can be imported under its specific scope
+  // and cleared/reconciled during sync.
+  wbsNodes.forEach((node) => {
+    if (!node || node.level === 0 || seenNodes.has(node.index)) return;
+    if (!node.row?._actualChangedByEditor) return;
+    const rawTitle = String(node.row?.[node.taskCol] || "").trim();
+    if (!rawTitle) return;
+    const specificScope = resolveSpecificSummaryScopeForMainNode(node, wbsNodes);
+    if (isMainNodeAlreadyImportedToSummary(node, specificScope)) return;
+    let importTargetIdx = node.index;
+    let ancIdx = node.parentIndex;
+    while (typeof ancIdx === "number" && ancIdx >= 0 && wbsNodes[ancIdx]) {
+      const ancTitle = String(wbsNodes[ancIdx]?.row?.[wbsNodes[ancIdx]?.taskCol] || "").trim();
+      const isTopScopeRoot = /^(?:1\.1\.1|1\.1\.2|1\.2\.1|1\.2\.2|1\.3|1\.4\.1|1\.4\.2)\b/i.test(ancTitle);
+      if (isTopScopeRoot) {
+        const directChildUnderScope = wbsNodes.find((c) => c.parentIndex === ancIdx);
+        if (directChildUnderScope) {
+          importTargetIdx = directChildUnderScope.index;
+        }
+        break;
+      }
+      ancIdx = wbsNodes[ancIdx]?.parentIndex ?? -1;
+    }
+    seenNodes.add(node.index);
+    results.push({
+      scope: specificScope,
+      milestone: rawTitle,
+      mainNodeIndex: importTargetIdx,
+      editedNodeIndex: node.index,
+      canDirectImport: true,
+      reason: `Import to Summary under "${specificScope}" (% Actual manually changed in Main Excel)`
     });
   });
   return results;
