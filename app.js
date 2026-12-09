@@ -1070,21 +1070,14 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
     const actualEffortDays = totalEffortDays * actualSpanRatio;
     totalPlannedDate = planDay >= fullSpanDays ? totalEffortDays : cleanPlanEffort;
     totalActualDate = actualEffortDays;
-    const denomPlanRaw = activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0;
+    const denomPlanRaw = planDay <= 0 ? 0 : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
     const denomActRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
-    const finishedFullOrAhead = actualDay >= fullSpanDays || actualDay > planDay;
-    plannedCompletedRaw = matchedMainPlanPctRaw !== null ? matchedMainPlanPctRaw : denomPlanRaw;
-    if (finishedFullOrAhead && denomActRaw > plannedCompletedRaw) {
-      actualCompletedRaw = denomActRaw;
-    } else if (actualDay >= planDay || Math.abs(totalActualDate - totalPlannedDate) < 1e-9) {
-      actualCompletedRaw = plannedCompletedRaw;
-    } else {
-      actualCompletedRaw = denomActRaw;
-    }
+    plannedCompletedRaw = planDay <= 0 ? 0 : denomPlanRaw;
+    actualCompletedRaw = denomActRaw;
   } else {
     totalPlannedDate = planDay * activities;
     totalActualDate = actualDay * activities;
-    plannedCompletedRaw = activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0;
+    plannedCompletedRaw = planDay <= 0 ? 0 : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
     actualCompletedRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
   }
   m._committedPlannedPct = plannedCompletedRaw;
@@ -7549,17 +7542,16 @@ function recalculateMainTaskRollups(rawRows) {
     } else if (!isNaN(existingDur) && existingDur > 0) {
       durDays = existingDur;
     }
-    if (typeof node.row._committedPlanPct !== "number" || isNaN(node.row._committedPlanPct)) {
-      const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
-      node.row._committedPlanPct = autoPlan !== null ? autoPlan : (!isNaN(node.planNum) ? Number(node.planNum) : 0);
+    const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
+    if (autoPlan !== null) {
+      node.row._committedPlanPct = autoPlan;
+    } else if (typeof node.row._committedPlanPct !== "number" || isNaN(node.row._committedPlanPct)) {
+      node.row._committedPlanPct = !isNaN(node.planNum) ? Number(node.planNum) : 0;
     }
     const planPct = (typeof node.row._draftPlanPct === "number" && !isNaN(node.row._draftPlanPct))
       ? Number(node.row._draftPlanPct)
       : Number(node.row._committedPlanPct);
     let actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
-    if (actualPct >= 90 && planPct >= 99.9) {
-      actualPct = 100;
-    }
     node.durDays = durDays;
     node.planNum = planPct;
     node.actualNum = actualPct;
