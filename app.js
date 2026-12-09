@@ -6944,7 +6944,7 @@ function syncAllSummaryMilestonesToMainExcel() {
       const actDiff = Math.abs(calc.actualCompleted - mainAct);
       const sameRoundedPlan = formatAtMostTwoDecimals(calc.plannedCompleted) === formatAtMostTwoDecimals(mainPlan);
       const sameRoundedAct = formatAtMostTwoDecimals(calc.actualCompleted) === formatAtMostTwoDecimals(mainAct);
-      if ((planDiff > 0.05 && !sameRoundedPlan) || (actDiff > 0.05 && !sameRoundedAct)) {
+      if ((planDiff > 0.01 && !sameRoundedPlan) || (actDiff > 0.01 && !sameRoundedAct) || (calc.actualCompleted === 0 && mainAct > 0)) {
         syncSummaryMilestoneToMainExcel(sc.title, ms);
       }
     });
@@ -7002,41 +7002,185 @@ function isMainNodeAlreadyImportedToSummary(node, scopeTitle) {
     });
   });
 }
+function getDefinedMainExcelScopeRoots(wbsNodes) {
+  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
+  const customTitles = getSelectedMainExcelScopeTitles();
+  const roots = [];
+  const seenIdx = new Set();
+  if (customTitles.length > 0) {
+    const lowerSet = new Set(customTitles.map((t) => t.toLowerCase()));
+    wbsNodes.forEach((n) => {
+      const rawT = String(n.row?.[n.taskCol] || "").trim();
+      const cleanT = rawT.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
+      if ((lowerSet.has(rawT.toLowerCase()) || lowerSet.has(cleanT.toLowerCase())) && !seenIdx.has(n.index)) {
+        seenIdx.add(n.index);
+        roots.push({
+          node: n,
+          scopeTitle: resolveSpecificSummaryScopeForMainNode(n, wbsNodes) || cleanT || rawT
+        });
+      }
+    });
+    return roots;
+  }
+  const defaultScopeDefs = [
+    { rx: /^1\.1\.1\b/i, scope: "Main Bank" },
+    { rx: /^1\.1\.2\b/i, scope: "Subsidiary Bank" },
+    { rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
+    { rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
+    { rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
+    { rx: /^1\.4\.1\b/i, scope: "OCP Main" },
+    { rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
+  ];
+  defaultScopeDefs.forEach((def) => {
+    const hit = wbsNodes.find((n) => def.rx.test(String(n.row?.[n.taskCol] || "").trim()));
+    if (hit && !seenIdx.has(hit.index)) {
+      seenIdx.add(hit.index);
+      const existingSc = (state.milestoneTracker?.scopes || []).find(
+        (s) => s.title.trim().toLowerCase() === def.scope.toLowerCase()
+      );
+      roots.push({ node: hit, scopeTitle: existingSc ? existingSc.title : def.scope });
+    }
+  });
+  return roots;
+}
+function importMainNodeDirectlyToSummary(mainNodeIndex, targetScopeTitle) {
+  const rawRows = state.sheets?.[state.activeSheet] || [];
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return false;
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
+  const node = wbsNodes[mainNodeIndex];
+  if (!node) return false;
+  const cols = Object.keys(rawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
+  const durCol = cols.find((k) => /duration/i.test(k));
+  const startCol = cols.find((k) => /^start/i.test(k));
+  const finishCol = cols.find((k) => /^finish|^end/i.test(k));
+  const scopeTitle = String(targetScopeTitle || "").trim() || resolveSpecificSummaryScopeForMainNode(node, wbsNodes);
+  let scopeObj = (state.milestoneTracker?.scopes || []).find(
+    (s) => s.title.trim().toLowerCase() === scopeTitle.toLowerCase()
+  );
+  if (!scopeObj) {
+    scopeObj = { id: `scope-${Date.now()}`, title: scopeTitle, milestones: [] };
+    state.milestoneTracker.scopes.push(scopeObj);
+  }
+  const rawTitle = String(node.row?.[node.taskCol] || "").trim();
+  const cleanName = rawTitle.replace(/^\d+(?:\.\d+)*\s+/, "").trim() || rawTitle;
+  const normTarget = normalizeMilestoneLabelForMatch(cleanName);
+  const alreadyInScope = (scopeObj.milestones || []).some((m) => {
+    const nm = normalizeMilestoneLabelForMatch(m.name);
+    return nm && normTarget && (nm === normTarget || nm.includes(normTarget) || normTarget.includes(nm));
+  });
+  if (alreadyInScope) return true;
+  const descendants = [];
+  const queue = wbsNodes.filter((c) => c.parentIndex === node.index);
+  while (queue.length > 0) {
+    const curr = queue.shift();
+    descendants.push(curr);
+    wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
+  }
+  const leaves = descendants.filter((d) => !d.hasChildren);
+  const actsCount = leaves.length > 0 ? leaves.length : 1;
+  const startIso = parseMsProjectDateToIso(node.row?.[startCol]) || "2026-10-16";
+  const finishIso = parseMsProjectDateToIso(node.row?.[finishCol]) || startIso;
+  const spanDays = Math.max(1, countWorkingDaysMonToFri(startIso, finishIso)) || Number(node.durDays) || 10;
+  const cutoffIso = resolveFinishSoFarIso(finishIso, finishIso);
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const liveOv = Number(state.overallProjectActivityDays);
+  const activeDenom = !isNaN(liveOv) && liveOv > 0 ? liveOv : denom;
+  let actualDayOverride;
+  if (Number(node.actualNum || 0) > 0 && activeDenom > 0) {
+    const totalEffort = Number(node.durDays) || spanDays * actsCount;
+    const earnedEffort = (Number(node.actualNum) / 100) * activeDenom;
+    actualDayOverride = Number(Math.max(0, (earnedEffort / Math.max(1, totalEffort)) * spanDays).toFixed(2));
+  }
+  const newMs = {
+    sno: (scopeObj.milestones || []).length + 1,
+    name: cleanName,
+    durationDays: spanDays,
+    activities: actsCount,
+    start: startIso,
+    finish: finishIso,
+    finishSoFar: cutoffIso,
+    today: typeof actualDayOverride === "number" ? addWorkingDaysMonToFri(startIso, Math.round(actualDayOverride)) : cutoffIso
+  };
+  if (typeof actualDayOverride === "number") {
+    newMs.actualDayOverride = actualDayOverride;
+  }
+  reconcileMilestoneEffortFromMainExcel(scopeObj.title, newMs, wbsNodes);
+  scopeObj.milestones.push(newMs);
+  delete node.row._actualChangedByEditor;
+  descendants.forEach((d) => {
+    if (d.row) delete d.row._actualChangedByEditor;
+  });
+  saveMilestoneTrackerLocal();
+  markUnsaved(true);
+  return true;
+}
 function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
   const cols = rawRows?.[0] ? Object.keys(rawRows[0]).filter((k) => !String(k).startsWith("_")) : [];
   const startCol = cols.find((k) => /^start/i.test(k));
-  const [ry, rm, rd] = getEffectiveReportingCutoffIso().split("-").map(Number);
+  const cutoffIso = state.milestoneTracker?.pendingPlannedCutoffDate || getEffectiveReportingCutoffIso();
+  const [ry, rm, rd] = cutoffIso.split("-").map(Number);
   const cutoffDt = new Date(ry || 2026, (rm || 12) - 1, rd || 9);
+  const definedScopes = getDefinedMainExcelScopeRoots(wbsNodes);
   const results = [];
-  wbsNodes.forEach((node) => {
-    if (!node || node.level === 0) return;
-    const rawTitle = String(node.row?.[node.taskCol] || "").trim();
-    if (!rawTitle) return;
-    const isBroadContainer = /^(?:1\.1|1\.1\.1|1\.1\.2|1\.2|1\.2\.1|1\.2\.2|1\.3|1\.4|1\.4\.1|1\.4\.2)\b/i.test(rawTitle);
-    const specificScope = resolveSpecificSummaryScopeForMainNode(node, wbsNodes);
-    if (isMainNodeAlreadyImportedToSummary(node, specificScope)) return;
-    const manualActualChanged = Boolean(node.row?._actualChangedByEditor);
-    if (isBroadContainer && !manualActualChanged) return;
-    const descendants = [];
-    const queue = wbsNodes.filter((c) => c.parentIndex === node.index);
-    while (queue.length > 0) {
-      const curr = queue.shift();
-      descendants.push(curr);
-      wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
+  const seenNodes = new Set();
+  definedScopes.forEach(({ node: scopeNode, scopeTitle }) => {
+    const firstLevelChildren = wbsNodes.filter((c) => c.parentIndex === scopeNode.index);
+    const hasEditedDescendant = (parentIdx) => {
+      const q = wbsNodes.filter((c) => c.parentIndex === parentIdx);
+      while (q.length > 0) {
+        const cur = q.shift();
+        if (cur.row?._actualChangedByEditor) return true;
+        wbsNodes.filter((c) => c.parentIndex === cur.index).forEach((gc) => q.push(gc));
+      }
+      return false;
+    };
+    if (firstLevelChildren.length === 0) {
+      if (seenNodes.has(scopeNode.index)) return;
+      seenNodes.add(scopeNode.index);
+      if (isMainNodeAlreadyImportedToSummary(scopeNode, scopeTitle)) return;
+      const rawTitle = String(scopeNode.row?.[scopeNode.taskCol] || "").trim();
+      const manualEdited = Boolean(scopeNode.row?._actualChangedByEditor);
+      const startDt = startCol ? parseMainExcelDate(scopeNode.row?.[startCol]) : null;
+      const startBegunByCalc = Boolean(startDt && startDt <= cutoffDt && Number(scopeNode.planNum || 0) > 0);
+      if (manualEdited || startBegunByCalc) {
+        results.push({
+          scope: scopeTitle,
+          milestone: rawTitle,
+          mainNodeIndex: scopeNode.index,
+          canDirectImport: true,
+          reason: manualEdited
+            ? `Import to Summary under "${scopeTitle}" (% Actual manually changed in Main Excel)`
+            : `Import to Summary under "${scopeTitle}" (Start reached by Calc % Plan date ${formatUsShortDate(cutoffIso)})`
+        });
+      }
+      return;
     }
-    const firstChildOrSelf = descendants.length > 0 ? descendants[0] : node;
-    const startCandidate = startCol ? (parseMainExcelDate(firstChildOrSelf?.row?.[startCol]) || parseMainExcelDate(node.row?.[startCol])) : null;
-    const startHasBegun = Boolean(startCandidate && startCandidate <= cutoffDt && Number(node.planNum || 0) > 0);
-    if (manualActualChanged || startHasBegun) {
-      results.push({
-        scope: specificScope,
-        milestone: rawTitle,
-        reason: manualActualChanged
-          ? `Import to Summary under "${specificScope}" (% Actual manually changed in Main Excel)`
-          : `Import to Summary under "${specificScope}" (Start date already begun; % Planned moved)`
-      });
-    }
+    firstLevelChildren.forEach((childNode) => {
+      if (seenNodes.has(childNode.index)) return;
+      seenNodes.add(childNode.index);
+      if (isMainNodeAlreadyImportedToSummary(childNode, scopeTitle)) return;
+      const rawTitle = String(childNode.row?.[childNode.taskCol] || "").trim();
+      if (!rawTitle) return;
+      const manualEdited = Boolean(childNode.row?._actualChangedByEditor) || hasEditedDescendant(childNode.index);
+      const grandChildren = wbsNodes.filter((gc) => gc.parentIndex === childNode.index);
+      const firstSub = grandChildren.length > 0 ? grandChildren[0] : childNode;
+      const startDt = startCol
+        ? (parseMainExcelDate(firstSub?.row?.[startCol]) || parseMainExcelDate(childNode.row?.[startCol]))
+        : null;
+      const startBegunByCalc = Boolean(startDt && startDt <= cutoffDt && Number(childNode.planNum || 0) > 0);
+      if (manualEdited || startBegunByCalc) {
+        results.push({
+          scope: scopeTitle,
+          milestone: rawTitle,
+          mainNodeIndex: childNode.index,
+          canDirectImport: true,
+          reason: manualEdited
+            ? `Import to Summary under "${scopeTitle}" (% Actual manually changed in Main Excel)`
+            : `Import to Summary under "${scopeTitle}" (Start reached by Calc % Plan date ${formatUsShortDate(cutoffIso)})`
+        });
+      }
+    });
   });
   return results;
 }
@@ -7195,8 +7339,24 @@ function warnManagerIfSummaryMainMismatch(forceShow = false) {
         if (it.reason) {
           tr.innerHTML = `
             <td class="fw-semibold text-nowrap">${it.scope}</td>
-            <td colspan="5" class="text-danger fw-semibold">${it.milestone} — ${it.reason}</td>
+            <td colspan="4" class="text-danger fw-semibold">${it.milestone} — ${it.reason}</td>
+            <td class="text-center text-nowrap">
+              ${it.canDirectImport ? `<button type="button" class="btn btn-sm btn-cbe-primary py-0 px-2 rounded-pill fw-semibold" data-import-main-idx="${it.mainNodeIndex}" data-import-scope="${it.scope}"><i class="bi bi-box-arrow-in-up me-1"></i>Import</button>` : ""}
+            </td>
           `;
+          const impBtn = tr.querySelector("[data-import-main-idx]");
+          if (impBtn) {
+            impBtn.addEventListener("click", () => {
+              const mIdx = Number(impBtn.dataset.importMainIdx);
+              const targetSc = impBtn.dataset.importScope;
+              if (importMainNodeDirectlyToSummary(mIdx, targetSc)) {
+                _lastMismatchSignature = "";
+                bootstrap.Modal.getInstance(modal)?.hide();
+                renderWorkspace();
+                setTimeout(() => warnManagerIfSummaryMainMismatch(true), 120);
+              }
+            });
+          }
         } else {
           tr.innerHTML = `
             <td class="fw-semibold text-nowrap">${it.scope}</td>
