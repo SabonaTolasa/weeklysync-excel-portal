@@ -1292,7 +1292,7 @@ function getMainExcelScopesAndMilestones(options = {}) {
   const scopeCandidates = [];
   const seenScopeIdx = new Set();
   const customSelectedTitles = getSelectedMainExcelScopeTitles();
-  if (mode === "selected" || (mode === "seven" && customSelectedTitles.length > 0)) {
+  if (customSelectedTitles.length > 0) {
     const selectedLower = new Set(customSelectedTitles.map((t) => t.toLowerCase()));
     allItems.forEach((it) => {
       if (selectedLower.has(it.rawTitle.toLowerCase()) || selectedLower.has(it.cleanName.toLowerCase())) {
@@ -7014,9 +7014,14 @@ function getDefinedMainExcelScopeRoots(wbsNodes) {
       const cleanT = rawT.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
       if ((lowerSet.has(rawT.toLowerCase()) || lowerSet.has(cleanT.toLowerCase())) && !seenIdx.has(n.index)) {
         seenIdx.add(n.index);
+        const matchedExisting = (state.milestoneTracker?.scopes || []).find((sc) => {
+          const a = normalizeMilestoneLabelForMatch(sc.title);
+          const b = normalizeMilestoneLabelForMatch(cleanT || rawT);
+          return sc.title.trim().toLowerCase() === cleanT.toLowerCase() || (a && b && a === b);
+        });
         roots.push({
           node: n,
-          scopeTitle: resolveSpecificSummaryScopeForMainNode(n, wbsNodes) || cleanT || rawT
+          scopeTitle: matchedExisting ? matchedExisting.title : (cleanT || rawT)
         });
       }
     });
