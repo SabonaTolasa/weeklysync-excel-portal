@@ -7638,7 +7638,6 @@ function recalculateMainTaskRollups(rawRows) {
       ? totalActDaysUnderParent
       : (lastChild?.durDays || 0);
     node.totalActivityDays = totalActDaysUnderParent;
-    node.durDays = effortDays;
     // Update Start and Finish based on sub-activities' date range when sub-activities exist
     if (minStart && startCol) {
       node.row[startCol] = formatIsoToMsProjectDate(toLocalIsoDate(minStart));
@@ -7646,9 +7645,15 @@ function recalculateMainTaskRollups(rawRows) {
     if (maxFinish && finishCol) {
       node.row[finishCol] = formatIsoToMsProjectDate(toLocalIsoDate(maxFinish));
     }
-    // Parent effort/rollup days equals the sum of child activity effort days (e.g., 4 x 10d = 40d)
-    if (durCol && effortDays > 0) {
-      node.row[durCol] = String(effortDays);
+    // Display MS Project calendar-span working days (Start -> Finish) in the parent DAYS column
+    // (e.g., 475, 342, 5, 12, 10) while keeping effortDays / overallActivityDays (14512) for % rollups
+    const existingParentDur = durCol ? parseFloat(String(node.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
+    const spanWorkDays = (minStart && maxFinish && maxFinish >= minStart)
+      ? Math.max(1, countMainExcelWorkDays(minStart, maxFinish))
+      : (!isNaN(existingParentDur) && existingParentDur > 0 ? existingParentDur : effortDays);
+    node.durDays = spanWorkDays;
+    if (durCol && spanWorkDays > 0) {
+      node.row[durCol] = String(spanWorkDays);
     }
     const fallbackDenom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
     const activeRollupDenom = overallActivityDays > 0 ? overallActivityDays : fallbackDenom;
