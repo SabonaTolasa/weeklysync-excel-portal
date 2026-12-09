@@ -520,6 +520,13 @@ function normalizeProjectSlide(p) {
       }
     ];
   }
+  applyOverallCumulativeToSlide(p);
+  p.kpiRows.forEach((row) => {
+    if (row && parseSlideNumberOrNull(row.planVal) !== null && parseSlideNumberOrNull(row.actualVal) !== null) {
+      recomputeSlideRowDeviation(row);
+    }
+  });
+  syncSlideKpisSummaryFromRows(p);
   return p;
 }
 const cloneData = (obj) => JSON.parse(JSON.stringify(obj));
@@ -4104,20 +4111,39 @@ function renderProjectSlideDeck() {
     });
     canvasEl.querySelectorAll("[data-krow-idx]").forEach((el) => {
       el.contentEditable = "true";
+      const key = el.dataset.krowKey;
+      const isPctValField = key === "planVal" || key === "actualVal" || key === "devVal";
+      if (isPctValField) {
+        el.addEventListener("focus", () => {
+          const stripped = el.textContent.replace(/%/g, "").trim();
+          if (stripped !== el.textContent.trim()) {
+            el.textContent = stripped;
+          }
+        });
+      }
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          el.blur();
+        }
+      });
       el.addEventListener("blur", () => {
         const idx = Number(el.dataset.krowIdx);
-        const key = el.dataset.krowKey;
-        if (p.kpiRows[idx] && p.kpiRows[idx][key] !== el.textContent.trim()) {
-          p.kpiRows[idx][key] = el.textContent.trim();
-          p.kpis = {
-            cumPlan: p.kpiRows[0]?.planVal || "0%",
-            cumActual: p.kpiRows[0]?.actualVal || "0%",
-            cumDeviation: p.kpiRows[0]?.devVal || "0%",
-            weeklyPlan: p.kpiRows[p.kpiRows.length - 1]?.planVal || "0%",
-            weeklyActual: p.kpiRows[p.kpiRows.length - 1]?.actualVal || "0%",
-            weeklyDeviation: p.kpiRows[p.kpiRows.length - 1]?.devVal || "0%"
-          };
-          markDraftModified();
+        const targetRow = p.kpiRows[idx];
+        if (!targetRow) return;
+        let nextVal = el.textContent.trim();
+        if (isPctValField && nextVal !== "") {
+          nextVal = formatSlidePctValue(nextVal);
+        }
+        const prevVal = targetRow[key];
+        targetRow[key] = nextVal;
+        if (key === "planVal" || key === "actualVal") {
+          recomputeSlideRowDeviation(targetRow);
+        }
+        syncSlideKpisSummaryFromRows(p);
+        if (prevVal !== nextVal || key === "planVal" || key === "actualVal") {
+          saveSlideDraftLocally(true);
+          renderProjectSlideDeck();
         }
       });
     });
@@ -4639,6 +4665,72 @@ function injectPreparePowerPointButton() {
   updateRolePowerPointButtons();
 }
 /* ==================== 3. DATE PICKER, DURATION & AUTO-CLEAR HELPERS ==================== */
+function formatSlidePctValue(rawVal) {
+  const cleanedStr = String(rawVal ?? "").replace(/%/g, "").trim();
+  if (!cleanedStr) return "";
+  const num = parseFloat(cleanedStr);
+  if (isNaN(num)) return String(rawVal ?? "").trim();
+  return `${formatAtMostTwoDecimals(num)}%`;
+}
+function parseSlideNumberOrNull(rawVal) {
+  const cleanedStr = String(rawVal ?? "").replace(/%/g, "").trim();
+  if (!cleanedStr) return null;
+  const num = parseFloat(cleanedStr);
+  return isNaN(num) ? null : num;
+}
+function recomputeSlideRowDeviation(rowObj) {
+  if (!rowObj || typeof rowObj !== "object") return;
+  const pNum = parseSlideNumberOrNull(rowObj.planVal);
+  const aNum = parseSlideNumberOrNull(rowObj.actualVal);
+  if (pNum !== null && aNum !== null) {
+    const devNum = Number((pNum - aNum).toFixed(2));
+    rowObj.devVal = `${formatAtMostTwoDecimals(devNum)}%`;
+    if (!rowObj.devLabel) rowObj.devLabel = "DEVIATION";
+  }
+}
+function syncSlideKpisSummaryFromRows(slideObj) {
+  if (!slideObj || !Array.isArray(slideObj.kpiRows) || slideObj.kpiRows.length === 0) return;
+  const firstRow = slideObj.kpiRows[0];
+  const lastRow = slideObj.kpiRows[slideObj.kpiRows.length - 1];
+  slideObj.kpis = {
+    cumPlan: firstRow?.planVal || "0%",
+    cumActual: firstRow?.actualVal || "0%",
+    cumDeviation: firstRow?.devVal || "0%",
+    weeklyPlan: lastRow?.planVal || "0%",
+    weeklyActual: lastRow?.actualVal || "0%",
+    weeklyDeviation: lastRow?.devVal || "0%"
+  };
+}
+function getOverallProgramPlanActualForSlides() {
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  let grandPlannedRaw = 0;
+  let grandActualRaw = 0;
+  (state.milestoneTracker?.scopes || []).forEach((scope) => {
+    (scope.milestones || []).forEach((m) => {
+      reconcileMilestoneEffortFromMainExcel(scope.title, m);
+      const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
+      grandPlannedRaw += denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
+      grandActualRaw += denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
+    });
+  });
+  const mainRawRows = state.sheets?.[state.activeSheet] || [];
+  const mainWbsNodes = Array.isArray(mainRawRows) && mainRawRows.length > 0 ? recalculateMainTaskRollups(mainRawRows) : [];
+  const mainRootNode = mainWbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum)) || mainWbsNodes.find((n) => n.level === 0);
+  const hasMainOverall = Boolean(mainRootNode && !isNaN(mainRootNode.planNum) && !isNaN(mainRootNode.actualNum));
+  const overallPlanNum = hasMainOverall ? Number(Number(mainRootNode.planNum).toFixed(2)) : Number(grandPlannedRaw.toFixed(2));
+  const overallActNum = hasMainOverall ? Number(Number(mainRootNode.actualNum).toFixed(2)) : Number(grandActualRaw.toFixed(2));
+  return { overallPlanNum, overallActNum };
+}
+function applyOverallCumulativeToSlide(slideObj) {
+  if (!slideObj || !Array.isArray(slideObj.kpiRows) || slideObj.kpiRows.length === 0) return;
+  const { overallPlanNum, overallActNum } = getOverallProgramPlanActualForSlides();
+  const cumRow = slideObj.kpiRows.find((r) => /cum/i.test(String(r?.planLabel || ""))) || slideObj.kpiRows[0];
+  if (!cumRow) return;
+  cumRow.planVal = `${formatAtMostTwoDecimals(overallPlanNum)}%`;
+  cumRow.actualVal = `${formatAtMostTwoDecimals(overallActNum)}%`;
+  recomputeSlideRowDeviation(cumRow);
+  syncSlideKpisSummaryFromRows(slideObj);
+}
 function formatAtMostTwoDecimals(val) {
   const num = Number(val);
   if (isNaN(num)) return String(val ?? "");
@@ -8193,10 +8285,16 @@ async function exportExactCbsWorkbookWithDropdowns() {
                 val = !node.hasChildren
                   ? Math.round(node.actualNum)
                   : Number(node.actualNum.toFixed(2));
+                if (/%/.test(String(colName))) {
+                  val = Number(val);
+                }
               } else if (cIdx === planColIdx && !isNaN(node.planNum)) {
                 val = !node.hasChildren
                   ? Math.round(node.planNum)
                   : Number(node.planNum.toFixed(2));
+                if (/%/.test(String(colName))) {
+                  val = Number(val);
+                }
               } else if (/status|variance/i.test(colName) && node.variance !== null && !isNaN(node.variance)) {
                 const absVar = formatAtMostTwoDecimals(Math.abs(node.variance));
                 if (Math.abs(node.variance) >= 0.01 && absVar !== "0") {
