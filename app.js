@@ -7013,11 +7013,11 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
     if (!node || node.level === 0) return;
     const rawTitle = String(node.row?.[node.taskCol] || "").trim();
     if (!rawTitle) return;
-    const isScopeCode = /^(?:1\.1\.1|1\.1\.2|1\.2\.1|1\.2\.2|1\.3|1\.4\.1|1\.4\.2)\b/i.test(rawTitle);
-    if (isScopeCode) return;
+    const isBroadContainer = /^(?:1\.1|1\.1\.1|1\.1\.2|1\.2|1\.2\.1|1\.2\.2|1\.3|1\.4|1\.4\.1|1\.4\.2)\b/i.test(rawTitle);
     const specificScope = resolveSpecificSummaryScopeForMainNode(node, wbsNodes);
     if (isMainNodeAlreadyImportedToSummary(node, specificScope)) return;
     const manualActualChanged = Boolean(node.row?._actualChangedByEditor);
+    if (isBroadContainer && !manualActualChanged) return;
     const descendants = [];
     const queue = wbsNodes.filter((c) => c.parentIndex === node.index);
     while (queue.length > 0) {
