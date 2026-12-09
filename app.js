@@ -7645,8 +7645,6 @@ function recalculateMainTaskRollups(rawRows) {
     if (maxFinish && finishCol) {
       node.row[finishCol] = formatIsoToMsProjectDate(toLocalIsoDate(maxFinish));
     }
-    // Display MS Project calendar-span working days (Start -> Finish) in the parent DAYS column
-    // (e.g., 475, 342, 5, 12, 10) while keeping effortDays / overallActivityDays (14512) for % rollups
     const existingParentDur = durCol ? parseFloat(String(node.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
     const spanWorkDays = (minStart && maxFinish && maxFinish >= minStart)
       ? Math.max(1, countMainExcelWorkDays(minStart, maxFinish))
@@ -8535,9 +8533,13 @@ function colIndexToExcelLetter(colIdxZeroBased) {
   }
   return s;
 }
-async function exportExactCbsWorkbookWithDropdowns() {
+async async function exportExactCbsWorkbookWithDropdowns() {
   const filename = `CBE_CBS_Upgrade_Report_${new Date().toISOString().slice(0, 10)}.xlsx`;
-  // Use ExcelJS if loaded so we get exact CBE purple/gold styling, WBS outline (+/-) collapse groups, AND native Excel Data Validation dropdowns
+  if (!window.ExcelJS && typeof ensureExternalVisualLibraries === "function") {
+    ensureExternalVisualLibraries();
+    await new Promise((r) => setTimeout(r, 800));
+  }
+  // Use ExcelJS so we get exact CBE purple/gold styling, WBS outline (+/-) collapse groups, AND native Excel Data Validation dropdowns
   if (window.ExcelJS) {
     try {
       const wb = new window.ExcelJS.Workbook();
@@ -8696,36 +8698,64 @@ async function exportExactCbsWorkbookWithDropdowns() {
               right: { style: "thin", color: { argb: "FFE5E7EB" } }
             };
           });
-          // Native Excel Dropdown on Status column
+          // Native Excel Dropdown on Status / Variance column
           if (statusColIdx !== -1) {
             const statusCell = row.getCell(statusColIdx + 1);
+            const curStatusText = String(statusCell.value || "").trim();
+            const statusOptions = [
+              "Completed",
+              "In Progress",
+              "Scheduled",
+              "Behind Plan",
+              "Ahead of Plan",
+              "Blocked"
+            ];
+            if (curStatusText && !statusOptions.includes(curStatusText)) {
+              statusOptions.unshift(curStatusText);
+            }
             statusCell.dataValidation = {
               type: "list",
               allowBlank: true,
-              formulae: ['"Completed,In Progress,Scheduled,Behind Plan,Ahead of Plan,Blocked"'],
-              showErrorMessage: true,
-              errorTitle: "Invalid Status",
-              error: "Select a valid status from the dropdown list."
+              showInputMessage: true,
+              promptTitle: "Status",
+              prompt: "Choose a status from the dropdown list.",
+              formulae: [`"${statusOptions.join(",")}"`],
+              showErrorMessage: false
             };
           }
-          // Native Excel Dropdown on % Actual Complete & %Plan complete columns
+          // Native Excel Dropdown on % Actual and % Planned columns (0 to 100)
           [actualColIdx, planColIdx].forEach((pIdx) => {
             if (pIdx !== -1) {
-              row.getCell(pIdx + 1).dataValidation = {
+              const pctCell = row.getCell(pIdx + 1);
+              pctCell.dataValidation = {
                 type: "list",
                 allowBlank: true,
-                formulae: ['"0%,10%,20%,25%,30%,40%,50%,60%,70%,75%,80%,90%,100%"']
+                showInputMessage: true,
+                promptTitle: "Progress %",
+                prompt: "Select or enter a percentage value (0–100).",
+                formulae: ['"0,10,20,25,30,40,50,60,70,75,80,90,100"'],
+                showErrorMessage: false
               };
             }
           });
           // Native Excel Dropdown on Owner / Responsible column if present
           if (ownerColIdx !== -1 && uniqueOwners.length > 0) {
-            const ownerList = uniqueOwners.join(",").slice(0, 240);
-            row.getCell(ownerColIdx + 1).dataValidation = {
-              type: "list",
-              allowBlank: true,
-              formulae: [`"${ownerList}"`]
-            };
+            const ownerList = uniqueOwners
+              .map((o) => String(o).replace(/,/g, " "))
+              .filter(Boolean)
+              .join(",")
+              .slice(0, 240);
+            if (ownerList) {
+              row.getCell(ownerColIdx + 1).dataValidation = {
+                type: "list",
+                allowBlank: true,
+                showInputMessage: true,
+                promptTitle: "Responsible Owner",
+                prompt: "Select an owner from the list.",
+                formulae: [`"${ownerList}"`],
+                showErrorMessage: false
+              };
+            }
           }
         });
         // Auto-fit column widths
