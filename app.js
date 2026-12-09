@@ -7067,8 +7067,19 @@ function importMainNodeDirectlyToSummary(mainNodeIndex, targetScopeTitle) {
   const rawRows = state.sheets?.[state.activeSheet] || [];
   if (!Array.isArray(rawRows) || rawRows.length === 0) return false;
   const wbsNodes = recalculateMainTaskRollups(rawRows);
-  const node = wbsNodes[mainNodeIndex];
+  let node = wbsNodes[mainNodeIndex];
   if (!node) return false;
+  // If a deeper descendant under a defined scope was targeted, walk up to the direct child of that scope
+  const scopeRoots = getDefinedMainExcelScopeRoots(wbsNodes);
+  const scopeIndices = new Set(scopeRoots.map((r) => r.node.index));
+  let cur = node;
+  while (typeof cur.parentIndex === "number" && cur.parentIndex >= 0 && wbsNodes[cur.parentIndex]) {
+    if (scopeIndices.has(cur.parentIndex)) {
+      node = cur;
+      break;
+    }
+    cur = wbsNodes[cur.parentIndex];
+  }
   const cols = Object.keys(rawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
   const durCol = cols.find((k) => /duration/i.test(k));
   const startCol = cols.find((k) => /^start/i.test(k));
@@ -7106,10 +7117,12 @@ function importMainNodeDirectlyToSummary(mainNodeIndex, targetScopeTitle) {
   const liveOv = Number(state.overallProjectActivityDays);
   const activeDenom = !isNaN(liveOv) && liveOv > 0 ? liveOv : denom;
   let actualDayOverride;
-  if (Number(node.actualNum || 0) > 0 && activeDenom > 0) {
-    const totalEffort = Number(node.durDays) || spanDays * actsCount;
-    const earnedEffort = (Number(node.actualNum) / 100) * activeDenom;
-    actualDayOverride = Number(Math.max(0, (earnedEffort / Math.max(1, totalEffort)) * spanDays).toFixed(2));
+  const effDur = Number(node.durDays) || spanDays;
+  if (Number(node.actualNum || 0) > 0 && activeDenom > 0 && effDur > 0 && actsCount > 0) {
+    const earnedActDays = (Number(node.actualNum) / 100) * activeDenom;
+    const perActDays = earnedActDays / actsCount;
+    const fracOfSpan = Math.min(1, Math.max(0, perActDays / effDur));
+    actualDayOverride = Number((fracOfSpan * spanDays).toFixed(2));
   }
   const newMs = {
     sno: (scopeObj.milestones || []).length + 1,
@@ -7202,38 +7215,40 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
       }
     });
   });
-  // Also surface any manually edited Main Excel row (e.g., 1.4.1.1 Project Initiation = 0.21)
-  // that is not aligned to a Summary milestone so it can be imported under its specific scope
-  // and cleared/reconciled during sync.
+  // Also surface any manually edited Main Excel row under a defined scope by resolving
+  // to the direct first-level child milestone under that scope (e.g., 1.4.1.1 Project Initiation)
   wbsNodes.forEach((node) => {
-    if (!node || node.level === 0 || seenNodes.has(node.index)) return;
-    if (!node.row?._actualChangedByEditor) return;
-    const rawTitle = String(node.row?.[node.taskCol] || "").trim();
-    if (!rawTitle) return;
-    const specificScope = resolveSpecificSummaryScopeForMainNode(node, wbsNodes);
-    if (isMainNodeAlreadyImportedToSummary(node, specificScope)) return;
-    let importTargetIdx = node.index;
-    let ancIdx = node.parentIndex;
-    while (typeof ancIdx === "number" && ancIdx >= 0 && wbsNodes[ancIdx]) {
-      const ancTitle = String(wbsNodes[ancIdx]?.row?.[wbsNodes[ancIdx]?.taskCol] || "").trim();
-      const isTopScopeRoot = /^(?:1\.1\.1|1\.1\.2|1\.2\.1|1\.2\.2|1\.3|1\.4\.1|1\.4\.2)\b/i.test(ancTitle);
-      if (isTopScopeRoot) {
-        const directChildUnderScope = wbsNodes.find((c) => c.parentIndex === ancIdx);
-        if (directChildUnderScope) {
-          importTargetIdx = directChildUnderScope.index;
-        }
+    if (!node || node.level === 0 || !node.row?._actualChangedByEditor) return;
+    const matchedScope = definedScopes.find(({ node: sRoot }) => {
+      if (node.index === sRoot.index) return true;
+      let p = node.parentIndex;
+      while (typeof p === "number" && p >= 0 && wbsNodes[p]) {
+        if (p === sRoot.index) return true;
+        p = wbsNodes[p]?.parentIndex ?? -1;
+      }
+      return false;
+    });
+    if (!matchedScope) return;
+    let targetMilestoneNode = node;
+    let curN = node;
+    while (typeof curN.parentIndex === "number" && curN.parentIndex >= 0 && wbsNodes[curN.parentIndex]) {
+      if (curN.parentIndex === matchedScope.node.index) {
+        targetMilestoneNode = curN;
         break;
       }
-      ancIdx = wbsNodes[ancIdx]?.parentIndex ?? -1;
+      curN = wbsNodes[curN.parentIndex];
     }
-    seenNodes.add(node.index);
+    if (seenNodes.has(targetMilestoneNode.index)) return;
+    if (isMainNodeAlreadyImportedToSummary(targetMilestoneNode, matchedScope.scopeTitle)) return;
+    const msTitle = String(targetMilestoneNode.row?.[targetMilestoneNode.taskCol] || "").trim();
+    if (!msTitle) return;
+    seenNodes.add(targetMilestoneNode.index);
     results.push({
-      scope: specificScope,
-      milestone: rawTitle,
-      mainNodeIndex: importTargetIdx,
-      editedNodeIndex: node.index,
+      scope: matchedScope.scopeTitle,
+      milestone: msTitle,
+      mainNodeIndex: targetMilestoneNode.index,
       canDirectImport: true,
-      reason: `Import to Summary under "${specificScope}" (% Actual manually changed in Main Excel)`
+      reason: `Import first-child milestone to Summary under "${matchedScope.scopeTitle}" (% Actual changed)`
     });
   });
   return results;
