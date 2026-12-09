@@ -1890,12 +1890,8 @@ function renderMilestoneTracker() {
       bodyEl.appendChild(tr);
     });
   });
-  const mainRawRows = state.sheets?.[state.activeSheet] || [];
-  const mainWbsNodes = Array.isArray(mainRawRows) && mainRawRows.length > 0 ? recalculateMainTaskRollups(mainRawRows) : [];
-  const mainRootNode = mainWbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum)) || mainWbsNodes.find((n) => n.level === 0);
-  const hasMainOverall = Boolean(mainRootNode && !isNaN(mainRootNode.planNum) && !isNaN(mainRootNode.actualNum));
-  const overallPlanNum = hasMainOverall ? Number(Number(mainRootNode.planNum).toFixed(2)) : Number(grandPlannedRaw.toFixed(2));
-  const overallActNum = hasMainOverall ? Number(Number(mainRootNode.actualNum).toFixed(2)) : Number(grandActualRaw.toFixed(2));
+  const overallPlanNum = Number(grandPlannedRaw.toFixed(2));
+  const overallActNum = Number(grandActualRaw.toFixed(2));
   const totalPlannedPct = overallPlanNum;
   const totalActualPct = overallActNum;
   const totalDeviationPct = Number((overallPlanNum - overallActNum).toFixed(2));
@@ -6954,6 +6950,96 @@ function syncAllSummaryMilestonesToMainExcel() {
     });
   });
 }
+function resolveSpecificSummaryScopeForMainNode(node, wbsNodes) {
+  if (!node) return "Main Bank";
+  const scopeCodes = [
+    { code: "1.1.1", rx: /^1\.1\.1\b/i, scope: "Main Bank" },
+    { code: "1.1.2", rx: /^1\.1\.2\b/i, scope: "Subsidiary Bank" },
+    { code: "1.2.1", rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
+    { code: "1.2.2", rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
+    { code: "1.3", rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
+    { code: "1.4.1", rx: /^1\.4\.1\b/i, scope: "OCP Main" },
+    { code: "1.4.2", rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
+  ];
+  let curIdx = node.index;
+  while (typeof curIdx === "number" && curIdx >= 0 && wbsNodes[curIdx]) {
+    const title = String(wbsNodes[curIdx]?.row?.[wbsNodes[curIdx]?.taskCol] || "").trim();
+    const hit = scopeCodes.find((sc) => sc.rx.test(title));
+    if (hit) {
+      const existingScope = (state.milestoneTracker?.scopes || []).find(
+        (s) => s.title.trim().toLowerCase() === hit.scope.toLowerCase()
+      );
+      return existingScope ? existingScope.title : hit.scope;
+    }
+    curIdx = wbsNodes[curIdx]?.parentIndex ?? -1;
+  }
+  const existingScopes = state.milestoneTracker?.scopes || [];
+  for (const sc of existingScopes) {
+    const scRx = matchSummaryScopeToMainExcelRegex(sc.title);
+    if (scRx) {
+      let pIdx = node.index;
+      while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
+        const t = String(wbsNodes[pIdx]?.row?.[wbsNodes[pIdx]?.taskCol] || "").trim();
+        if (scRx.test(t)) return sc.title;
+        pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
+      }
+    }
+  }
+  return existingScopes[0]?.title || "Main Bank";
+}
+function isMainNodeAlreadyImportedToSummary(node, scopeTitle) {
+  if (!node) return false;
+  const rawTitle = String(node.row?.[node.taskCol] || "").trim();
+  const normNode = normalizeMilestoneLabelForMatch(rawTitle);
+  if (!normNode) return false;
+  return (state.milestoneTracker?.scopes || []).some((sc) => {
+    const sameScope = !scopeTitle || sc.title.trim().toLowerCase() === String(scopeTitle).trim().toLowerCase();
+    return (sc.milestones || []).some((ms) => {
+      const normMs = normalizeMilestoneLabelForMatch(ms.name);
+      if (!normMs) return false;
+      const matchesName = normMs === normNode || normMs.includes(normNode) || normNode.includes(normMs);
+      return matchesName && (sameScope || normMs === normNode);
+    });
+  });
+}
+function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
+  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
+  const cols = rawRows?.[0] ? Object.keys(rawRows[0]).filter((k) => !String(k).startsWith("_")) : [];
+  const startCol = cols.find((k) => /^start/i.test(k));
+  const [ry, rm, rd] = getEffectiveReportingCutoffIso().split("-").map(Number);
+  const cutoffDt = new Date(ry || 2026, (rm || 12) - 1, rd || 9);
+  const results = [];
+  wbsNodes.forEach((node) => {
+    if (!node || node.level === 0) return;
+    const rawTitle = String(node.row?.[node.taskCol] || "").trim();
+    if (!rawTitle) return;
+    const isScopeCode = /^(?:1\.1\.1|1\.1\.2|1\.2\.1|1\.2\.2|1\.3|1\.4\.1|1\.4\.2)\b/i.test(rawTitle);
+    if (isScopeCode) return;
+    const specificScope = resolveSpecificSummaryScopeForMainNode(node, wbsNodes);
+    if (isMainNodeAlreadyImportedToSummary(node, specificScope)) return;
+    const manualActualChanged = Boolean(node.row?._actualChangedByEditor);
+    const descendants = [];
+    const queue = wbsNodes.filter((c) => c.parentIndex === node.index);
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      descendants.push(curr);
+      wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
+    }
+    const firstChildOrSelf = descendants.length > 0 ? descendants[0] : node;
+    const startCandidate = startCol ? (parseMainExcelDate(firstChildOrSelf?.row?.[startCol]) || parseMainExcelDate(node.row?.[startCol])) : null;
+    const startHasBegun = Boolean(startCandidate && startCandidate <= cutoffDt && Number(node.planNum || 0) > 0);
+    if (manualActualChanged || startHasBegun) {
+      results.push({
+        scope: specificScope,
+        milestone: rawTitle,
+        reason: manualActualChanged
+          ? `Import to Summary under "${specificScope}" (% Actual manually changed in Main Excel)`
+          : `Import to Summary under "${specificScope}" (Start date already begun; % Planned moved)`
+      });
+    }
+  });
+  return results;
+}
 function findSummaryVsMainDiscrepancies() {
   const rawRows = state.sheets[state.activeSheet] || [];
   if (!Array.isArray(rawRows) || rawRows.length === 0) return { hasGap: false, items: [] };
@@ -7008,13 +7094,15 @@ function findSummaryVsMainDiscrepancies() {
   const sumTotalPlan = Number(sumPlanned.toFixed(2));
   const sumTotalAct = Number(sumActual.toFixed(2));
   const overallGap = Math.abs(sumTotalPlan - mainTotalPlan) > 0.05 || Math.abs(sumTotalAct - mainTotalAct) > 0.05;
+  const unimportedAlerts = findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows);
+  const combinedItems = [...unimportedAlerts, ...discrepancies];
   return {
-    hasGap: overallGap || discrepancies.length > 0,
+    hasGap: unimportedAlerts.length > 0 || overallGap || discrepancies.length > 0,
     sumTotalPlan: sumTotalPlan.toFixed(2),
     sumTotalAct: sumTotalAct.toFixed(2),
     mainTotalPlan: mainTotalPlan.toFixed(2),
     mainTotalAct: mainTotalAct.toFixed(2),
-    items: discrepancies
+    items: combinedItems
   };
 }
 let _lastMismatchSignature = "";
@@ -7104,14 +7192,21 @@ function warnManagerIfSummaryMainMismatch(forceShow = false) {
     } else {
       report.items.forEach((it) => {
         const tr = document.createElement("tr");
-        tr.innerHTML = `
-          <td class="fw-semibold text-nowrap">${it.scope}</td>
-          <td>${it.milestone}</td>
-          <td class="text-end fw-bold">${it.sumPlan}%</td>
-          <td class="text-end fw-bold text-danger">${it.mainPlan}%</td>
-          <td class="text-end fw-bold text-success">${it.sumAct}%</td>
-          <td class="text-end fw-bold text-danger">${it.mainAct}%</td>
-        `;
+        if (it.reason) {
+          tr.innerHTML = `
+            <td class="fw-semibold text-nowrap">${it.scope}</td>
+            <td colspan="5" class="text-danger fw-semibold">${it.milestone} — ${it.reason}</td>
+          `;
+        } else {
+          tr.innerHTML = `
+            <td class="fw-semibold text-nowrap">${it.scope}</td>
+            <td>${it.milestone}</td>
+            <td class="text-end fw-bold">${it.sumPlan}%</td>
+            <td class="text-end fw-bold text-danger">${it.mainPlan}%</td>
+            <td class="text-end fw-bold text-success">${it.sumAct}%</td>
+            <td class="text-end fw-bold text-danger">${it.mainAct}%</td>
+          `;
+        }
         tbody.appendChild(tr);
       });
     }
