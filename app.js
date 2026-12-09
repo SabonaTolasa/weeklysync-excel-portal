@@ -1064,7 +1064,7 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
   let actualCompletedRaw;
   if (isImportedFromMain) {
     const fullSpanDays = Math.max(1, Number(m.durationDays) || effortPerActivity || 1);
-    const planSpanRatio = Math.max(0, Math.min(1, planDay / fullSpanDays));
+    const planSpanRatio = Math.max(0, planDay / fullSpanDays);
     const actualSpanRatio = Math.max(0, actualDay / fullSpanDays);
     const cleanPlanEffort = totalEffortDays * planSpanRatio;
     const actualEffortDays = totalEffortDays * actualSpanRatio;
@@ -1072,12 +1072,13 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
     totalActualDate = actualEffortDays;
     const denomPlanRaw = activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0;
     const denomActRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
-    if (actualDay >= planDay || Math.abs(totalActualDate - totalPlannedDate) < 1e-9) {
-      const alignedPct = matchedMainPlanPctRaw !== null ? matchedMainPlanPctRaw : denomPlanRaw;
-      plannedCompletedRaw = alignedPct;
-      actualCompletedRaw = alignedPct;
+    const finishedFullOrAhead = actualDay >= fullSpanDays || actualDay > planDay;
+    plannedCompletedRaw = matchedMainPlanPctRaw !== null ? matchedMainPlanPctRaw : denomPlanRaw;
+    if (finishedFullOrAhead && denomActRaw > plannedCompletedRaw) {
+      actualCompletedRaw = denomActRaw;
+    } else if (actualDay >= planDay || Math.abs(totalActualDate - totalPlannedDate) < 1e-9) {
+      actualCompletedRaw = plannedCompletedRaw;
     } else {
-      plannedCompletedRaw = matchedMainPlanPctRaw !== null ? matchedMainPlanPctRaw : denomPlanRaw;
       actualCompletedRaw = denomActRaw;
     }
   } else {
@@ -2101,7 +2102,9 @@ function renderMilestoneTracker() {
         const sIdx = Number(btn.dataset.delMsS);
         const mIdx = Number(btn.dataset.delMsM);
         const scope = state.milestoneTracker.scopes[sIdx];
-        if (!scope) return;
+        const targetMs = scope?.milestones?.[mIdx];
+        if (!scope || !targetMs) return;
+        if (!confirm(`Warning: Delete milestone "${targetMs.name}" from "${scope.title}"?`)) return;
         scope.milestones.splice(mIdx, 1);
         scope.milestones.forEach((item, idx) => {
           item.sno = idx + 1;
@@ -7738,6 +7741,8 @@ function renderActiveTable() {
       delBtn.title = "Delete row";
       delBtn.innerHTML = '<i class="bi bi-trash"></i>';
       delBtn.onclick = () => {
+        const rowTitle = String(node.row?.[node.taskCol] || "this item").trim();
+        if (!confirm(`Warning: Delete "${rowTitle}" from ${state.activeSheet}?`)) return;
         state.sheets[state.activeSheet].splice(node.index, 1);
         markUnsaved(true);
         renderWorkspace();
