@@ -1846,10 +1846,10 @@ function renderMilestoneTracker() {
     (scope.milestones || []).forEach((m, mIdx) => {
       reconcileMilestoneEffortFromMainExcel(scope.title, m);
       const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
-      const exactPlanPct = denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
-      const exactActPct = denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
-      grandPlannedRaw += exactPlanPct;
-      grandActualRaw += exactActPct;
+      const rowPlanRounded = Number(calc.plannedCompleted.toFixed(2));
+      const rowActRounded = Number(calc.actualCompleted.toFixed(2));
+      grandPlannedRaw += rowPlanRounded;
+      grandActualRaw += rowActRounded;
       const shortScope = scope.title.replace(/\s*Bank\s*/i, "").trim();
       const shortName = m.name.length > 22 ? m.name.slice(0, 22) + "…" : m.name;
       chartLabels.push(`${shortScope}: ${shortName}`);
@@ -4828,8 +4828,8 @@ function getOverallProgramPlanActualForSlides() {
     (scope.milestones || []).forEach((m) => {
       reconcileMilestoneEffortFromMainExcel(scope.title, m);
       const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
-      grandPlannedRaw += denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
-      grandActualRaw += denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
+      grandPlannedRaw += Number(calc.plannedCompleted.toFixed(2));
+      grandActualRaw += Number(calc.actualCompleted.toFixed(2));
     });
   });
   const mainRawRows = state.sheets?.[state.activeSheet] || [];
@@ -7432,8 +7432,8 @@ function findSummaryVsMainDiscrepancies() {
     (sc.milestones || []).forEach((ms) => {
       reconcileMilestoneEffortFromMainExcel(sc.title, ms, wbsNodes);
       const calc = computeMilestoneRowMetrics(ms, denom, wbsNodes, sc.title);
-      sumPlanned += calc.plannedCompleted;
-      sumActual += calc.actualCompleted;
+      sumPlanned += Number(calc.plannedCompleted.toFixed(2));
+      sumActual += Number(calc.actualCompleted.toFixed(2));
       const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
       if (!mainNode) {
         discrepancies.push({
