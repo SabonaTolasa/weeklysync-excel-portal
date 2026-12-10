@@ -6965,12 +6965,11 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
   const sDt = parseMainExcelDate(startVal);
   const fDt = parseMainExcelDate(finishVal);
   if (!sDt || !fDt || fDt < sDt) return null;
-  const totalDays = Math.max(1, countMainExcelWorkDays(sDt, fDt));
   const tDt = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
   if (tDt < sDt) return 0;
-  const effFinishDt = fDt <= tDt ? fDt : tDt;
-  if (!effFinishDt || effFinishDt < sDt) return 0;
-  const elapsedDays = countMainExcelWorkDays(sDt, effFinishDt);
+  if (tDt >= fDt) return 100;
+  const totalDays = Math.max(1, countMainExcelWorkDays(sDt, fDt));
+  const elapsedDays = countMainExcelWorkDays(sDt, tDt);
   return Number(((elapsedDays / totalDays) * 100).toFixed(2));
 }
 function distributePlannedToLeafSubActivities(parentNode, allNodes, targetPlanPct) {
@@ -7803,9 +7802,16 @@ function recalculateMainTaskRollups(rawRows) {
     if (node.planCol) node.row[node.planCol] = String(planShare);
     if (node.actualCol) node.row[node.actualCol] = String(actualShare);
   }
-  // Ensure leaf nodes that are 100% planned and >= 90% actual reflect 100% leaf completion
+  // Ensure leaf nodes that are completed/past finish with cutoff >= finish reflect 100%
   wbsNodes.forEach((node) => {
-    if (!node.hasChildren && node.planNum >= 99.9 && node.actualNum >= 90) {
+    if (node.hasChildren) return;
+    const fDt = finishCol ? parseMainExcelDate(node.row[finishCol]) : null;
+    if (node.actualNum >= 99.99 && fDt && today >= fDt) {
+      node.planNum = 100;
+      node.plannedActDays = node.durDays;
+      if (node.planCol) node.row[node.planCol] = "100";
+    }
+    if (node.planNum >= 99.9 && node.actualNum >= 90) {
       node.actualNum = 100;
       node.actualActDays = node.durDays;
       node.variance = Number((100 - node.planNum).toFixed(2));
