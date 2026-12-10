@@ -4722,17 +4722,41 @@ function getActiveSlideReportingWindow() {
       ? state.milestoneTracker.pendingPlannedCutoffDate
       : getEffectiveReportingCutoffIso();
   const [ey, em, ed] = chosenIso.split("-").map(Number);
-  const endDt = new Date(ey || 2026, (em || 12) - 1, ed || 1);
-  const startDt = new Date(endDt.getFullYear(), endDt.getMonth(), endDt.getDate() - 7);
-  const startIso = toLocalIsoDate(startDt);
+  const selectedEndDt = new Date(ey || 2026, (em || 12) - 1, ed || 1);
+  // End date for plan calculation steps back to Friday if selected on Sat (6) or Sun (0)
+  const effectiveEndDt = new Date(selectedEndDt);
+  if (effectiveEndDt.getDay() === 6) {
+    effectiveEndDt.setDate(effectiveEndDt.getDate() - 1);
+  } else if (effectiveEndDt.getDay() === 0) {
+    effectiveEndDt.setDate(effectiveEndDt.getDate() - 2);
+  }
+  // Baseline cutoff is 5 Mon–Fri working days earlier than effectiveEndDt
+  const baselineDt = new Date(effectiveEndDt);
+  let remainingWorkDays = 5;
+  while (remainingWorkDays > 0) {
+    baselineDt.setDate(baselineDt.getDate() - 1);
+    const dow = baselineDt.getDay();
+    if (dow >= 1 && dow <= 5) {
+      remainingWorkDays--;
+    }
+  }
+  // Label start date: if the selected date is a weekend (Sat/Sun), step back 7 calendar days so the
+  // literal selected weekend date appears at the end of the label; otherwise use baselineDt (excluded in calc)
+  const isWeekendSelected = selectedEndDt.getDay() === 0 || selectedEndDt.getDay() === 6;
+  const labelStartDt = isWeekendSelected
+    ? new Date(selectedEndDt.getFullYear(), selectedEndDt.getMonth(), selectedEndDt.getDate() - 7)
+    : baselineDt;
+  const labelEndDt = selectedEndDt;
+  const baselineIso = toLocalIsoDate(baselineDt);
+  const effectiveEndIso = toLocalIsoDate(effectiveEndDt);
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const startLabel = `${months[startDt.getMonth()]} ${startDt.getDate()}`;
-  const endLabel = `${months[endDt.getMonth()]} ${endDt.getDate()}, ${endDt.getFullYear()}`;
+  const startLabel = `${months[labelStartDt.getMonth()]} ${labelStartDt.getDate()}`;
+  const endLabel = `${months[labelEndDt.getMonth()]} ${labelEndDt.getDate()}, ${labelEndDt.getFullYear()}`;
   return {
-    startIso,
-    endIso: chosenIso,
-    endDateObj: endDt,
-    startDateObj: startDt,
+    startIso: baselineIso,
+    endIso: effectiveEndIso,
+    endDateObj: effectiveEndDt,
+    startDateObj: labelStartDt,
     periodText: `Weekly ${startLabel} to ${endLabel}`
   };
 }
