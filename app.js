@@ -7794,8 +7794,43 @@ function recalculateMainTaskRollups(rawRows) {
     }
     const fallbackDenom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
     const activeRollupDenom = overallActivityDays > 0 ? overallActivityDays : fallbackDenom;
-    const planShare = activeRollupDenom > 0 ? (sumPlannedDays / activeRollupDenom) * 100 : 0;
+    let planShare = activeRollupDenom > 0 ? (sumPlannedDays / activeRollupDenom) * 100 : 0;
     const actualShare = activeRollupDenom > 0 ? (sumActualDays / activeRollupDenom) * 100 : 0;
+    // If this parent node corresponds to a Summary milestone, use the milestone-level % Planned calculation
+    const matchedSummaryEntry = (() => {
+      for (const sc of (state.milestoneTracker?.scopes || [])) {
+        for (const ms of (sc.milestones || [])) {
+          const mNorm = normalizeMilestoneLabelForMatch(ms.name);
+          const nNorm = normalizeMilestoneLabelForMatch(node.row?.[node.taskCol]);
+          if (mNorm && nNorm && (mNorm === nNorm || nNorm.includes(mNorm) || mNorm.includes(nNorm))) {
+            const scRx = matchSummaryScopeToMainExcelRegex(sc.title);
+            if (!scRx) return { sc, ms };
+            let pIdx = node.parentIndex;
+            while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
+              if (scRx.test(String(wbsNodes[pIdx]?.row?.[wbsNodes[pIdx]?.taskCol] || "").trim())) {
+                return { sc, ms };
+              }
+              pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
+            }
+          }
+        }
+      }
+      return null;
+    })();
+    if (matchedSummaryEntry) {
+      const { sc, ms } = matchedSummaryEntry;
+      const anchorIso = getEffectiveReportingCutoffIso();
+      const effFinish = ms._draftFinishSoFar || resolveFinishSoFarIso(ms.finish, ms.finishSoFar, anchorIso);
+      const pDay = countWorkingDaysMonToFri(ms.start, effFinish);
+      const acts = Number(ms.activities) || leafDescendants.length || 1;
+      const effPerAct = Number(ms.effortDaysOverride) > 0 ? Number(ms.effortDaysOverride) : (totalActDaysUnderParent > 0 ? totalActDaysUnderParent / acts : (Number(ms.durationDays) || 0));
+      const totEff = effPerAct * acts;
+      const spanDays = Math.max(1, Number(ms.durationDays) || effPerAct || 1);
+      const totPlan = Number(ms.effortDaysOverride) > 0
+        ? (pDay >= spanDays ? totEff : totEff * Math.max(0, pDay / spanDays))
+        : (pDay * acts);
+      planShare = activeRollupDenom > 0 ? (totPlan / activeRollupDenom) * 100 : 0;
+    }
     node.planNum = planShare;
     node.actualNum = actualShare;
     node.variance = actualShare - planShare;
