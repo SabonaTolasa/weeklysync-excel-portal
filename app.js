@@ -7446,10 +7446,12 @@ function findSummaryVsMainDiscrepancies() {
           mainAct: "N/A"
         });
       } else {
+        const sumPlanNum = Number(calc.plannedCompleted.toFixed(2));
+        const sumActNum = Number(calc.actualCompleted.toFixed(2));
         const mainPlan = Number((mainNode.planNum || 0).toFixed(2));
         const mainAct = Number((mainNode.actualNum || 0).toFixed(2));
-        const planDiff = Math.abs(calc.plannedCompleted - mainPlan);
-        const actDiff = Math.abs(calc.actualCompleted - mainAct);
+        const planDiff = Math.abs(sumPlanNum - mainPlan);
+        const actDiff = Math.abs(sumActNum - mainAct);
         if (planDiff > 0.05 || actDiff > 0.05) {
           discrepancies.push({
             scope: sc.title,
@@ -7459,9 +7461,9 @@ function findSummaryVsMainDiscrepancies() {
               : planDiff > 0.05
               ? "% Planned differs"
               : "% Actual differs",
-            sumPlan: calc.plannedCompleted.toFixed(2),
+            sumPlan: sumPlanNum.toFixed(2),
             mainPlan: mainPlan.toFixed(2),
-            sumAct: calc.actualCompleted.toFixed(2),
+            sumAct: sumActNum.toFixed(2),
             mainAct: mainAct.toFixed(2)
           });
         }
@@ -7572,12 +7574,12 @@ function warnManagerIfSummaryMainMismatch(forceShow = false) {
     } else {
       report.items.forEach((it) => {
         const tr = document.createElement("tr");
-        if (it.reason) {
+        if (it.canDirectImport) {
           tr.innerHTML = `
             <td class="fw-semibold text-nowrap">${it.scope}</td>
             <td colspan="4" class="text-danger fw-semibold">${it.milestone} — ${it.reason}</td>
             <td class="text-center text-nowrap">
-              ${it.canDirectImport ? `<button type="button" class="btn btn-sm btn-cbe-primary py-0 px-2 rounded-pill fw-semibold" data-import-main-idx="${it.mainNodeIndex}" data-import-scope="${it.scope}"><i class="bi bi-box-arrow-in-up me-1"></i>Import</button>` : ""}
+              <button type="button" class="btn btn-sm btn-cbe-primary py-0 px-2 rounded-pill fw-semibold" data-import-main-idx="${it.mainNodeIndex}" data-import-scope="${it.scope}"><i class="bi bi-box-arrow-in-up me-1"></i>Import</button>
             </td>
           `;
           const impBtn = tr.querySelector("[data-import-main-idx]");
