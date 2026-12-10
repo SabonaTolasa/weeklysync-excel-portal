@@ -1894,11 +1894,17 @@ function renderMilestoneTracker() {
       bodyEl.appendChild(tr);
     });
   });
-  const overallPlanNum = Number(grandPlannedRaw.toFixed(2));
-  const overallActNum = Number(grandActualRaw.toFixed(2));
+  const mainRawRows = state.sheets?.[state.activeSheet] || [];
+  const mainWbsNodes = Array.isArray(mainRawRows) && mainRawRows.length > 0 ? recalculateMainTaskRollups(mainRawRows) : [];
+  const mainRootNode = mainWbsNodes.find((n) => n.level === 0 && !isNaN(n.planNum)) || mainWbsNodes.find((n) => n.level === 0);
+  const hasMainRoot = Boolean(mainRootNode && !isNaN(mainRootNode.planNum) && !isNaN(mainRootNode.actualNum));
+  const overallPlanNum = hasMainRoot ? Number(Number(mainRootNode.planNum).toFixed(2)) : Number(grandPlannedRaw.toFixed(2));
+  const overallActNum = hasMainRoot ? Number(Number(mainRootNode.actualNum).toFixed(2)) : Number(grandActualRaw.toFixed(2));
   const totalPlannedPct = overallPlanNum;
   const totalActualPct = overallActNum;
-  const totalDeviationPct = Number((overallPlanNum - overallActNum).toFixed(2));
+  const totalDeviationPct = hasMainRoot && typeof mainRootNode.variance === "number" && !isNaN(mainRootNode.variance)
+    ? Number(Number(mainRootNode.variance).toFixed(2))
+    : Number((overallPlanNum - overallActNum).toFixed(2));
   // Status Summary Footer Row
   const statusTr = document.createElement("tr");
   statusTr.className = "ws-mt-status-row";
