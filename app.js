@@ -1084,8 +1084,8 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
   if (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct)) {
     m._draftPlannedPct = plannedCompletedRaw;
   }
-  const plannedCompleted = plannedCompletedRaw;
-  const actualCompleted = actualCompletedRaw;
+  const plannedCompleted = planDay <= 0 ? 0 : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
+  const actualCompleted = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
   const deviationRaw = plannedCompleted - actualCompleted;
   return {
     effectiveCutoffIso,
@@ -2486,6 +2486,12 @@ async function approveAndPublishSlides() {
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Approving...';
   }
   try {
+    [...(state.draftProjectSlides || [])].forEach((sl) => {
+      if (sl) {
+        delete sl._manualWeekPeriod;
+        applyOverallCumulativeToSlide(sl);
+      }
+    });
     state.publishedProjectSlides = cloneData(state.draftProjectSlides);
     savePublishedSlideScopesList(getDraftSlideScopesList());
     savePublishedScopeStatusesMap(getSevenScopeStatuses(state.draftProjectSlides));
@@ -8526,6 +8532,12 @@ function bindEvents() {
         console.warn("Java backend sync waking up:", apiErr);
       }
       if (synced) {
+        [...(state.draftProjectSlides || []), ...(state.publishedProjectSlides || [])].forEach((sl) => {
+          if (sl) {
+            delete sl._manualWeekPeriod;
+            applyOverallCumulativeToSlide(sl);
+          }
+        });
         commitPlannedOnSuccessfulPublish(toLocalIsoDate(new Date(updatedAt)));
         renderMilestoneTracker();
         renderWorkspace();
