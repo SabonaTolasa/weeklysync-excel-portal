@@ -5,12 +5,14 @@ import {
   analyzeWbsRows
 } from "./excel-engine.js";
 import { publishWorkbookToFirestore, subscribeToWorkbookUpdates, fetchPortalStateFromFirestore } from "./firebase-config.js";
+
 const JAVA_API_BASE = "https://cbs-upgrade.onrender.com/api/reports";
 const DEFAULT_TEMP_PASSWORD = "2026";
 const USERS_SHEET_KEY = "__WEEKLYSYNC_USERS__";
 const META_SHEET_KEY = "WEEKLYSYNC_META";
 const COMMENTS_SHEET_KEY = "__WEEKLYSYNC_COMMENTS__";
 const PROJECT_SLIDES_KEY = "__WEEKLYSYNC_PROJECT_SLIDES__";
+
 const INITIAL_USERS = [
   {
     username: "Sabona",
@@ -19,7 +21,9 @@ const INITIAL_USERS = [
     mustChangePassword: true
   }
 ];
+
 let _stateInitialized = false;
+
 function getDefaultProjectSlides() {
   return [
     {
@@ -33,7 +37,7 @@ function getDefaultProjectSlides() {
       statusBanner: "FORMAL PROJECT KICK-OFF HELD",
       contractDetails: "Contract Period: 20 months (Oct 16, 2026 to July 15, 2028) | Value: USD 3,260,316.00",
       weeklyActivities: [
-        "Environment preparation for subsidiaries and Transact Main",
+        "Environment preparation for subsidiaries and main bank",
         "Validate the prepared environment by INLAKS team"
       ],
       plannedActivities: [
@@ -42,12 +46,12 @@ function getDefaultProjectSlides() {
         { activity: "Environment Refresh Subsidiaries", weight: "0.57", actual: "0.57", remark: "COMPLETED" }
       ],
       issueLog: [
-        { issue: "Database resource availability challenges for Transact Main, LIVEDB and RODB", date: "Nov 16, 2026", owner: "CBE DBA / Infra", status: "In progress" }
+        { issue: "Database resource availability challenges for main bank, LIVEDB and RODB", date: "Nov 16, 2026", owner: "CBE DBA / Infra", status: "In progress" }
       ],
-      nextWeekPlan: ["Transact Main Environment preparation (Schedule variance: 12 days behind plan)"],
-      reasonForDeviation: ["Database resource availability challenges for Transact Main, LIVEDB and RODB"],
+      nextWeekPlan: ["Main bank Environment preparation (Schedule variance: 12 days behind plan)"],
+      reasonForDeviation: ["Database resource availability challenges for main bank, LIVEDB and RODB"],
       escalations: ["Database resource provisioning for LIVEDB and RODB"],
-      keyBlockers: ["Database resource availability challenges for Transact Main, LIVEDB and RODB"],
+      keyBlockers: ["Database resource availability challenges for main bank, LIVEDB and RODB"],
       kpis: {
         cumPlan: "5 %",
         cumActual: "4 %",
@@ -315,6 +319,7 @@ function getDefaultProjectSlides() {
     }
   ];
 }
+
 const DEFAULT_CBS_SLIDE_SCOPES = [
   "Transact Main",
   "Transact Subs",
@@ -324,6 +329,7 @@ const DEFAULT_CBS_SLIDE_SCOPES = [
   "OCP Main",
   "OCP Subs"
 ];
+
 function getCustomSlideScopes() {
   try {
     const saved = JSON.parse(localStorage.getItem("weeklysync_custom_slide_scopes") || "[]");
@@ -332,6 +338,7 @@ function getCustomSlideScopes() {
     return [];
   }
 }
+
 function getDefaultScopeListFallback() {
   const seen = new Set();
   const out = [];
@@ -344,6 +351,7 @@ function getDefaultScopeListFallback() {
   });
   return out;
 }
+
 function getPublishedSlideScopesList() {
   if (Array.isArray(state.publishedSlideScopesList) && state.publishedSlideScopesList.length > 0) {
     return state.publishedSlideScopesList;
@@ -365,6 +373,7 @@ function getPublishedSlideScopesList() {
   state.publishedSlideScopesList = getDefaultScopeListFallback();
   return state.publishedSlideScopesList;
 }
+
 function getDraftSlideScopesList() {
   if (Array.isArray(state.draftSlideScopesList) && state.draftSlideScopesList.length > 0) {
     return state.draftSlideScopesList;
@@ -379,10 +388,12 @@ function getDraftSlideScopesList() {
   state.draftSlideScopesList = [...getPublishedSlideScopesList()];
   return state.draftSlideScopesList;
 }
+
 function getSlideScopesList() {
   if (!_stateInitialized) return getDefaultScopeListFallback();
   return canCurrentUserEdit() ? getDraftSlideScopesList() : getPublishedSlideScopesList();
 }
+
 function saveDraftSlideScopesList(list) {
   const cleanList = [];
   const seen = new Set();
@@ -396,6 +407,7 @@ function saveDraftSlideScopesList(list) {
   state.draftSlideScopesList = cleanList;
   localStorage.setItem("weeklysync_draft_slide_scopes_list", JSON.stringify(cleanList));
 }
+
 function savePublishedSlideScopesList(list) {
   const cleanList = [];
   const seen = new Set();
@@ -410,6 +422,7 @@ function savePublishedSlideScopesList(list) {
   localStorage.setItem("weeklysync_published_slide_scopes_list", JSON.stringify(cleanList));
   localStorage.setItem("weeklysync_slide_scopes_list", JSON.stringify(cleanList));
 }
+
 function registerCustomSlideScope(scopeName) {
   const clean = String(scopeName || "").trim();
   if (!clean) return;
@@ -418,14 +431,17 @@ function registerCustomSlideScope(scopeName) {
     saveDraftSlideScopesList([...current, clean]);
   }
 }
+
 function renameSlideScope(oldName, newName) {
   const oldClean = String(oldName || "").trim();
   const newClean = String(newName || "").trim();
   if (!oldClean || !newClean || oldClean === newClean) return;
+
   const list = getDraftSlideScopesList().map((sc) =>
     sc.toLowerCase() === oldClean.toLowerCase() ? newClean : sc
   );
   saveDraftSlideScopesList(list);
+
   // Migrate draft status entry to new scope name (leaving published status untouched until Publish)
   const draftMap = getDraftScopeStatusesMap();
   if (draftMap[oldClean]) {
@@ -433,17 +449,20 @@ function renameSlideScope(oldName, newName) {
     delete draftMap[oldClean];
     saveDraftScopeStatusesMap(draftMap);
   }
+
   // Update draft slides referencing old scope name
   (state.draftProjectSlides || []).forEach((sl) => {
     if (String(sl.scopeName || "").trim().toLowerCase() === oldClean.toLowerCase()) {
       sl.scopeName = newClean;
     }
   });
+
   if (state.activeSlideScope && state.activeSlideScope.toLowerCase() === oldClean.toLowerCase()) {
     state.activeSlideScope = newClean;
   }
   saveSlideDraftLocally(true);
 }
+
 function deleteSlideScope(scopeName) {
   if (!canCurrentUserEdit()) return;
   const clean = String(scopeName || "").trim();
@@ -454,26 +473,32 @@ function deleteSlideScope(scopeName) {
     return;
   }
   if (!confirm(`Delete scope "${clean}"?`)) return;
+
   const nextList = currentList.filter((sc) => sc.toLowerCase() !== clean.toLowerCase());
   saveDraftSlideScopesList(nextList);
+
   const draftMap = getDraftScopeStatusesMap();
   delete draftMap[clean];
   saveDraftScopeStatusesMap(draftMap);
+
   const fallbackScope = nextList[0] || "Transact Main";
   (state.draftProjectSlides || []).forEach((sl) => {
     if (String(sl.scopeName || "").trim().toLowerCase() === clean.toLowerCase()) {
       sl.scopeName = fallbackScope;
     }
   });
+
   if (state.activeSlideScope && state.activeSlideScope.toLowerCase() === clean.toLowerCase()) {
     state.activeSlideScope = "__ALL__";
   }
   saveSlideDraftLocally(true);
   renderProjectSlideDeck();
 }
+
 function getAllowedSlideScopes() {
   return getSlideScopesList();
 }
+
 function normalizeToAllowedScope(rawScope) {
   const clean = String(rawScope || "").trim();
   const allowed = getAllowedSlideScopes();
@@ -487,13 +512,16 @@ function normalizeToAllowedScope(rawScope) {
   if (/mm.*ad/i.test(clean)) return "MM to AD";
   return "Transact Main";
 }
+
 function getSlideScopeName(p) {
   if (!p) return "Transact Main";
   return normalizeToAllowedScope(p.scopeName);
 }
+
 function getUniqueSlideScopes(slidesList, includePredefined = true) {
   return getAllowedSlideScopes();
 }
+
 function normalizeProjectSlide(p) {
   if (!p) return p;
   if (!p.scopeName) {
@@ -520,26 +548,23 @@ function normalizeProjectSlide(p) {
       }
     ];
   }
-  applyOverallCumulativeToSlide(p);
-  p.kpiRows.forEach((row) => {
-    if (row && parseSlideNumberOrNull(row.planVal) !== null && parseSlideNumberOrNull(row.actualVal) !== null) {
-      recomputeSlideRowDeviation(row);
-    }
-  });
-  syncSlideKpisSummaryFromRows(p);
   return p;
 }
+
 const cloneData = (obj) => JSON.parse(JSON.stringify(obj));
+
 const rawSavedPublished = JSON.parse(localStorage.getItem("weeklysync_published_slides") || "null");
 const initialPublishedSlides = (Array.isArray(rawSavedPublished) && rawSavedPublished.length > 0
   ? rawSavedPublished
   : [getDefaultProjectSlides()[0]]
 ).map((sl) => ({ ...sl, scopeName: normalizeToAllowedScope(sl.scopeName) }));
+
 const rawSavedDraft = JSON.parse(localStorage.getItem("weeklysync_draft_slides") || "null");
 const initialDraftSlides = (Array.isArray(rawSavedDraft) && rawSavedDraft.length > 0
   ? rawSavedDraft
   : cloneData(initialPublishedSlides)
 ).map((sl) => ({ ...sl, scopeName: normalizeToAllowedScope(sl.scopeName) }));
+
 const state = {
   user: JSON.parse(localStorage.getItem("weeklysync_session") || "null"),
   usersRegistry: JSON.parse(localStorage.getItem("weeklysync_users_registry") || "null") || [...INITIAL_USERS],
@@ -567,12 +592,16 @@ const state = {
   hasUnsavedChanges: false
 };
 _stateInitialized = true;
+
 let authModalInstance = null;
+
 let deferredInstallPrompt = null;
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
 });
+
+
 function forceUnblockPageOverlay() {
   document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
   document.body.classList.remove("modal-open");
@@ -586,11 +615,15 @@ function forceUnblockPageOverlay() {
     mainEl.style.opacity = "1";
   }
 }
+
 function injectAlwaysClickableMobileBar() {
   document.getElementById("alwaysClickableMobileBar")?.remove();
 }
+
 let autoRefreshTimer = null;
 let countdownTimer = null;
+
+
 function enforceStrictLoginGate() {
   ensureInitialUsersPresent();
   const authenticated = Boolean(state.user && state.user.name);
@@ -599,6 +632,7 @@ function enforceStrictLoginGate() {
   const mainEl = document.querySelector("main");
   const footerEl = document.querySelector("footer");
   const apkBox = document.getElementById("footerApkDownloadBox");
+
   if (!authenticated) {
     if (topStrip) topStrip.style.display = "none";
     if (navEl) navEl.style.display = "none";
@@ -618,66 +652,28 @@ function enforceStrictLoginGate() {
     if (apkBox) apkBox.style.display = "";
   }
 }
+
 function renderCustomLoginCardUI() {
   const modalEl = document.getElementById("authModal");
   if (!modalEl) return;
+
   modalEl.setAttribute("data-bs-backdrop", "static");
   modalEl.setAttribute("data-bs-keyboard", "false");
-  const isLoggedOut = !(state.user && state.user.name);
-  if (isLoggedOut) {
-    modalEl.classList.add("show");
-    modalEl.style.setProperty("display", "block", "important");
-    modalEl.style.setProperty("opacity", "1", "important");
-    modalEl.style.setProperty("visibility", "visible", "important");
-    modalEl.style.setProperty("pointer-events", "auto", "important");
-    modalEl.style.setProperty("z-index", "1090", "important");
-    modalEl.style.setProperty("background-color", "#ffffff", "important");
-  } else {
-    modalEl.classList.remove("show");
-    modalEl.style.removeProperty("display");
-    modalEl.style.removeProperty("opacity");
-    modalEl.style.removeProperty("visibility");
-    modalEl.style.removeProperty("background-color");
-  }
+
   const dialog = modalEl.querySelector(".modal-dialog");
   if (dialog) {
-    dialog.className = "modal-dialog m-0 p-0";
-    dialog.style.cssText = `
-      width: 100vw !important;
-      max-width: 100vw !important;
-      min-height: 100dvh !important;
-      margin: 0 !important;
-      padding: 0 !important;
-      transform: none !important;
-      display: flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      opacity: 1 !important;
-      visibility: visible !important;
-      pointer-events: auto !important;
-    `;
+    dialog.className = "modal-dialog modal-dialog-centered";
+    dialog.style.maxWidth = "440px";
   }
+
   const content = modalEl.querySelector(".modal-content");
   if (!content) return;
-  content.className = "modal-content border-0 rounded-0";
-  content.style.cssText = `
-    width: 100vw !important;
-    max-width: 100vw !important;
-    min-height: 100dvh !important;
-    background-color: #ffffff !important;
-    box-shadow: none !important;
-    border-radius: 0 !important;
-    padding: 24px 16px !important;
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    justify-content: center !important;
-    opacity: 1 !important;
-    visibility: visible !important;
-    pointer-events: auto !important;
-  `;
+
+  content.className = "modal-content border-0 shadow-lg rounded-4 overflow-hidden";
+  content.style.backgroundColor = "#ffffff";
+
   content.innerHTML = `
-    <div id="wsFullDeviceLoginBox" class="w-100" style="max-width: 380px; opacity: 1; visibility: visible;">
+    <div class="p-4 p-sm-4">
       <div class="text-center mb-3">
         <div class="mx-auto mb-2 d-flex align-items-center justify-content-center rounded-3 shadow-sm border"
              style="width: 56px; height: 56px; background: #f6eef6;">
@@ -692,8 +688,10 @@ function renderCustomLoginCardUI() {
           <i class="bi bi-shield-check me-1"></i> Enterprise Access Control
         </span>
       </div>
+
       <div id="loginSessionNotice" class="p-2 px-3 rounded-3 mb-3 d-none"
            style="background-color: #fffbeb; border: 1px solid #fde68a; color: #78350f;"></div>
+
       <form id="loginForm" class="vstack gap-3">
         <div>
           <label for="loginNameInput" class="form-label fw-semibold small mb-1" style="color: #1e293b;">
@@ -705,6 +703,7 @@ function renderCustomLoginCardUI() {
                    placeholder="Enter username" required autocomplete="username" />
           </div>
         </div>
+
         <div id="adminPinGroup">
           <label for="adminPinInput" class="form-label fw-semibold small mb-1" style="color: #1e293b;">
             Password
@@ -725,11 +724,13 @@ function renderCustomLoginCardUI() {
             </button>
           </div>
         </div>
+
         <button type="submit" class="btn btn-primary w-100 py-2.5 fw-semibold rounded-3 shadow-sm mt-1"
                 style="background-color: #2563eb; border-color: #2563eb;">
           <i class="bi bi-person-check me-1"></i> Sign In to My Account
         </button>
       </form>
+
       <div id="resetPasswordPanel" class="mt-3 p-3 rounded-3 border bg-light d-none">
         <div class="fw-bold small mb-2" style="color: #6f1d6c;">
           <i class="bi bi-arrow-repeat me-1"></i> Reset Account Password
@@ -738,7 +739,7 @@ function renderCustomLoginCardUI() {
           <input type="text" id="resetUserTargetInput" class="form-control form-control-sm"
                  placeholder="Enter username to reset" />
           <input type="password" id="resetNewPasswordInput" class="form-control form-control-sm"
-                 placeholder="New password" />
+                 placeholder="New password (or leave blank for default 2026)" />
           <div class="d-flex gap-2">
             <button type="button" id="confirmResetPasswordBtn" class="btn btn-sm btn-success fw-semibold flex-grow-1">
               Save New Password
@@ -751,6 +752,7 @@ function renderCustomLoginCardUI() {
       </div>
     </div>
   `;
+
   document.getElementById("toggleLoginPasswordBtn")?.addEventListener("click", () => {
     const passInput = document.getElementById("adminPinInput");
     const icon = document.querySelector("#toggleLoginPasswordBtn i");
@@ -761,6 +763,7 @@ function renderCustomLoginCardUI() {
       icon.className = nextType === "password" ? "bi bi-eye" : "bi bi-eye-slash";
     }
   });
+
   document.getElementById("forgotPasswordBtn")?.addEventListener("click", () => {
     const panel = document.getElementById("resetPasswordPanel");
     const currentTypedName = document.getElementById("loginNameInput")?.value.trim() || "Sabona";
@@ -770,9 +773,11 @@ function renderCustomLoginCardUI() {
     }
     panel?.classList.toggle("d-none");
   });
+
   document.getElementById("cancelResetPasswordBtn")?.addEventListener("click", () => {
     document.getElementById("resetPasswordPanel")?.classList.add("d-none");
   });
+
   document.getElementById("confirmResetPasswordBtn")?.addEventListener("click", async () => {
     const targetName = (document.getElementById("resetUserTargetInput")?.value || "").trim();
     const customPass = (document.getElementById("resetNewPasswordInput")?.value || "").trim();
@@ -780,10 +785,12 @@ function renderCustomLoginCardUI() {
       alert("Please enter a username to reset.");
       return;
     }
+
     ensureInitialUsersPresent();
     let account = state.usersRegistry.find(
       (u) => u.username.trim().toLowerCase() === targetName.toLowerCase()
     );
+
     if (!account) {
       const initMatch = INITIAL_USERS.find(
         (u) => u.username.trim().toLowerCase() === targetName.toLowerCase()
@@ -796,34 +803,44 @@ function renderCustomLoginCardUI() {
         return;
       }
     }
+
     const nextPass = customPass || DEFAULT_TEMP_PASSWORD;
     if (nextPass.length < 4) {
       alert("Password must be at least 4 characters.");
       return;
     }
+
     account.password = nextPass;
     account.mustChangePassword = nextPass === DEFAULT_TEMP_PASSWORD;
     account.passwordUpdatedAt = Date.now();
     saveUsersRegistryLocal();
+
     const loginNameEl = document.getElementById("loginNameInput");
     const loginPassEl = document.getElementById("adminPinInput");
     if (loginNameEl) loginNameEl.value = account.username;
     if (loginPassEl) loginPassEl.value = nextPass;
+
     document.getElementById("resetPasswordPanel")?.classList.add("d-none");
     document.getElementById("resetNewPasswordInput").value = "";
+
     try {
       await publishPortalStateToCloud( account.username);
     } catch (_) {}
+
     alert(`Password for "${account.username}" has been reset to "${nextPass}". You can now sign in.`);
   });
 }
+
+
 let inactivityCheckTimer = null;
 const SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+
 function recordUserActivityTimestamp() {
   if (state.user && state.user.name) {
     localStorage.setItem("weeklysync_last_active", String(Date.now()));
   }
 }
+
 function triggerAutoLogoutDueToInactivity() {
   state.user = null;
   localStorage.removeItem("weeklysync_session");
@@ -843,10 +860,12 @@ function triggerAutoLogoutDueToInactivity() {
     authModalInstance.show();
   }
 }
+
 function startTenMinuteInactivityWatcher() {
   ["pointerdown", "keydown", "scroll", "touchstart", "mousemove"].forEach((evtName) => {
     window.addEventListener(evtName, recordUserActivityTimestamp, { passive: true });
   });
+
   if (inactivityCheckTimer) clearInterval(inactivityCheckTimer);
   inactivityCheckTimer = setInterval(() => {
     if (!state.user || !state.user.name) return;
@@ -856,18 +875,22 @@ function startTenMinuteInactivityWatcher() {
     }
   }, 15000);
 }
+
+
 /* ==================== 10. EXECUTIVE MILESTONE PROGRESS TRACKER (BEFORE WBS REPORT) ==================== */
-const MILESTONE_TOTAL_PROJECT_DAYS = 14512;
+
+const MILESTONE_TOTAL_PROJECT_DAYS = 14342;
 const MILESTONE_TRACKER_KEY = "__WEEKLYSYNC_MILESTONE_TRACKER__";
 let milestoneBarChartInstance = null;
 let milestonePieChartInstance = null;
+
 function getDefaultMilestoneTrackerData() {
   return {
     totalProjectDays: MILESTONE_TOTAL_PROJECT_DAYS,
     scopes: [
       {
         id: "scope-main-bank",
-        title: "Transact Main",
+        title: "Main Bank",
         milestones: [
           { sno: 1, name: "Project Initiation", durationDays: 5, activities: 9, start: "2026-10-16", finish: "2026-10-22", finishSoFar: "2026-10-22", today: "2026-10-22" },
           { sno: 2, name: "Familiarization Training", durationDays: 12, activities: 4, start: "2026-10-23", finish: "2026-11-09", finishSoFar: "2026-11-09", today: "2026-11-09" },
@@ -878,7 +901,7 @@ function getDefaultMilestoneTrackerData() {
       },
       {
         id: "scope-subsidiary-bank",
-        title: "Transact Subsidiaries",
+        title: "Subsidiary Bank",
         milestones: [
           { sno: 1, name: "Project Initiation", durationDays: 10, activities: 9, start: "2026-10-16", finish: "2026-10-29", finishSoFar: "2026-10-29", today: "2026-10-29" },
           { sno: 2, name: "Monthly Program Management", durationDays: 100, activities: 6, start: "2026-10-30", finish: "2027-03-18", finishSoFar: "2026-11-27", today: "2026-11-27" },
@@ -892,14 +915,17 @@ function getDefaultMilestoneTrackerData() {
     ]
   };
 }
+
 const _savedMt = JSON.parse(localStorage.getItem("weeklysync_milestone_tracker") || "null") || getDefaultMilestoneTrackerData();
 if (!_savedMt.reportingCutoffDate) {
   _savedMt.reportingCutoffDate = toLocalIsoDate(new Date());
 }
 state.milestoneTracker = _savedMt;
+
 function saveMilestoneTrackerLocal() {
   localStorage.setItem("weeklysync_milestone_tracker", JSON.stringify(state.milestoneTracker));
 }
+
 function countWorkingDaysMonToFri(startIso, endIso) {
   if (!startIso || !endIso) return 0;
   const [sy, sm, sd] = startIso.split("-").map(Number);
@@ -908,6 +934,7 @@ function countWorkingDaysMonToFri(startIso, endIso) {
   const start = new Date(sy, sm - 1, sd);
   const end = new Date(ey, em - 1, ed);
   if (isNaN(start) || isNaN(end) || end < start) return 0;
+
   let count = 0;
   const cur = new Date(start);
   while (cur <= end) {
@@ -917,11 +944,13 @@ function countWorkingDaysMonToFri(startIso, endIso) {
   }
   return count;
 }
+
 function formatUsShortDate(isoStr) {
   if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || "";
   const [y, m, d] = isoStr.split("-").map(Number);
   return `${m}/${d}/${y}`;
 }
+
 function getLastWorkingDayBeforeTodayIso(refDate = new Date()) {
   const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
   d.setDate(d.getDate() - 1);
@@ -930,6 +959,7 @@ function getLastWorkingDayBeforeTodayIso(refDate = new Date()) {
   }
   return toLocalIsoDate(d);
 }
+
 function getEffectiveReportingCutoffIso() {
   const saved = state.milestoneTracker?.reportingCutoffDate;
   if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) return saved;
@@ -939,6 +969,7 @@ function getEffectiveReportingCutoffIso() {
   }
   return fallback;
 }
+
 function refreshReportingCutoffOnActualUpdate(customIso = "") {
   if (!state.milestoneTracker) return;
   const nextIso = (customIso && /^\d{4}-\d{2}-\d{2}$/.test(customIso))
@@ -952,6 +983,7 @@ function refreshReportingCutoffOnActualUpdate(customIso = "") {
   });
   saveMilestoneTrackerLocal();
 }
+
 function resolveFinishSoFarIso(finishIso, fallbackIso = "", anchorIso = "") {
   if (!finishIso || !/^\d{4}-\d{2}-\d{2}$/.test(finishIso)) return fallbackIso || "";
   const [fy, fm, fd] = finishIso.split("-").map(Number);
@@ -964,135 +996,37 @@ function resolveFinishSoFarIso(finishIso, fallbackIso = "", anchorIso = "") {
   }
   return finishIso;
 }
-function reconcileMilestoneEffortFromMainExcel(scopeTitle, milestoneObj, wbsNodes = null) {
-  if (!milestoneObj) return Number(milestoneObj?.effortDaysOverride) > 0 ? Number(milestoneObj.effortDaysOverride) : (Number(milestoneObj?.durationDays) || 0);
-  const rawRows = state.sheets?.[state.activeSheet] || [];
-  const nodes = Array.isArray(wbsNodes) && wbsNodes.length > 0 ? wbsNodes : (Array.isArray(rawRows) && rawRows.length > 0 ? analyzeWbsRows(rawRows) : []);
-  if (Array.isArray(nodes) && nodes.length > 0) {
-    const matched = findMatchingMainExcelMilestoneNode(nodes, scopeTitle, milestoneObj.name);
-    if (matched && matched.hasChildren) {
-      const descendants = [];
-      const queue = nodes.filter((c) => c.parentIndex === matched.index);
-      while (queue.length > 0) { const curr = queue.shift(); descendants.push(curr); nodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc)); }
-      const leaves = descendants.filter((d) => !d.hasChildren);
-      const cols = rawRows[0] ? Object.keys(rawRows[0]).filter((k) => !String(k).startsWith("_")) : [];
-      const durCol = cols.find((k) => /duration/i.test(k));
-      const startCol = cols.find((k) => /^start/i.test(k));
-      const finishCol = cols.find((k) => /^finish|^end/i.test(k));
-      if (leaves.length > 0) {
-        let leafSum = 0;
-        leaves.forEach((lf) => {
-          const sDt = startCol ? parseMainExcelDate(lf.row?.[startCol]) : null;
-          const fDt = finishCol ? parseMainExcelDate(lf.row?.[finishCol]) : null;
-          const rawDur = durCol ? parseFloat(String(lf.row?.[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
-          const dVal = (sDt && fDt && fDt >= sDt) ? Math.max(1, countMainExcelWorkDays(sDt, fDt)) : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(lf.durDays) || 0));
-          leafSum += dVal;
-        });
-        if (leafSum > 0) {
-          const acts = Number(milestoneObj.activities) || leaves.length || 1;
-          const perActEffort = Number((leafSum / acts).toFixed(2));
-          milestoneObj.effortDaysOverride = perActEffort;
-          return perActEffort;
-        }
-      }
-    }
-  }
-  return Number(milestoneObj.effortDaysOverride) > 0 ? Number(milestoneObj.effortDaysOverride) : (Number(milestoneObj.durationDays) || 0);
-}
-function addWorkingDaysMonToFri(startIso, workDaysCount) {
-  if (!startIso || !/^\d{4}-\d{2}-\d{2}$/.test(startIso)) return startIso || "";
-  const [sy, sm, sd] = startIso.split("-").map(Number);
-  const start = new Date(sy, sm - 1, sd);
-  if (isNaN(start)) return startIso;
-  const targetDays = Math.max(0, Math.floor(Number(workDaysCount) || 0));
-  if (targetDays <= 0) return toLocalIsoDate(start);
-  let cur = new Date(start);
-  let counted = cur.getDay() >= 1 && cur.getDay() <= 5 ? 1 : 0;
-  while (counted < targetDays) {
-    cur.setDate(cur.getDate() + 1);
-    const d = cur.getDay();
-    if (d >= 1 && d <= 5) counted++;
-  }
-  return toLocalIsoDate(cur);
-}
-function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTitle = "") {
-  const fallbackDenom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const liveOverallActDays = Number(state.overallProjectActivityDays);
-  const hasLiveOverallActDays = !isNaN(liveOverallActDays) && liveOverallActDays > 0;
-  const activeDenom = hasLiveOverallActDays ? liveOverallActDays : fallbackDenom;
-  const isImportedFromMain = Number(m.effortDaysOverride) > 0;
+
+function computeMilestoneRowMetrics(m, denominatorDays) {
+  const denom = Number(denominatorDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const activities = Number(m.activities) || 0;
   const anchorIso = getEffectiveReportingCutoffIso();
   const effectiveFinishSoFar = resolveFinishSoFarIso(m.finish, m.finishSoFar, anchorIso);
   if (effectiveFinishSoFar) m.finishSoFar = effectiveFinishSoFar;
   const effectiveCutoffIso = m._draftFinishSoFar || m.finishSoFar || m.finish;
   const planDay = countWorkingDaysMonToFri(m.start, effectiveCutoffIso);
-  if (
-    m.today &&
-    m.finish &&
-    m.today === m.finish &&
-    typeof m.actualDayOverride === "number" &&
-    !isNaN(m.actualDayOverride) &&
-    !Number.isInteger(m.actualDayOverride)
-  ) {
-    delete m.actualDayOverride;
-  }
   const actualDay =
     typeof m.actualDayOverride === "number" && !isNaN(m.actualDayOverride)
       ? m.actualDayOverride
       : countWorkingDaysMonToFri(m.start, m.today);
-  const effortPerActivity = isImportedFromMain
-    ? Number(m.effortDaysOverride)
-    : (Number(m.durationDays) || 0);
-  const totalEffortDays = effortPerActivity * activities;
-  let matchedMainPlanPctRaw = null;
-  if (isImportedFromMain) {
-    const rawRows = state.sheets?.[state.activeSheet] || [];
-    const nodes = Array.isArray(wbsNodes) && wbsNodes.length > 0
-      ? wbsNodes
-      : (Array.isArray(rawRows) && rawRows.length > 0 ? recalculateMainTaskRollups(rawRows) : []);
-    if (Array.isArray(nodes) && nodes.length > 0) {
-      const matchedNode = findMatchingMainExcelMilestoneNode(nodes, scopeTitle, m.name);
-      if (matchedNode && typeof matchedNode.planNum === "number" && !isNaN(matchedNode.planNum)) {
-        matchedMainPlanPctRaw = Number(matchedNode.planNum);
-      }
-    }
-  }
-  let totalPlannedDate;
-  let totalActualDate;
-  let plannedCompletedRaw;
-  let actualCompletedRaw;
-  if (isImportedFromMain) {
-    const fullSpanDays = Math.max(1, Number(m.durationDays) || effortPerActivity || 1);
-    const planSpanRatio = Math.max(0, planDay / fullSpanDays);
-    const actualSpanRatio = Math.max(0, actualDay / fullSpanDays);
-    const cleanPlanEffort = totalEffortDays * planSpanRatio;
-    const actualEffortDays = totalEffortDays * actualSpanRatio;
-    totalPlannedDate = planDay >= fullSpanDays ? totalEffortDays : cleanPlanEffort;
-    totalActualDate = actualEffortDays;
-    const denomPlanRaw = planDay <= 0 ? 0 : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
-    const denomActRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
-    plannedCompletedRaw = planDay <= 0 ? 0 : denomPlanRaw;
-    actualCompletedRaw = denomActRaw;
-  } else {
-    totalPlannedDate = planDay * activities;
-    totalActualDate = actualDay * activities;
-    plannedCompletedRaw = planDay <= 0 ? 0 : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
-    actualCompletedRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
-  }
-  m._committedPlannedPct = plannedCompletedRaw;
+
+  const totalPlannedDate = planDay * activities;
+  const totalActualDate = actualDay * activities;
+  const formulaPlannedPct = Number((((totalPlannedDate) / denom) * 100).toFixed(2));
+  m._committedPlannedPct = formulaPlannedPct;
   if (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct)) {
-    m._draftPlannedPct = plannedCompletedRaw;
+    m._draftPlannedPct = formulaPlannedPct;
   }
-  const plannedCompleted = plannedCompletedRaw;
-  const actualCompleted = actualCompletedRaw;
+  const plannedCompleted = formulaPlannedPct;
+  const plannedCompletedRaw = (plannedCompleted / 100) * denom;
+  const actualCompletedRaw = ((actualDay * activities) / denom) * 100;
+  const actualCompleted = Number(actualCompletedRaw.toFixed(2));
   const deviationRaw = plannedCompleted - actualCompleted;
+
   return {
     effectiveCutoffIso,
     planDay,
     actualDay,
-    effortPerActivity,
-    totalEffortDays,
     totalPlannedDate,
     totalActualDate,
     plannedCompletedRaw,
@@ -1100,20 +1034,24 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
     deviationRaw,
     plannedCompleted,
     actualCompleted,
-    deviation: deviationRaw
+    deviation: Number(deviationRaw.toFixed(2))
   };
 }
+
 function computePlannedUpToChosenDate(startVal, finishVal, chosenIso, activitiesCount = 1, denomDays = MILESTONE_TOTAL_PROJECT_DAYS, isMilestoneMode = false) {
   const cleanChosen = (chosenIso && /^\d{4}-\d{2}-\d{2}$/.test(chosenIso))
     ? chosenIso
     : toLocalIsoDate(new Date());
   const [cy, cm, cd] = cleanChosen.split("-").map(Number);
   const chosenDt = new Date(cy, cm - 1, cd);
+
   const sDt = parseMainExcelDate(startVal);
   const fDt = parseMainExcelDate(finishVal);
   if (!sDt || !fDt || fDt < sDt) return null;
+
   const effectiveCutoffDt = fDt <= chosenDt ? fDt : chosenDt;
   const effectiveCutoffIso = toLocalIsoDate(effectiveCutoffDt);
+
   if (isMilestoneMode) {
     const planDay = countWorkingDaysMonToFri(toLocalIsoDate(sDt), effectiveCutoffIso);
     const denom = Number(denomDays) || MILESTONE_TOTAL_PROJECT_DAYS;
@@ -1123,6 +1061,7 @@ function computePlannedUpToChosenDate(startVal, finishVal, chosenIso, activities
       plannedPct: Number((((planDay * acts) / denom) * 100).toFixed(2))
     };
   }
+
   const totalDays = Math.max(1, countMainExcelWorkDays(sDt, fDt));
   if (effectiveCutoffDt < sDt) return { cutoffIso: effectiveCutoffIso, plannedPct: 0 };
   if (effectiveCutoffDt >= fDt) return { cutoffIso: effectiveCutoffIso, plannedPct: 100 };
@@ -1132,18 +1071,18 @@ function computePlannedUpToChosenDate(startVal, finishVal, chosenIso, activities
     plannedPct: Number(((elapsedDays / totalDays) * 100).toFixed(2))
   };
 }
+
 function applyCalcPlannedDraftForDate(chosenIso) {
   if (!canCurrentUserEdit()) return;
   const cleanChosen = (chosenIso && /^\d{4}-\d{2}-\d{2}$/.test(chosenIso))
     ? chosenIso
     : toLocalIsoDate(new Date());
+
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   if (state.milestoneTracker) {
     state.milestoneTracker.pendingPlannedCutoffDate = cleanChosen;
   }
-  (state.draftProjectSlides || []).forEach((sl) => {
-    if (sl) delete sl._manualWeekPeriod;
-  });
+
   // 1) Summary milestones
   (state.milestoneTracker?.scopes || []).forEach((sc) => {
     (sc.milestones || []).forEach((m) => {
@@ -1155,6 +1094,7 @@ function applyCalcPlannedDraftForDate(chosenIso) {
     });
   });
   saveMilestoneTrackerLocal();
+
   // 2) Main Excel rows across all sheets (% Planned only; % Actual stays strictly manual/distributed)
   Object.values(state.sheets || {}).forEach((sheetRows) => {
     if (!Array.isArray(sheetRows) || sheetRows.length === 0) return;
@@ -1175,16 +1115,12 @@ function applyCalcPlannedDraftForDate(chosenIso) {
       }
     });
   });
-  (state.milestoneTracker?.scopes || []).forEach((sc) => {
-    (sc.milestones || []).forEach((m) => {
-      syncSummaryMilestoneToMainExcel(sc.title, m);
-    });
-  });
+
   markUnsaved(true);
   renderMilestoneTracker();
   renderWorkspace();
-  warnManagerIfSummaryMainMismatch(false);
 }
+
 function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
   const chosenPending = state.milestoneTracker?.pendingPlannedCutoffDate;
   const preservedCutoff = (chosenPending && /^\d{4}-\d{2}-\d{2}$/.test(chosenPending))
@@ -1194,21 +1130,15 @@ function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
     : (cutoffIso && /^\d{4}-\d{2}-\d{2}$/.test(cutoffIso))
     ? cutoffIso
     : toLocalIsoDate(new Date());
+
   if (state.milestoneTracker) {
     state.milestoneTracker.reportingCutoffDate = preservedCutoff;
   }
-  [...(state.draftProjectSlides || []), ...(state.publishedProjectSlides || [])].forEach((sl) => {
-    if (sl) {
-      delete sl._manualWeekPeriod;
-      applyOverallCumulativeToSlide(sl);
-    }
-  });
-  localStorage.setItem("weeklysync_draft_slides", JSON.stringify(state.draftProjectSlides));
-  localStorage.setItem("weeklysync_published_slides", JSON.stringify(state.publishedProjectSlides));
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const anchorIso = preservedCutoff;
   const [ry, rm, rd] = anchorIso.split("-").map(Number);
   const today = new Date(ry || 2026, (rm || 12) - 1, rd || 1);
+
   // 1) Commit Summary milestone planned % and lock finishSoFar to the chosen cutoff date
   (state.milestoneTracker?.scopes || []).forEach((sc) => {
     (sc.milestones || []).forEach((m) => {
@@ -1227,6 +1157,7 @@ function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
   });
   if (state.milestoneTracker) delete state.milestoneTracker.pendingPlannedCutoffDate;
   saveMilestoneTrackerLocal();
+
   // 2) Commit Main Excel WBS planned %
   Object.values(state.sheets || {}).forEach((rows) => {
     if (!Array.isArray(rows) || rows.length === 0) return;
@@ -1254,368 +1185,12 @@ function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
     });
   });
 }
-function getMainExcelScopesAndMilestones(options = {}) {
-  const rawRows = state.sheets[state.activeSheet] || [];
-  if (!Array.isArray(rawRows) || rawRows.length === 0) return { scopes: [], allItems: [], wbsNodes: [] };
-  const wbsNodes = recalculateMainTaskRollups(rawRows);
-  const cols = Object.keys(rawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
-  const durCol = cols.find((k) => /duration/i.test(k));
-  const startCol = cols.find((k) => /^start/i.test(k));
-  const finishCol = cols.find((k) => /^finish|^end/i.test(k));
-  const toItem = (node) => {
-    const rawTitle = String(node.row?.[node.taskCol] || "").trim();
-    const cleanName = rawTitle.replace(/^\d+(?:\.\d+)*\s+/, "").trim() || rawTitle;
-    const daysNum = Number(node.durDays) || parseInt(String(node.row?.[durCol] || "10").replace(/[^0-9]/g, ""), 10) || 10;
-    const startIso = parseMsProjectDateToIso(node.row?.[startCol]) || "2026-10-16";
-    const finishIso = parseMsProjectDateToIso(node.row?.[finishCol]) || startIso;
-    const descendants = [];
-    const queue = wbsNodes.filter((c) => c.parentIndex === node.index);
-    while (queue.length > 0) {
-      const curr = queue.shift();
-      descendants.push(curr);
-      wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
-    }
-    const leafDescendants = descendants.filter((d) => !d.hasChildren);
-    const actsCount = leafDescendants.length > 0 ? leafDescendants.length : 1;
-    const cutoffIso = resolveFinishSoFarIso(finishIso, finishIso);
-    return { index: node.index, level: node.level, parentIndex: node.parentIndex, rawTitle, cleanName, durationDays: daysNum, activities: actsCount, start: startIso, finish: finishIso, finishSoFar: cutoffIso, today: cutoffIso };
-  };
-  const allItems = wbsNodes.map(toItem);
-  const mode = options.mode || "seven";
-  const firstChildAsScope = Boolean(options.firstChildAsScope);
-  const resolveNodeWithFirstChildOption = (node, fallbackTitle = "") => {
-    if (!node) return null;
-    let targetNode = node;
-    if (firstChildAsScope) {
-      const firstChild = wbsNodes.find((c) => c.parentIndex === node.index);
-      if (firstChild) targetNode = firstChild;
-    }
-    const item = toItem(targetNode);
-    return { ...item, suggestedScopeTitle: fallbackTitle || item.cleanName };
-  };
-  const scopeCandidates = [];
-  const seenScopeIdx = new Set();
-  const customSelectedTitles = getSelectedMainExcelScopeTitles();
-  if (customSelectedTitles.length > 0) {
-    const selectedLower = new Set(customSelectedTitles.map((t) => t.toLowerCase()));
-    allItems.forEach((it) => {
-      if (selectedLower.has(it.rawTitle.toLowerCase()) || selectedLower.has(it.cleanName.toLowerCase())) {
-        const node = wbsNodes[it.index];
-        const scObj = resolveNodeWithFirstChildOption(node, it.cleanName);
-        if (scObj && !seenScopeIdx.has(scObj.index)) {
-          seenScopeIdx.add(scObj.index);
-          scopeCandidates.push(scObj);
-        }
-      }
-    });
-  } else if (mode === "seven") {
-    const strictCodePrefixes = [
-      { code: "1.1.1", prefixRx: /^1\.1\.1\b/i, defaultTitle: "Transact Main" },
-      { code: "1.1.2", prefixRx: /^1\.1\.2\b/i, defaultTitle: "Transact Subsidiaries" },
-      { code: "1.2.1", prefixRx: /^1\.2\.1\b/i, defaultTitle: "AC to AA Conversion & Migration" },
-      { code: "1.2.2", prefixRx: /^1\.2\.2\b/i, defaultTitle: "MM to AD Data Migration & Extraction" },
-      { code: "1.3", prefixRx: /^1\.3\b/i, defaultTitle: "Temenos Payment Hub (TPH) Implementation" },
-      { code: "1.4.1", prefixRx: /^1\.4\.1\b/i, defaultTitle: "OCP Main" },
-      { code: "1.4.2", prefixRx: /^1\.4\.2\b/i, defaultTitle: "OCP Subsidiaries" }
-    ];
-    strictCodePrefixes.forEach((scMeta, idx) => {
-      const fallbackRx = MAIN_EXCEL_SEVEN_SCOPES[idx]?.matchRegex;
-      const hit = wbsNodes.find((n) => scMeta.prefixRx.test(String(n.row?.[n.taskCol] || "").trim())) || (fallbackRx ? wbsNodes.find((n) => fallbackRx.test(String(n.row?.[n.taskCol] || "").trim())) : null);
-      if (hit) {
-        const scObj = resolveNodeWithFirstChildOption(hit, firstChildAsScope ? "" : scMeta.defaultTitle);
-        if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push({ ...scObj, code: scMeta.code }); }
-      }
-    });
-    if (scopeCandidates.length === 0) {
-      wbsNodes.filter((n) => n.hasChildren).forEach((n) => {
-        const scObj = resolveNodeWithFirstChildOption(n, "");
-        if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push(scObj); }
-      });
-    }
-  } else if (mode === "level1") {
-    wbsNodes.filter((n) => n.level === 1 || /^1\.\d+\b/.test(String(n.row?.[n.taskCol] || "").trim())).forEach((n) => {
-      const scObj = resolveNodeWithFirstChildOption(n, "");
-      if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push(scObj); }
-    });
-  } else if (mode === "level2") {
-    wbsNodes.filter((n) => n.level === 2 || /^1\.\d+\.\d+\b/.test(String(n.row?.[n.taskCol] || "").trim())).forEach((n) => {
-      const scObj = resolveNodeWithFirstChildOption(n, "");
-      if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push(scObj); }
-    });
-  } else {
-    wbsNodes.filter((n) => n.hasChildren).forEach((n) => {
-      const scObj = resolveNodeWithFirstChildOption(n, "");
-      if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push(scObj); }
-    });
-  }
-  return { wbsNodes, scopes: scopeCandidates, allItems };
-}
-function getMainExcelMilestonesForScopeTitle(scopeTitle, explicitNodeIndex = null) {
-  const { wbsNodes, allItems } = getMainExcelScopesAndMilestones({ mode: "all" });
-  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
-  let scopeRoot = null;
-  if (typeof explicitNodeIndex === "number" && wbsNodes[explicitNodeIndex]) {
-    scopeRoot = wbsNodes[explicitNodeIndex];
-  } else {
-    const cleanScope = String(scopeTitle || "").trim();
-    let scopeRegex = null;
-    if (/main\s*bank|transact\s*main|^1\.1\.1\b/i.test(cleanScope)) scopeRegex = /^1\.1\.1\b/i;
-    else if (/subsidiar|transact\s*sub|^1\.1\.2\b/i.test(cleanScope)) scopeRegex = /^1\.1\.2\b/i;
-    else if (/ac.*aa|^1\.2\.1\b/i.test(cleanScope)) scopeRegex = /^1\.2\.1\b/i;
-    else if (/mm.*ad|^1\.2\.2\b/i.test(cleanScope)) scopeRegex = /^1\.2\.2\b/i;
-    else if (/tph|payment|^1\.3\b/i.test(cleanScope)) scopeRegex = /^1\.3\b/i;
-    else if (/ocp.*sub|^1\.4\.2\b/i.test(cleanScope)) scopeRegex = /^1\.4\.2\b/i;
-    else if (/ocp|^1\.4\.1\b/i.test(cleanScope)) scopeRegex = /^1\.4\.1\b/i;
-    else scopeRegex = matchSummaryScopeToMainExcelRegex(cleanScope);
-    scopeRoot = scopeRegex ? wbsNodes.find((n) => scopeRegex.test(String(n.row?.[n.taskCol] || "").trim())) : null;
-  }
-  if (!scopeRoot) return allItems.filter((it) => it.level >= 1);
-  const isDescendant = (idx) => {
-    if (idx === scopeRoot.index) return false;
-    let p = wbsNodes[idx]?.parentIndex ?? -1;
-    while (p !== -1) { if (p === scopeRoot.index) return true; p = wbsNodes[p]?.parentIndex ?? -1; }
-    return false;
-  };
-  const descendants = allItems.filter((it) => isDescendant(it.index));
-  const directSubMilestones = descendants.filter((it) => it.level === scopeRoot.level + 1);
-  return directSubMilestones.length > 0 ? directSubMilestones : descendants;
-}
-function openImportScopeFromMainExcelModal() {
-  if (!canCurrentUserEdit()) return;
-  let modal = document.getElementById("importScopeMainExcelModal");
-  if (!modal) {
-    modal = document.createElement("div");
-    modal.id = "importScopeMainExcelModal";
-    modal.className = "modal fade";
-    modal.tabIndex = -1;
-    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div><label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label><select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select></div><div><label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label><input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Transact Subsidiaries" required /></div><button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-check2-circle me-1"></i>Create Scope in Summary</button></div></div></div>`;
-    document.body.appendChild(modal);
-  }
-  const sel = document.getElementById("mainExcelScopePickSelect");
-  const nameInp = document.getElementById("mainExcelScopeCustomNameInput");
-  const res = getMainExcelScopesAndMilestones({ mode: "seven" });
-  const currentScopes = res.scopes || [];
-  if (!currentScopes || currentScopes.length === 0) {
-    alert("No scopes or tasks found in the active Main Excel sheet.");
-    return;
-  }
-  sel.innerHTML = "";
-  currentScopes.forEach((sc, idx) => {
-    const opt = document.createElement("option");
-    opt.value = String(idx);
-    opt.textContent = `${sc.rawTitle} (${sc.durationDays}d | ${formatUsShortDate(sc.start)} → ${formatUsShortDate(sc.finish)})`;
-    sel.appendChild(opt);
-  });
-  if (nameInp && currentScopes[0]) {
-    nameInp.value = currentScopes[0].suggestedScopeTitle || currentScopes[0].cleanName;
-  }
-  sel.onchange = () => {
-    const chosen = currentScopes[Number(sel.value)];
-    if (chosen && nameInp) nameInp.value = chosen.suggestedScopeTitle || chosen.cleanName;
-  };
-  document.getElementById("confirmImportScopeMainExcelBtn").onclick = () => {
-    const chosen = currentScopes[Number(sel.value)] || currentScopes[0];
-    const finalTitle = (nameInp?.value || "").trim() || chosen?.suggestedScopeTitle || chosen?.cleanName || "New Scope";
-    const existingScopes = state.milestoneTracker?.scopes || [];
-    const alreadyExists = existingScopes.some((sc) => {
-      const a = normalizeMilestoneLabelForMatch(sc.title);
-      const b = normalizeMilestoneLabelForMatch(finalTitle);
-      return sc.title.trim().toLowerCase() === finalTitle.trim().toLowerCase() || (a && b && a === b);
-    });
-    if (alreadyExists) {
-      alert(`Scope "${finalTitle}" is already imported in Summary. To avoid duplicating milestones, it was not added again.`);
-      return;
-    }
-    const childMs = chosen ? getMainExcelMilestonesForScopeTitle(chosen.rawTitle, chosen.index) : [];
-    const initialMilestones = childMs.map((mItem, mIdx) => ({ sno: mIdx + 1, name: mItem.cleanName, durationDays: mItem.durationDays, activities: mItem.activities, start: mItem.start, finish: mItem.finish, finishSoFar: mItem.finishSoFar, today: mItem.today }));
-    state.milestoneTracker.scopes.push({ id: `scope-${Date.now()}`, title: finalTitle, milestones: initialMilestones });
-    saveMilestoneTrackerLocal();
-    markUnsaved(true);
-    bootstrap.Modal.getInstance(modal)?.hide();
-    renderWorkspace();
-  };
-  bootstrap.Modal.getOrCreateInstance(modal).show();
-}
-function openInsertMilestoneFromMainExcelModal(scopeIdx) {
-  if (!canCurrentUserEdit()) return;
-  const scope = state.milestoneTracker?.scopes?.[scopeIdx];
-  if (!scope) return;
-  const candidates = getMainExcelMilestonesForScopeTitle(scope.title);
-  if (!candidates || candidates.length === 0) { alert(`No child milestones found under Main Excel for "${scope.title}".`); return; }
-  let modal = document.getElementById("insertMilestoneMainExcelModal");
-  if (!modal) {
-    modal = document.createElement("div");
-    modal.id = "insertMilestoneMainExcelModal";
-    modal.className = "modal fade";
-    modal.tabIndex = -1;
-    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-list-check me-2" style="color: #f2c94c;"></i>Insert Milestone from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div class="small text-muted" id="insertMsScopeContextText"></div><div><label class="form-label small fw-semibold mb-1">Select Milestone under Scope from Main Excel</label><select id="mainExcelMilestonePickSelect" class="form-select form-select-sm"></select></div><div class="p-2 rounded bg-light border small" id="mainExcelMilestonePreviewBox"></div><button type="button" id="confirmInsertMilestoneMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-plus-circle me-1"></i>Insert Milestone</button></div></div></div>`;
-    document.body.appendChild(modal);
-  }
-  const ctxEl = document.getElementById("insertMsScopeContextText");
-  const sel = document.getElementById("mainExcelMilestonePickSelect");
-  const prevBox = document.getElementById("mainExcelMilestonePreviewBox");
-  if (ctxEl) ctxEl.innerHTML = `Target Scope: <strong>${scope.title}</strong>`;
-  sel.innerHTML = "";
-  candidates.forEach((cItem, idx) => { const opt = document.createElement("option"); opt.value = String(idx); opt.textContent = `${cItem.rawTitle} (${cItem.durationDays}d)`; sel.appendChild(opt); });
-  const updatePreview = () => {
-    const chosen = candidates[Number(sel.value)] || candidates[0];
-    if (!chosen || !prevBox) return;
-    prevBox.innerHTML = `<div><strong>Milestone:</strong> ${chosen.cleanName}</div><div><strong>Days:</strong> ${chosen.durationDays} days &nbsp;|&nbsp; <strong>Activities:</strong> ${chosen.activities}</div><div><strong>Start:</strong> ${formatUsShortDate(chosen.start)} &nbsp;|&nbsp; <strong>Finish:</strong> ${formatUsShortDate(chosen.finish)}</div>`;
-  };
-  sel.onchange = updatePreview;
-  updatePreview();
-  document.getElementById("confirmInsertMilestoneMainExcelBtn").onclick = () => {
-    const chosen = candidates[Number(sel.value)] || candidates[0];
-    if (!chosen) return;
-    const chosenNorm = normalizeMilestoneLabelForMatch(chosen.cleanName);
-    const duplicateMs = (scope.milestones || []).some((existing) => {
-      const exNorm = normalizeMilestoneLabelForMatch(existing.name);
-      return existing.name.trim().toLowerCase() === chosen.cleanName.trim().toLowerCase() || (chosenNorm && exNorm && chosenNorm === exNorm);
-    });
-    if (duplicateMs) {
-      alert(`Milestone "${chosen.cleanName}" is already imported under "${scope.title}" in Summary. To avoid duplication, it was not added again.`);
-      return;
-    }
-    const newMs = { sno: (scope.milestones || []).length + 1, name: chosen.cleanName, durationDays: chosen.durationDays, activities: chosen.activities, start: chosen.start, finish: chosen.finish, finishSoFar: chosen.finishSoFar, today: chosen.today };
-    scope.milestones.push(newMs);
-    syncSummaryMilestoneToMainExcel(scope.title, newMs);
-    saveMilestoneTrackerLocal();
-    markUnsaved(true);
-    bootstrap.Modal.getInstance(modal)?.hide();
-    renderWorkspace();
-  };
-  bootstrap.Modal.getOrCreateInstance(modal).show();
-}
-function getSelectedMainExcelScopeTitles(sheetName = "") {
-  const activeSh = sheetName || state.activeSheet;
-  try {
-    const saved = JSON.parse(localStorage.getItem("weeklysync_selected_main_scopes") || "{}");
-    const list = saved?.[activeSh];
-    return Array.isArray(list) ? list.map((s) => String(s || "").trim()).filter(Boolean) : [];
-  } catch (_) {
-    return [];
-  }
-}
-function getAncestorAndDescendantIndices(targetIdx, wbsNodes) {
-  const related = new Set();
-  if (typeof targetIdx !== "number" || !Array.isArray(wbsNodes) || !wbsNodes[targetIdx]) return related;
-  let p = wbsNodes[targetIdx].parentIndex ?? -1;
-  while (p !== -1) { related.add(p); p = wbsNodes[p]?.parentIndex ?? -1; }
-  const queue = wbsNodes.filter((c) => c.parentIndex === targetIdx).map((c) => c.index);
-  while (queue.length > 0) { const currIdx = queue.shift(); related.add(currIdx); wbsNodes.filter((c) => c.parentIndex === currIdx).forEach((gc) => queue.push(gc.index)); }
-  return related;
-}
-function filterNonOverlappingScopeTitles(titles, wbsNodes = null) {
-  const clean = [];
-  const seen = new Set();
-  (titles || []).forEach((t) => { const k = String(t || "").trim(); if (k && !seen.has(k.toLowerCase())) { seen.add(k.toLowerCase()); clean.push(k); } });
-  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0 || clean.length <= 1) return clean;
-  const matchedNodes = [];
-  clean.forEach((title) => {
-    const hit = wbsNodes.find((n) => {
-      const rawT = String(n.row?.[n.taskCol] || "").trim().toLowerCase();
-      const cleanT = rawT.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
-      const low = title.toLowerCase();
-      return rawT === low || cleanT === low;
-    });
-    if (hit) matchedNodes.push({ title, node: hit });
-  });
-  const excludedIndices = new Set();
-  for (let i = 0; i < matchedNodes.length; i++) {
-    const aIdx = matchedNodes[i].node.index;
-    if (excludedIndices.has(aIdx)) continue;
-    const relA = getAncestorAndDescendantIndices(aIdx, wbsNodes);
-    for (let j = i + 1; j < matchedNodes.length; j++) {
-      const bIdx = matchedNodes[j].node.index;
-      if (relA.has(bIdx)) excludedIndices.add(bIdx);
-    }
-  }
-  return matchedNodes.filter((item) => !excludedIndices.has(item.node.index)).map((item) => item.title);
-}
-function saveSelectedMainExcelScopeTitles(titles, sheetName = "") {
-  const activeSh = sheetName || state.activeSheet;
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem("weeklysync_selected_main_scopes") || "{}") || {}; } catch (_) { saved = {}; }
-  const rawRows = state.sheets?.[activeSh] || [];
-  const wbsNodes = Array.isArray(rawRows) && rawRows.length > 0 ? analyzeWbsRows(rawRows) : null;
-  const filtered = filterNonOverlappingScopeTitles(titles, wbsNodes);
-  if (filtered.length > 0) saved[activeSh] = filtered;
-  else delete saved[activeSh];
-  localStorage.setItem("weeklysync_selected_main_scopes", JSON.stringify(saved));
-}
-function openSelectMainExcelScopesModal() {
-  if (!canCurrentUserEdit()) return;
-  const rawRows = state.sheets[state.activeSheet] || [];
-  if (!Array.isArray(rawRows) || rawRows.length === 0) { alert("No rows found in the active Main Excel sheet."); return; }
-  const { wbsNodes, allItems } = getMainExcelScopesAndMilestones({ mode: "all" });
-  const branchItems = allItems.filter((it) => Boolean(wbsNodes[it.index]?.hasChildren));
-  const candidates = branchItems.length > 0 ? branchItems : allItems;
-  const currentlySelected = new Set(getSelectedMainExcelScopeTitles().map((s) => s.toLowerCase()));
-  let modal = document.getElementById("selectMainExcelScopesModal");
-  if (!modal) {
-    modal = document.createElement("div");
-    modal.id = "selectMainExcelScopesModal";
-    modal.className = "modal fade";
-    modal.tabIndex = -1;
-    modal.innerHTML = `<div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-funnel-fill me-2" style="color: #f2c94c;"></i>Select Scopes for Main Excel &amp; Summary Import</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-2"><div class="d-flex flex-wrap align-items-center justify-content-between gap-2"><input type="text" id="mainScopeFilterSearchInput" class="form-control form-control-sm" style="max-width: 300px;" placeholder="Filter scopes (e.g. 1.1, 1.1.1, 1.2.1)..." /><button type="button" id="clearCustomSelectedScopesBtn" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 0.75rem;">Reset / Show All</button></div><div id="mainExcelScopeChecklistBox" class="border rounded p-2 bg-light vstack gap-1" style="max-height: 330px; overflow-y: auto;"></div></div><div class="modal-footer bg-light py-2 d-flex justify-content-between align-items-center"><span id="selectedScopeCountBadge" class="small text-muted fw-semibold"></span><button type="button" id="saveSelectedMainScopesBtn" class="btn btn-sm btn-cbe-primary rounded-pill px-4 fw-semibold"><i class="bi bi-check2-circle me-1"></i>Apply Selected Scopes</button></div></div></div>`;
-    document.body.appendChild(modal);
-  }
-  const listBox = document.getElementById("mainExcelScopeChecklistBox");
-  const searchInp = document.getElementById("mainScopeFilterSearchInput");
-  const countBadge = document.getElementById("selectedScopeCountBadge");
-  const chosenSet = new Set(currentlySelected);
-  const updateCount = () => { if (countBadge) countBadge.textContent = chosenSet.size > 0 ? `${chosenSet.size} scope(s) selected for Main Excel & Summary Import` : "No custom scopes selected (showing default scopes)"; };
-  const renderChecklist = () => {
-    const q = (searchInp?.value || "").trim().toLowerCase();
-    listBox.innerHTML = "";
-    candidates.forEach((it) => {
-      if (q && !it.rawTitle.toLowerCase().includes(q)) return;
-      const isChecked = chosenSet.has(it.rawTitle.toLowerCase()) || chosenSet.has(it.cleanName.toLowerCase());
-      const rowDiv = document.createElement("label");
-      rowDiv.className = "d-flex align-items-center justify-content-between gap-2 px-2 py-1 rounded bg-white border-bottom small";
-      rowDiv.style.cursor = "pointer";
-      rowDiv.style.paddingLeft = `${8 + (it.level || 0) * 12}px`;
-      rowDiv.innerHTML = `<div class="d-flex align-items-center gap-2 text-truncate"><input type="checkbox" class="form-check-input mt-0" ${isChecked ? "checked" : ""} /><span class="fw-semibold text-truncate">${it.rawTitle}</span></div><span class="text-muted text-nowrap" style="font-size: 0.72rem;">${it.durationDays}d</span>`;
-      const chk = rowDiv.querySelector("input[type='checkbox']");
-      chk.addEventListener("change", () => {
-        if (chk.checked) {
-          const relIndices = getAncestorAndDescendantIndices(it.index, wbsNodes);
-          relIndices.forEach((relIdx) => { const relItem = allItems[relIdx]; if (relItem) { chosenSet.delete(relItem.rawTitle.toLowerCase()); chosenSet.delete(relItem.cleanName.toLowerCase()); } });
-          chosenSet.add(it.rawTitle.toLowerCase());
-          renderChecklist();
-        } else {
-          chosenSet.delete(it.rawTitle.toLowerCase());
-          chosenSet.delete(it.cleanName.toLowerCase());
-          updateCount();
-        }
-      });
-      listBox.appendChild(rowDiv);
-    });
-    updateCount();
-  };
-  if (searchInp) { searchInp.value = ""; searchInp.oninput = renderChecklist; }
-  document.getElementById("clearCustomSelectedScopesBtn").onclick = () => {
-    chosenSet.clear();
-    saveSelectedMainExcelScopeTitles([]);
-    _defaultCollapsedSheets.delete(state.activeSheet);
-    bootstrap.Modal.getInstance(modal)?.hide();
-    renderWorkspace();
-  };
-  document.getElementById("saveSelectedMainScopesBtn").onclick = () => {
-    const titlesToSave = [];
-    candidates.forEach((it) => { if (chosenSet.has(it.rawTitle.toLowerCase()) || chosenSet.has(it.cleanName.toLowerCase())) titlesToSave.push(it.rawTitle); });
-    saveSelectedMainExcelScopeTitles(filterNonOverlappingScopeTitles(titlesToSave, wbsNodes));
-    _defaultCollapsedSheets.delete(state.activeSheet);
-    bootstrap.Modal.getInstance(modal)?.hide();
-    renderWorkspace();
-  };
-  renderChecklist();
-  bootstrap.Modal.getOrCreateInstance(modal).show();
-}
+
 function injectMilestoneTrackerSection() {
   const homeSec = document.getElementById("homeSection");
   const kpiRow = document.getElementById("kpiRow");
   if (!homeSec || document.getElementById("milestoneTrackerCard")) return;
+
   // Rename ONLY the primary nav link and keep all nav links single-line
   document.querySelectorAll('.cbe-nav-link[data-nav-target="homeSection"]').forEach((el) => {
     el.classList.add("text-nowrap");
@@ -1630,6 +1205,7 @@ function injectMilestoneTrackerSection() {
       el.innerHTML = '<i class="bi bi-bank2 me-1"></i> About Us';
     }
   });
+
   const card = document.createElement("div");
   card.id = "milestoneTrackerCard";
   card.className = "card ws-mt-card mb-3 overflow-hidden bg-white";
@@ -1637,7 +1213,7 @@ function injectMilestoneTrackerSection() {
     <div class="card-header ws-mt-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div class="d-flex flex-wrap align-items-center gap-2">
         <i class="bi bi-calculator-fill" style="color: #f2c94c;"></i>
-        <span class="fw-bold">Scope &amp; Milestone Tracker</span>
+        <span class="fw-bold">CBS Upgrade Scope &amp; Milestone Completion Tracker</span>
         <span id="milestoneViewModeBadge" class="badge rounded-pill bg-warning text-dark"></span>
       </div>
       <div id="milestoneAdminControls" class="ws-hscroll-toolbar align-items-center">
@@ -1648,28 +1224,15 @@ function injectMilestoneTrackerSection() {
         <button type="button" id="calcSummaryPlanBtn" class="btn btn-sm btn-outline-light rounded-pill px-3">
           <i class="bi bi-calendar-check"></i> Calc % Plan
         </button>
-        <div class="dropdown d-inline-flex" id="addMilestoneScopeDropdownWrap">
-          <button type="button" id="addMilestoneScopeBtn" class="btn btn-sm btn-outline-light rounded-pill px-3 dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
-            <i class="bi bi-folder-plus"></i> + Scope
-          </button>
-          <ul class="dropdown-menu dropdown-menu-end shadow-lg border rounded-3 py-1" style="min-width: 210px; font-size: 0.83rem; z-index: 1080 !important;">
-            <li>
-              <button type="button" id="manualAddMilestoneScopeBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold">
-                <i class="bi bi-pencil-square" style="color: #6f1d6c;"></i> Manual Scope
-              </button>
-            </li>
-            <li>
-              <button type="button" id="importScopeFromMainExcelBtn" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold">
-                <i class="bi bi-file-earmark-spreadsheet" style="color: #10b981;"></i> Import from Main Excel
-              </button>
-            </li>
-          </ul>
-        </div>
+        <button type="button" id="addMilestoneScopeBtn" class="btn btn-sm btn-outline-light rounded-pill px-3">
+          <i class="bi bi-folder-plus"></i> + Scope
+        </button>
         <button type="button" id="exportMilestoneExcelBtn" class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold text-dark shadow-sm">
           <i class="bi bi-file-earmark-spreadsheet"></i> Export
         </button>
       </div>
     </div>
+
     <div class="card-body p-3 bg-white">
       <!-- Top Bar Graph & Pie Chart for Scope & Milestone Completion -->
       <div class="row g-3 mb-3 align-items-center">
@@ -1684,6 +1247,7 @@ function injectMilestoneTrackerSection() {
           </div>
         </div>
       </div>
+
       <!-- Scope & Milestone Calculation Grid (Full for Manager/Admin, Filtered for VP/Director/Team) -->
       <div class="table-responsive">
         <table id="milestoneTrackerTable" class="table table-bordered table-sm align-middle mb-0 small">
@@ -1692,16 +1256,18 @@ function injectMilestoneTrackerSection() {
         </table>
       </div>
       <div class="mt-2 d-flex flex-wrap justify-content-between align-items-center gap-2 text-muted" style="font-size: 0.75rem;">
-        <span id="milestoneFormulaNote">Imported from Main: <strong>(Effort / Overall Act Days) × 100</strong> (Effort = Dur×Acts) • Manual: <strong>((Day × Acts) / Total Days) × 100</strong> • Mon–Fri working days.</span>
+        <span id="milestoneFormulaNote">Formula: <strong>%Planned = ((Plan Day × Activities) / Total Days) × 100</strong> • <strong>%Actual = ((Actual Day × Activities) / Total Days) × 100</strong> • Working days Mon–Fri counted from Start Date.</span>
         <span id="milestoneDeviationNote" class="fw-semibold text-danger"></span>
       </div>
     </div>
   `;
+
   if (kpiRow) {
     homeSec.insertBefore(card, kpiRow);
   } else {
     homeSec.prepend(card);
   }
+
   document.getElementById("milestoneTotalDaysInput")?.addEventListener("change", (e) => {
     const val = parseInt(e.target.value, 10);
     if (val > 0) {
@@ -1711,11 +1277,8 @@ function injectMilestoneTrackerSection() {
       renderWorkspace();
     }
   });
-  const scopeDdBtn = document.getElementById("addMilestoneScopeBtn");
-  if (scopeDdBtn && window.bootstrap?.Dropdown) {
-    window.bootstrap.Dropdown.getOrCreateInstance(scopeDdBtn, { popperConfig: { strategy: "fixed" } });
-  }
-  document.getElementById("manualAddMilestoneScopeBtn")?.addEventListener("click", () => {
+
+  document.getElementById("addMilestoneScopeBtn")?.addEventListener("click", () => {
     if (!canCurrentUserEdit()) return;
     const title = prompt("Enter new Scope header (e.g. Digital Channels / Interfaces):");
     if (!title || !title.trim()) return;
@@ -1739,20 +1302,24 @@ function injectMilestoneTrackerSection() {
     markUnsaved(true);
     renderMilestoneTracker();
   });
-  document.getElementById("importScopeFromMainExcelBtn")?.addEventListener("click", openImportScopeFromMainExcelModal);
+
   document.getElementById("exportMilestoneExcelBtn")?.addEventListener("click", exportMilestoneTrackerExcel);
 }
+
 function renderMilestoneTracker() {
   const headEl = document.getElementById("milestoneTrackerHead");
   const bodyEl = document.getElementById("milestoneTrackerBody");
   if (!headEl || !bodyEl) return;
+
   const editable = canCurrentUserEdit();
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+
   const modeBadge = document.getElementById("milestoneViewModeBadge");
   if (modeBadge) {
     modeBadge.classList.toggle("d-none", !editable);
-    modeBadge.textContent = editable ? "Admin Page" : "";
+    modeBadge.textContent = editable ? "Manager / Developer Calculator View" : "";
   }
+
   const totalDaysInput = document.getElementById("milestoneTotalDaysInput");
   const totalDaysGroup = totalDaysInput?.closest(".input-group");
   if (totalDaysGroup) {
@@ -1764,6 +1331,7 @@ function renderMilestoneTracker() {
   }
   document.getElementById("calcSummaryPlanBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("addMilestoneScopeBtn")?.classList.toggle("d-none", !editable);
+
   if (editable) {
     headEl.innerHTML = `
       <tr style="background-color: #2f2f2f; color: #ffffff;" class="text-center text-nowrap">
@@ -1771,17 +1339,16 @@ function renderMilestoneTracker() {
         <th class="text-start" style="background-color: #2f2f2f; color: #fff; min-width: 210px;">Task Name</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 72px;">Days</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 64px;">Acts</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 78px;" title="Effort days (Per-activity days x Activities)">Effort</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 116px;">Start</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 116px;">Finish</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 102px;" title="Cutoff date (Finish if past, or last working day before today)">Cutoff</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 78px;">Plan Day</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 82px;">Tot Plan</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 116px;">Actual End</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 116px;">TODAY</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 84px;">Actual Day</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 86px;">Tot Actual</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 86px;">% Actual</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 88px;">% Planned</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 86px;">% Actual</th>
         <th style="background-color: #c00000; color: #fff; width: 84px;">Deviation</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 40px;"></th>
       </tr>
@@ -1795,43 +1362,31 @@ function renderMilestoneTracker() {
         <th style="background-color: #2f2f2f; color: #fff; width: 85px;">Days</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 105px;">Start</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 105px;">Finish</th>
-        <th style="background-color: #2f2f2f; color: #fff; width: 96px;">% Actual</th>
         <th style="background-color: #2f2f2f; color: #fff; width: 96px;">% Planned</th>
+        <th style="background-color: #2f2f2f; color: #fff; width: 96px;">% Actual</th>
         <th style="background-color: #c00000; color: #fff; width: 96px;">Deviation</th>
       </tr>
     `;
   }
+
   bodyEl.innerHTML = "";
   let grandPlannedRaw = 0;
   let grandActualRaw = 0;
   const chartLabels = [];
   const chartPlannedSeries = [];
   const chartActualSeries = [];
+
   (state.milestoneTracker?.scopes || []).forEach((scope, sIdx) => {
-    // Scope Header Row (e.g., Transact Main, Transact Subsidiaries)
+    // Scope Header Row (e.g., Main Bank, Subsidiary Bank)
     const scopeTr = document.createElement("tr");
     scopeTr.className = "ws-mt-scope-row";
     if (editable) {
       scopeTr.innerHTML = `
         <td></td>
-        <td colspan="14" class="fw-bold" data-scope-title="${sIdx}">${scope.title}</td>
+        <td colspan="13" class="fw-bold" data-scope-title="${sIdx}">${scope.title}</td>
         <td class="ws-mt-dev-cell"></td>
         <td class="text-center text-nowrap">
-          <div class="dropdown d-inline-block me-1">
-            <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 rounded-pill dropdown-toggle" style="font-size: 0.7rem;" data-bs-toggle="dropdown" aria-expanded="false" title="Add Milestone under ${scope.title}">+ MS</button>
-            <ul class="dropdown-menu dropdown-menu-end shadow border rounded-3 py-1" style="min-width: 190px; font-size: 0.78rem; z-index: 1080 !important;">
-              <li>
-                <button type="button" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold" data-add-ms-manual="${sIdx}">
-                  <i class="bi bi-pencil-square" style="color: #6f1d6c;"></i> Manual Milestone
-                </button>
-              </li>
-              <li>
-                <button type="button" class="dropdown-item d-flex align-items-center gap-2 py-1 fw-semibold" data-add-ms-excel="${sIdx}">
-                  <i class="bi bi-file-earmark-spreadsheet" style="color: #10b981;"></i> Insert from Main Excel
-                </button>
-              </li>
-            </ul>
-          </div>
+          <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 me-1 rounded-pill" style="font-size: 0.7rem;" data-add-ms="${sIdx}" title="Add Milestone under ${scope.title}">+ MS</button>
           <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 rounded-pill" style="font-size: 0.7rem;" data-del-scope="${sIdx}" title="Delete Scope ${scope.title}"><i class="bi bi-trash"></i></button>
         </td>
       `;
@@ -1843,37 +1398,37 @@ function renderMilestoneTracker() {
       `;
     }
     bodyEl.appendChild(scopeTr);
+
     (scope.milestones || []).forEach((m, mIdx) => {
-      reconcileMilestoneEffortFromMainExcel(scope.title, m);
-      const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
-      const exactPlanPct = denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
-      const exactActPct = denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
-      grandPlannedRaw += exactPlanPct;
-      grandActualRaw += exactActPct;
+      const calc = computeMilestoneRowMetrics(m, denom);
+      grandPlannedRaw += calc.plannedCompleted;
+      grandActualRaw += calc.actualCompleted;
+
       const shortScope = scope.title.replace(/\s*Bank\s*/i, "").trim();
       const shortName = m.name.length > 22 ? m.name.slice(0, 22) + "…" : m.name;
       chartLabels.push(`${shortScope}: ${shortName}`);
       chartPlannedSeries.push(calc.plannedCompleted);
       chartActualSeries.push(calc.actualCompleted);
+
       const tr = document.createElement("tr");
       const actualBehind = calc.actualCompleted < calc.plannedCompleted;
+
       if (editable) {
         tr.innerHTML = `
           <td class="text-center fw-semibold">${m.sno || mIdx + 1}</td>
           <td class="fw-medium" data-s="${sIdx}" data-m="${mIdx}" data-k="name">${m.name}</td>
           <td class="text-center" data-s="${sIdx}" data-m="${mIdx}" data-k="durationDays">${m.durationDays} days</td>
           <td class="text-center fw-semibold" data-s="${sIdx}" data-m="${mIdx}" data-k="activities">${m.activities}</td>
-          <td class="text-center fw-bold" title="Effort days (Per-activity days x Activities)">${Math.abs(calc.totalEffortDays - Math.round(calc.totalEffortDays)) < 1e-6 ? Math.round(calc.totalEffortDays) : Number(calc.totalEffortDays.toFixed(2))}</td>
           <td class="p-1 ws-mt-date-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.start || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="start" /></td>
           <td class="p-1 ws-mt-date-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.finish || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="finish" /></td>
           <td class="text-center fw-semibold ws-mt-plan-cell" title="Cutoff date (Finish if on/before selected date, else selected date)">${formatUsShortDate(calc.effectiveCutoffIso)}</td>
           <td class="text-center fw-bold ws-mt-plan-cell" title="Auto-counted Mon–Fri working days from Start to Cutoff">${calc.planDay}</td>
-          <td class="text-center fw-bold ws-mt-plan-cell">${Math.abs(calc.totalPlannedDate - Math.round(calc.totalPlannedDate)) < 1e-6 ? Math.round(calc.totalPlannedDate) : Number(calc.totalPlannedDate.toFixed(2))}</td>
+          <td class="text-center fw-bold ws-mt-plan-cell">${calc.totalPlannedDate}</td>
           <td class="p-1 ws-mt-actual-cell"><input type="date" class="form-control form-control-sm ws-mt-date-input py-0 px-1" style="font-size: 0.74rem; min-width: 112px;" value="${m.today || ""}" data-date-s="${sIdx}" data-date-m="${mIdx}" data-date-k="today" /></td>
           <td class="text-center fw-bold ws-mt-actual-cell" data-s="${sIdx}" data-m="${mIdx}" data-k="actualDayOverride" title="Auto-counted Mon–Fri from Start to TODAY (click to override)">${calc.actualDay}</td>
-          <td class="text-center fw-bold ws-mt-actual-cell">${Math.abs(calc.totalActualDate - Math.round(calc.totalActualDate)) < 1e-6 ? Math.round(calc.totalActualDate) : Number(calc.totalActualDate.toFixed(2))}</td>
-          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}" data-s="${sIdx}" data-m="${mIdx}" data-k="actualPctDirect" title="Click to edit % Actual directly (or edit TODAY / Actual Day)">${formatAtMostTwoDecimals(calc.actualCompleted)}</td>
-          <td class="text-end fw-bold ws-mt-plan-cell">${formatAtMostTwoDecimals(calc.plannedCompleted)}</td>
+          <td class="text-center fw-bold ws-mt-actual-cell">${calc.totalActualDate}</td>
+          <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}" data-s="${sIdx}" data-m="${mIdx}" data-k="actualPctDirect" title="Click to edit % Actual directly (or edit TODAY / Actual Day)">${calc.actualCompleted.toFixed(2)}</td>
           <td class="ws-mt-dev-cell"></td>
           <td class="text-center">
             <button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-ms-s="${sIdx}" data-del-ms-m="${mIdx}" title="Delete milestone"><i class="bi bi-trash"></i></button>
@@ -1886,52 +1441,50 @@ function renderMilestoneTracker() {
           <td class="text-center">${m.durationDays} days</td>
           <td class="text-center ws-mt-date-cell">${formatUsShortDate(m.start)}</td>
           <td class="text-center ws-mt-date-cell">${formatUsShortDate(m.finish)}</td>
-          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}">${formatAtMostTwoDecimals(calc.actualCompleted)}</td>
-          <td class="text-end fw-bold ws-mt-plan-cell">${formatAtMostTwoDecimals(calc.plannedCompleted)}</td>
+          <td class="text-end fw-bold ws-mt-plan-cell">${calc.plannedCompleted.toFixed(2)}</td>
+          <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}">${calc.actualCompleted.toFixed(2)}</td>
           <td class="ws-mt-dev-cell"></td>
         `;
       }
+
       bodyEl.appendChild(tr);
     });
   });
-  const overallPlanNum = Number(grandPlannedRaw.toFixed(2));
-  const overallActNum = Number(grandActualRaw.toFixed(2));
-  const totalPlannedPct = overallPlanNum;
-  const totalActualPct = overallActNum;
-  const totalDeviationPct = Number((overallPlanNum - overallActNum).toFixed(2));
+
+  const totalPlannedPct = Number(grandPlannedRaw.toFixed(2));
+  const totalActualPct = Number(grandActualRaw.toFixed(2));
+  const totalDeviationPct = Number((grandPlannedRaw - grandActualRaw).toFixed(2));
+
   // Status Summary Footer Row
   const statusTr = document.createElement("tr");
   statusTr.className = "ws-mt-status-row";
   if (editable) {
     statusTr.innerHTML = `
       <td></td>
-      <td colspan="12" class="fw-bold" style="color: #4a1047;">Status</td>
-      <td class="text-end fw-bold text-success">${formatAtMostTwoDecimals(totalActualPct)}</td>
-      <td class="text-end fw-bold text-danger">${formatAtMostTwoDecimals(totalPlannedPct)}</td>
-      <td class="text-end fw-bold text-danger">${formatAtMostTwoDecimals(totalDeviationPct)}</td>
+      <td colspan="11" class="fw-bold" style="color: #4a1047;">Status</td>
+      <td class="text-end fw-bold text-danger">${totalPlannedPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-success">${totalActualPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-danger">${totalDeviationPct.toFixed(2)}</td>
       <td></td>
     `;
   } else {
     statusTr.innerHTML = `
       <td></td>
       <td colspan="4" class="fw-bold" style="color: #4a1047;">Status</td>
-      <td class="text-end fw-bold text-success">${formatAtMostTwoDecimals(totalActualPct)}</td>
-      <td class="text-end fw-bold text-danger">${formatAtMostTwoDecimals(totalPlannedPct)}</td>
-      <td class="text-end fw-bold text-danger">${formatAtMostTwoDecimals(totalDeviationPct)}</td>
+      <td class="text-end fw-bold text-danger">${totalPlannedPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-success">${totalActualPct.toFixed(2)}</td>
+      <td class="text-end fw-bold text-danger">${totalDeviationPct.toFixed(2)}</td>
     `;
   }
   bodyEl.appendChild(statusTr);
+
   const formulaNote = document.getElementById("milestoneFormulaNote");
-  if (formulaNote) {
-    formulaNote.classList.toggle("d-none", !editable);
-    const liveOverall = Number(state.overallProjectActivityDays);
-    const denomLabel = (!isNaN(liveOverall) && liveOverall > 0) ? liveOverall : denom;
-    formulaNote.innerHTML = `<strong>%Actual = (Tot Actual / Overall Act Days [${denomLabel}]) × 100</strong> • <strong>%Planned = (Tot Plan / Overall Act Days [${denomLabel}]) × 100</strong> (applies to both Main &amp; Manual rows).`;
-  }
+  if (formulaNote) formulaNote.classList.toggle("d-none", !editable);
   const devNote = document.getElementById("milestoneDeviationNote");
   if (devNote) {
-    devNote.textContent = `Overall Planned: ${formatAtMostTwoDecimals(totalPlannedPct)}% | Actual: ${formatAtMostTwoDecimals(totalActualPct)}% | Deviation: ${formatAtMostTwoDecimals(totalDeviationPct)}%`;
+    devNote.textContent = `Overall Planned: ${totalPlannedPct.toFixed(2)}% | Actual: ${totalActualPct.toFixed(2)}% | Deviation: ${totalDeviationPct.toFixed(2)}%`;
   }
+
   // Bind inline edits for Manager & Developer
   if (editable) {
     bodyEl.querySelectorAll("[data-scope-title]").forEach((el) => {
@@ -1947,6 +1500,7 @@ function renderMilestoneTracker() {
         }
       });
     });
+
     bodyEl.querySelectorAll("[data-s][data-m][data-k]").forEach((el) => {
       el.contentEditable = "true";
       el.addEventListener("keydown", (e) => {
@@ -1976,13 +1530,7 @@ function renderMilestoneTracker() {
             delete ms[key];
           } else {
             const num = parseFloat(raw.replace(/[^0-9.]/g, ""));
-            if (!isNaN(num)) {
-              const cleanDays = Math.max(0, num);
-              ms[key] = cleanDays;
-              if (ms.start) {
-                ms.today = addWorkingDaysMonToFri(ms.start, cleanDays);
-              }
-            }
+            if (!isNaN(num)) ms[key] = num;
           }
           ms._actualChangedByEditor = true;
         } else if (key === "actualPctDirect") {
@@ -1991,35 +1539,18 @@ function renderMilestoneTracker() {
           } else {
             const pctNum = parseFloat(raw.replace(/[^0-9.]/g, ""));
             const acts = Number(ms.activities) || 1;
-            const liveOv = Number(state.overallProjectActivityDays);
-            const isImp = Number(ms.effortDaysOverride) > 0;
-            const effPerAct = isImp ? Number(ms.effortDaysOverride) : (Number(ms.durationDays) || 1);
-            const actDenom = (isImp && !isNaN(liveOv) && liveOv > 0) ? liveOv : denom;
             if (!isNaN(pctNum) && acts > 0) {
-              let nextActualDays;
-              if (isImp) {
-                const spanDays = Math.max(1, Number(ms.durationDays) || effPerAct || 1);
-                const totEff = Math.max(1, effPerAct * acts);
-                const targetActEffort = (pctNum / 100) * actDenom;
-                nextActualDays = Number(Math.max(0, (targetActEffort / totEff) * spanDays).toFixed(2));
-              } else {
-                nextActualDays = Number(Math.max(0, (pctNum / 100) * actDenom / acts).toFixed(2));
-              }
-              ms.actualDayOverride = nextActualDays;
-              if (ms.start) {
-                ms.today = addWorkingDaysMonToFri(ms.start, Math.round(nextActualDays));
-              }
+              ms.actualDayOverride = Number(((pctNum / 100) * denom / acts).toFixed(2));
             }
           }
           ms._actualChangedByEditor = true;
         }
-        syncSummaryMilestoneToMainExcel(state.milestoneTracker.scopes[sIdx]?.title, ms);
         saveMilestoneTrackerLocal();
         markUnsaved(true);
-        renderWorkspace();
-        warnManagerIfSummaryMainMismatch(false);
+        renderMilestoneTracker();
       });
     });
+
     bodyEl.querySelectorAll("[data-date-s]").forEach((inp) => {
       inp.addEventListener("change", () => {
         const sIdx = Number(inp.dataset.dateS);
@@ -2039,13 +1570,12 @@ function renderMilestoneTracker() {
             ms._actualChangedByEditor = true;
           }
         }
-        syncSummaryMilestoneToMainExcel(state.milestoneTracker.scopes[sIdx]?.title, ms);
         saveMilestoneTrackerLocal();
         markUnsaved(true);
-        renderWorkspace();
-        warnManagerIfSummaryMainMismatch(false);
+        renderMilestoneTracker();
       });
     });
+
     bodyEl.querySelectorAll("[data-del-scope]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const sIdx = Number(btn.dataset.delScope);
@@ -2062,14 +1592,10 @@ function renderMilestoneTracker() {
         renderMilestoneTracker();
       });
     });
-    bodyEl.querySelectorAll("[data-bs-toggle='dropdown']").forEach((el) => {
-      if (window.bootstrap?.Dropdown) {
-        window.bootstrap.Dropdown.getOrCreateInstance(el, { popperConfig: { strategy: "fixed" } });
-      }
-    });
-    bodyEl.querySelectorAll("[data-add-ms-manual]").forEach((btn) => {
+
+    bodyEl.querySelectorAll("[data-add-ms]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const sIdx = Number(btn.dataset.addMsManual);
+        const sIdx = Number(btn.dataset.addMs);
         const scope = state.milestoneTracker.scopes[sIdx];
         if (!scope) return;
         const name = prompt(`Add Milestone under "${scope.title}":`);
@@ -2091,33 +1617,27 @@ function renderMilestoneTracker() {
         renderMilestoneTracker();
       });
     });
-    bodyEl.querySelectorAll("[data-add-ms-excel]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const sIdx = Number(btn.dataset.addMsExcel);
-        openInsertMilestoneFromMainExcelModal(sIdx);
-      });
-    });
+
     bodyEl.querySelectorAll("[data-del-ms-s]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const sIdx = Number(btn.dataset.delMsS);
         const mIdx = Number(btn.dataset.delMsM);
         const scope = state.milestoneTracker.scopes[sIdx];
-        const targetMs = scope?.milestones?.[mIdx];
-        if (!scope || !targetMs) return;
-        if (!confirm(`Warning: Delete milestone "${targetMs.name}" from "${scope.title}"?`)) return;
+        if (!scope) return;
         scope.milestones.splice(mIdx, 1);
         scope.milestones.forEach((item, idx) => {
           item.sno = idx + 1;
         });
-        _lastMismatchSignature = "";
         saveMilestoneTrackerLocal();
         markUnsaved(true);
         renderMilestoneTracker();
       });
     });
   }
+
   renderMilestoneTrackerCharts(chartLabels, chartPlannedSeries, chartActualSeries, totalPlannedPct, totalActualPct, totalDeviationPct);
 }
+
 const wsDecimalValueLabelsPlugin = {
   id: "wsDecimalValueLabelsPlugin",
   afterDatasetsDraw(chart) {
@@ -2127,9 +1647,11 @@ const wsDecimalValueLabelsPlugin = {
     ctx.font = "700 12px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+
     chart.data.datasets.forEach((dataset, dsIndex) => {
       const meta = chart.getDatasetMeta(dsIndex);
       if (!meta || meta.hidden) return;
+
       meta.data.forEach((element, index) => {
         const rawVal = Number(dataset.data[index]);
         if (isNaN(rawVal)) return;
@@ -2138,6 +1660,7 @@ const wsDecimalValueLabelsPlugin = {
           ? dataset.backgroundColor
           : [dataset.backgroundColor];
         const sliceColor = bgColors[index] || bgColors[0] || "#4a1047";
+
         if (isPieLike) {
           if (Math.abs(rawVal) < 0.01) return;
           const props = element.getProps(["x", "y", "startAngle", "endAngle", "innerRadius", "outerRadius"], true);
@@ -2145,6 +1668,7 @@ const wsDecimalValueLabelsPlugin = {
           const r = props.innerRadius + (props.outerRadius - props.innerRadius) * 0.62;
           const tx = props.x + Math.cos(midAngle) * r;
           const ty = props.y + Math.sin(midAngle) * r;
+
           ctx.font = "800 12px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
           ctx.fillStyle = "#ffffff";
           ctx.strokeStyle = "rgba(17, 24, 39, 0.72)";
@@ -2156,6 +1680,7 @@ const wsDecimalValueLabelsPlugin = {
           const pos = element.tooltipPosition();
           const isNegative = rawVal < 0;
           const ty = isNegative ? pos.y + 13 : Math.max(14, pos.y - 10);
+
           ctx.lineWidth = 3;
           ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
           ctx.strokeText(decimalText, pos.x, ty);
@@ -2164,14 +1689,17 @@ const wsDecimalValueLabelsPlugin = {
         }
       });
     });
+
     ctx.restore();
   }
 };
+
 function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, totalPlannedPct, totalActualPct, totalDeviationPct) {
   if (!window.Chart) return;
   const barCanvas = document.getElementById("milestoneBarChartCanvas");
   const pieCanvas = document.getElementById("milestonePieChartCanvas");
   if (!barCanvas || !pieCanvas) return;
+
   if (milestoneBarChartInstance) milestoneBarChartInstance.destroy();
   milestoneBarChartInstance = new window.Chart(barCanvas, {
     plugins: [wsDecimalValueLabelsPlugin],
@@ -2230,20 +1758,24 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
       }
     }
   });
+
   const remainingPct = Math.max(0, Number((100 - totalActualPct).toFixed(2)));
+  const absDev = Math.max(0, Number(Math.abs(totalDeviationPct).toFixed(2)));
+
   if (milestonePieChartInstance) milestonePieChartInstance.destroy();
   milestonePieChartInstance = new window.Chart(pieCanvas, {
     plugins: [wsDecimalValueLabelsPlugin],
     type: "pie",
     data: {
       labels: [
-        `Actual Completed (${formatAtMostTwoDecimals(totalActualPct)}%)`,
+        `Actual Completed (${totalActualPct.toFixed(2)}%)`,
+        `Deviation Gap (${absDev.toFixed(2)}%)`,
         `Remaining (${remainingPct.toFixed(2)}%)`
       ],
       datasets: [
         {
-          data: [totalActualPct, remainingPct],
-          backgroundColor: ["#10b981", "#6f1d6c"],
+          data: [totalActualPct, absDev, remainingPct],
+          backgroundColor: ["#10b981", "#ef4444", "#6f1d6c"],
           borderWidth: 2,
           borderColor: "#ffffff"
         }
@@ -2255,7 +1787,7 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
       plugins: {
         title: {
           display: true,
-          text: `Overall Program Completion (%)`,
+          text: `Overall Program Completion & Deviation (${totalPlannedPct.toFixed(2)}% Plan)`,
           color: "#6f1d6c",
           font: { weight: "bold", size: 12 }
         },
@@ -2264,18 +1796,22 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
     }
   });
 }
+
 async function exportMilestoneTrackerExcel() {
   const filename = `CBS_Scope_Milestone_Status_${new Date().toISOString().slice(0, 10)}.xlsx`;
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+
   if (!window.ExcelJS) {
     alert("Excel formatter is still loading. Please try again in 2 seconds.");
     return;
   }
+
   const wb = new window.ExcelJS.Workbook();
   const ws = wb.addWorksheet("Scope & Milestone Status");
+
   const headers = [
     "S.No", "Task Name", "Duration", "Activities", "Start", "Finish",
-    "Finish So Far", "Plan Day", "Total Planned Date", "Actual End",
+    "Finish So Far", "Plan Day", "Total Planned Date", "TODAY",
     "Actual Day", "Total Actual Date", "%Planned Completed", "%Actual Completed", "Deviation"
   ];
   const hRow = ws.getRow(1);
@@ -2287,9 +1823,11 @@ async function exportMilestoneTrackerExcel() {
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: i === 14 ? "FFFF0000" : "FF2F2F2F" } };
     cell.alignment = { vertical: "middle", horizontal: i === 1 ? "left" : "center", wrapText: true };
   });
+
   let rowCursor = 2;
   const pctPlanCells = [];
   const pctActualCells = [];
+
   (state.milestoneTracker?.scopes || []).forEach((scope) => {
     const sRow = ws.getRow(rowCursor++);
     sRow.getCell(2).value = scope.title;
@@ -2298,11 +1836,12 @@ async function exportMilestoneTrackerExcel() {
       sRow.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFA6A6A6" } };
     }
     sRow.getCell(15).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF0000" } };
+
     (scope.milestones || []).forEach((m) => {
-      reconcileMilestoneEffortFromMainExcel(scope.title, m);
       const rIdx = rowCursor++;
       const r = ws.getRow(rIdx);
-      const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
+      const calc = computeMilestoneRowMetrics(m, denom);
+
       r.getCell(1).value = m.sno;
       r.getCell(2).value = m.name;
       r.getCell(3).value = `${m.durationDays} days`;
@@ -2317,16 +1856,20 @@ async function exportMilestoneTrackerExcel() {
       r.getCell(12).value = { formula: `K${rIdx}*D${rIdx}`, result: calc.totalActualDate };
       r.getCell(13).value = { formula: `((H${rIdx}*D${rIdx})/${denom})*100`, result: calc.plannedCompleted };
       r.getCell(14).value = { formula: `((K${rIdx}*D${rIdx})/${denom})*100`, result: calc.actualCompleted };
+
       r.getCell(13).numFmt = "0.00";
       r.getCell(14).numFmt = "0.00";
+
       [5, 6].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE4D6" } }));
       [7, 8, 9, 13].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF4B6E6" } }));
       [10, 11, 12, 14].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF9AE5C3" } }));
       r.getCell(15).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF0000" } };
+
       pctPlanCells.push(`M${rIdx}`);
       pctActualCells.push(`N${rIdx}`);
     });
   });
+
   const statusRowIdx = rowCursor;
   const stRow = ws.getRow(statusRowIdx);
   stRow.getCell(2).value = "Status";
@@ -2336,6 +1879,7 @@ async function exportMilestoneTrackerExcel() {
   }
   const planSumFormula = pctPlanCells.length ? `SUM(${pctPlanCells.join(",")})` : "0";
   const actualSumFormula = pctActualCells.length ? `SUM(${pctActualCells.join(",")})` : "0";
+
   stRow.getCell(13).value = { formula: planSumFormula };
   stRow.getCell(14).value = { formula: actualSumFormula };
   stRow.getCell(15).value = { formula: `M${statusRowIdx}-N${statusRowIdx}` };
@@ -2343,11 +1887,13 @@ async function exportMilestoneTrackerExcel() {
     stRow.getCell(c).numFmt = "0.00";
     stRow.getCell(c).font = { bold: true, color: { argb: c === 14 ? "FF008000" : "FFFF0000" } };
   });
+
   ws.columns = [
     { width: 7 }, { width: 42 }, { width: 12 }, { width: 10 }, { width: 13 }, { width: 13 },
     { width: 14 }, { width: 10 }, { width: 16 }, { width: 13 }, { width: 11 }, { width: 16 },
     { width: 18 }, { width: 18 }, { width: 14 }
   ];
+
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const url = URL.createObjectURL(blob);
@@ -2357,45 +1903,12 @@ async function exportMilestoneTrackerExcel() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+
 async function init() {
   ensureInitialUsersPresent();
-  const INACTIVITY_LIMIT_MS = 10 * 60 * 1000;
-  const earlySession = JSON.parse(localStorage.getItem("weeklysync_session") || "null");
-  const earlyLastActive = Number(localStorage.getItem("weeklysync_last_active") || "0");
-  if (earlySession && earlyLastActive && (Date.now() - earlyLastActive > INACTIVITY_LIMIT_MS)) {
-    state.user = null;
-    localStorage.removeItem("weeklysync_session");
-    localStorage.removeItem("weeklysync_last_active");
-  } else if (earlySession && earlySession.name) {
-    const matchedEarly = findRegisteredUser(earlySession.name) || earlySession;
-    state.user = { name: matchedEarly.username || earlySession.name, role: matchedEarly.role || earlySession.role };
-    localStorage.setItem("weeklysync_last_active", String(Date.now()));
-  } else {
-    state.user = null;
-  }
   enforceStrictLoginGate();
   registerServiceWorker();
   evaluateApkBannerVisibility();
-  // Ensure bottom footer displays clean copyright text
-  const footerEl = document.querySelector("footer");
-  if (footerEl) {
-    const fWalker = document.createTreeWalker(footerEl, NodeFilter.SHOW_TEXT);
-    let fNode;
-    let foundCopyright = false;
-    while ((fNode = fWalker.nextNode())) {
-      if (fNode.nodeValue && /commercial bank of ethiopia/i.test(fNode.nodeValue)) {
-        fNode.nodeValue = "© 2026 Commercial Bank of Ethiopia. All rights reserved.";
-        foundCopyright = true;
-      }
-    }
-    if (!foundCopyright) {
-      const span = document.createElement("div");
-      span.className = "small fw-semibold text-center py-1";
-      span.style.color = "#f2c94c";
-      span.textContent = "© 2026 Commercial Bank of Ethiopia. All rights reserved.";
-      footerEl.prepend(span);
-    }
-  }
   // Safely replace any "Modernization" text nodes across the DOM without breaking Bootstrap modals
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   let textNode;
@@ -2424,10 +1937,12 @@ async function init() {
   renderCommentsList();
   renderProjectSlideDeck();
   bindEvents();
+
   const modalEl = document.getElementById("authModal");
   if (modalEl && window.bootstrap) {
     authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
   }
+
   let fbInitial = null;
   try {
     fbInitial = await fetchPortalStateFromFirestore();
@@ -2436,10 +1951,24 @@ async function init() {
     console.warn("Initial Firestore fetch skipped:", e);
   }
   await fetchLatestFromJavaBackend(true, 1);
-  if (state.user && state.user.name) {
-    const matched = findRegisteredUser(state.user.name) || state.user;
-    state.user = { name: matched.username || state.user.name, role: matched.role || state.user.role };
-    localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
+
+  // Keep session across page refresh/reload unless inactive for 10 minutes (600,000 ms)
+  const INACTIVITY_LIMIT_MS = 10 * 60 * 1000;
+  const savedSession = JSON.parse(localStorage.getItem("weeklysync_session") || "null");
+  const lastActiveMs = Number(localStorage.getItem("weeklysync_last_active") || "0");
+  const isExpiredByInactivity = Boolean(savedSession && lastActiveMs && (Date.now() - lastActiveMs > INACTIVITY_LIMIT_MS));
+
+  if (isExpiredByInactivity) {
+    state.user = null;
+    localStorage.removeItem("weeklysync_session");
+    localStorage.removeItem("weeklysync_last_active");
+    enforceStrictLoginGate();
+    if (authModalInstance) {
+      authModalInstance.show();
+    }
+  } else if (savedSession && savedSession.name) {
+    const matched = findRegisteredUser(savedSession.name) || savedSession;
+    state.user = { name: matched.username || savedSession.name, role: matched.role || savedSession.role };
     localStorage.setItem("weeklysync_last_active", String(Date.now()));
     applySessionUI();
   } else {
@@ -2447,37 +1976,45 @@ async function init() {
     enforceStrictLoginGate();
     if (authModalInstance) {
       authModalInstance.show();
-      document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
     }
   }
+
   startMobileAutoRefresh();
   startTenMinuteInactivityWatcher();
   startMeetingCountdownLoop();
+
   subscribeToWorkbookUpdates((remotePayload) => {
     if (remotePayload && remotePayload.sheets && Object.keys(remotePayload.sheets).length > 0) {
       applyRemoteWorkbook(remotePayload);
     }
   });
+
   renderWorkspace();
 }
+
 /* ==================== 1. CBE LOGO + DRAFT -> APPROVE & PUBLISH WORKFLOW ==================== */
+
 function getCbeLogoHtml(sizePx = 32) {
   return `<img src="${state.cbeLogoDataUrl}" alt="CBE Logo" style="width: ${sizePx}px; height: ${sizePx}px; object-fit: contain; border-radius: 50%;" onerror="this.outerHTML='<svg width=\'24\' height=\'24\' viewBox=\'0 0 36 36\' fill=\'none\'><circle cx=\'18\' cy=\'18\' r=\'15\' stroke=\'#c99a1e\' stroke-width=\'2.2\'/><circle cx=\'18\' cy=\'18\' r=\'6\' fill=\'#c99a1e\'/></svg>'" />`;
 }
+
 function applyCbeLogoAcrossPortal() {
   document.querySelectorAll(".cbe-logo-badge, .cbe-logo-wrap").forEach((badge) => {
     badge.innerHTML = getCbeLogoHtml(32);
   });
 }
+
 function getVisibleSlidesForCurrentUser() {
   // Managers & Developers work in their private draft until approved; VPs/Directors/Team ONLY see approved slides
   return canCurrentUserEdit() ? state.draftProjectSlides : state.publishedProjectSlides;
 }
+
 function saveSlideDraftLocally(isDirty = true) {
   state.hasUnpublishedSlideDraft = isDirty;
   localStorage.setItem("weeklysync_draft_slides", JSON.stringify(state.draftProjectSlides));
   localStorage.setItem("weeklysync_slides_dirty", isDirty ? "1" : "0");
 }
+
 async function approveAndPublishSlides() {
   if (!canCurrentUserEdit()) return;
   const btn = document.getElementById("approveSlidesBtn");
@@ -2485,13 +2022,8 @@ async function approveAndPublishSlides() {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Approving...';
   }
+
   try {
-    [...(state.draftProjectSlides || [])].forEach((sl) => {
-      if (sl) {
-        delete sl._manualWeekPeriod;
-        applyOverallCumulativeToSlide(sl);
-      }
-    });
     state.publishedProjectSlides = cloneData(state.draftProjectSlides);
     savePublishedSlideScopesList(getDraftSlideScopesList());
     savePublishedScopeStatusesMap(getSevenScopeStatuses(state.draftProjectSlides));
@@ -2499,9 +2031,11 @@ async function approveAndPublishSlides() {
       approvedBy: `${state.user.name} (${state.user.role})`,
       approvedAt: new Date().toISOString()
     };
+
     localStorage.setItem("weeklysync_published_slides", JSON.stringify(state.publishedProjectSlides));
     localStorage.setItem("weeklysync_slides_approval", JSON.stringify(state.slidesApprovalMeta));
     saveSlideDraftLocally(false);
+
     let synced = false;
     try {
       await syncWorkbookToJavaBackend();
@@ -2509,12 +2043,14 @@ async function approveAndPublishSlides() {
     } catch (e) {
       console.warn("Java backend sync skipped:", e);
     }
+
     try {
       await publishPortalStateToCloud( state.user.name);
       synced = true;
     } catch (e) {
       console.warn("Firestore sync skipped:", e);
     }
+
     renderProjectSlideDeck();
     if (synced) {
       markUnsaved(false);
@@ -2529,9 +2065,11 @@ async function approveAndPublishSlides() {
     }
   }
 }
+
 function discardSlideDraft() {
   if (!canCurrentUserEdit()) return;
   if (!confirm("Discard your unapproved draft edits and revert to the last published version?")) return;
+
   state.draftProjectSlides = cloneData(state.publishedProjectSlides);
   saveDraftSlideScopesList(getPublishedSlideScopesList());
   saveDraftScopeStatusesMap(getPublishedScopeStatusesMap());
@@ -2541,6 +2079,7 @@ function discardSlideDraft() {
   saveSlideDraftLocally(false);
   renderProjectSlideDeck();
 }
+
 function injectStatusSlidesStyles() {
   if (document.getElementById("statusSlidesThemeStyle")) return;
   const st = document.createElement("style");
@@ -3007,11 +2546,13 @@ function injectStatusSlidesStyles() {
   `;
   document.head.appendChild(st);
 }
+
 function injectProjectStatusSlideSection() {
   injectStatusSlidesStyles();
   const navUl = document.querySelector("#cbeNavbarMenu .navbar-nav");
   const mainEl = document.querySelector("main");
   if (!navUl || !mainEl || document.getElementById("projectSlidesSection")) return;
+
   const li = document.createElement("li");
   li.className = "nav-item";
   li.innerHTML = `
@@ -3020,11 +2561,13 @@ function injectProjectStatusSlideSection() {
     </a>
   `;
   navUl.insertBefore(li, navUl.children[1] || null);
+
   if (!window.JSZip) {
     const s = document.createElement("script");
     s.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
     document.head.appendChild(s);
   }
+
   const sec = document.createElement("section");
   sec.id = "projectSlidesSection";
   sec.className = "portal-view d-none";
@@ -3046,6 +2589,7 @@ function injectProjectStatusSlideSection() {
         </div>
       </div>
     </div>
+
     <div id="slideControlsUnifiedBar" class="ws-hscroll-toolbar align-items-center justify-content-between mb-3">
       <div id="projectSlideTabs" class="ws-slide-tabs-rail d-inline-flex flex-nowrap align-items-center flex-shrink-0">
         <div class="ws-active-slide-pill d-inline-flex align-items-center gap-2">
@@ -3097,7 +2641,9 @@ function injectProjectStatusSlideSection() {
     </div>
     <div id="activeProjectSlideCanvas"></div>
   `;
+
   mainEl.appendChild(sec);
+
   document.getElementById("approveSlidesBtn")?.addEventListener("click", approveAndPublishSlides);
   document.getElementById("projectSlideJumpSelect")?.addEventListener("change", (e) => {
     const idx = parseInt(e.target.value, 10);
@@ -3135,6 +2681,7 @@ function injectProjectStatusSlideSection() {
   document.getElementById("rearrangeSlidesBtn")?.addEventListener("click", openRearrangeSlidesModal);
   document.getElementById("discardSlideDraftBtn")?.addEventListener("click", discardSlideDraft);
   document.getElementById("exportOfficialDeckBtn")?.addEventListener("click", exportOfficialCbeSlidesPptx);
+
   const addMenuTrigger = document.getElementById("addProjectSlideBtn");
   if (addMenuTrigger && window.bootstrap?.Dropdown) {
     window.bootstrap.Dropdown.getOrCreateInstance(addMenuTrigger, { popperConfig: { strategy: "fixed" } });
@@ -3156,6 +2703,7 @@ function injectProjectStatusSlideSection() {
       : /off\s*track|delay|red/i.test(stNorm)
       ? { label: "Off Track", bg: "#ff0000", fg: "#ffffff", pptFill: "FF0000", pptColor: "FFFFFF" }
       : { label: "Pending", bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" };
+
     registerCustomSlideScope(scopeName);
     const draftMap = getDraftScopeStatusesMap();
     draftMap[scopeName] = statusObj;
@@ -3164,6 +2712,7 @@ function injectProjectStatusSlideSection() {
     renderProjectSlideDeck();
   });
   document.getElementById("menuAddSlideBtn")?.addEventListener("click", openAddScopedSlideModal);
+
   document.getElementById("deleteProjectSlideBtn")?.addEventListener("click", () => {
     if (!canCurrentUserEdit()) return;
     if (state.draftProjectSlides.length <= 1) {
@@ -3177,6 +2726,7 @@ function injectProjectStatusSlideSection() {
     saveSlideDraftLocally(true);
     renderProjectSlideDeck();
   });
+
   document.getElementById("importPptxInput")?.addEventListener("change", async (e) => {
     const file = e.target.files[0];
     if (!file || !canCurrentUserEdit()) return;
@@ -3190,7 +2740,7 @@ function injectProjectStatusSlideSection() {
       const defaultImpScope =
         state.activeSlideScope && state.activeSlideScope !== "__ALL__"
           ? state.activeSlideScope
-          : file.name.replace(/\.pptx$/i, "").trim() || existingScopes[0] || "Transact Main";
+          : file.name.replace(/\.pptx$/i, "").trim() || existingScopes[0] || "Main Bank";
       const chosenScope = prompt(
         `Extracted ${importedSlides.length} page(s) from "${file.name}".\n\nEnter Scope Name for these slides (existing scopes: ${existingScopes.join(", ")}):`,
         defaultImpScope
@@ -3216,12 +2766,14 @@ function injectProjectStatusSlideSection() {
     }
   });
 }
+
 async function parseUploadedPptxSlides(file) {
   if (!window.JSZip) {
     throw new Error("ZIP parser is still loading. Please try again in 2 seconds.");
   }
   const arrayBuf = await file.arrayBuffer();
   const zip = await window.JSZip.loadAsync(arrayBuf);
+
   // Extract official CBE logo image from ppt/media/ if present
   const mediaFiles = Object.keys(zip.files)
     .filter((name) => /^ppt\/media\/image\d+\.(png|jpg|jpeg)$/i.test(name))
@@ -3238,6 +2790,7 @@ async function parseUploadedPptxSlides(file) {
     localStorage.setItem("weeklysync_cbe_logo", state.cbeLogoDataUrl);
     applyCbeLogoAcrossPortal();
   }
+
   const slideFiles = Object.keys(zip.files)
     .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
     .sort((a, b) => {
@@ -3245,11 +2798,14 @@ async function parseUploadedPptxSlides(file) {
       const numB = parseInt(b.match(/slide(\d+)/i)[1], 10);
       return numA - numB;
     });
+
   const parser = new DOMParser();
   const parsedSlides = [];
+
   for (let i = 0; i < slideFiles.length; i++) {
     const xmlStr = await zip.files[slideFiles[i]].async("string");
     const doc = parser.parseFromString(xmlStr, "application/xml");
+
     const shapeTexts = [];
     doc.querySelectorAll("sp").forEach((sp) => {
       const paras = [];
@@ -3259,6 +2815,7 @@ async function parseUploadedPptxSlides(file) {
       });
       if (paras.length > 0) shapeTexts.push(paras);
     });
+
     const tables = [];
     doc.querySelectorAll("tbl").forEach((tbl) => {
       const rows = [];
@@ -3276,30 +2833,40 @@ async function parseUploadedPptxSlides(file) {
       });
       if (rows.length > 0) tables.push(rows);
     });
+
     const allFlatLines = shapeTexts.flat().map((s) => s.replace(/\s+/g, " ").trim());
+
     const rawVendorWeekLine = allFlatLines.find((l) => /vendor:|implementer:|pm:/i.test(l)) || "";
     const weekMatch = rawVendorWeekLine.match(/((?:weekly|week)\s+[a-z0-9\s,-]+202\d)/i)
       || allFlatLines.map((l) => l.match(/^((?:weekly|week)\s+[a-z0-9\s,-]+202\d)$/i)).find(Boolean);
+
     const weekPeriod = weekMatch ? weekMatch[1].trim() : "Weekly Status Update";
     const vendorLine = rawVendorWeekLine
       ? rawVendorWeekLine.replace(weekPeriod, "").replace(/\s+/g, " ").trim()
       : "Vendor: TBD | PM: TBD";
+
     const contractDetails =
       allFlatLines.find((l) => /contract period|value\s*:/i.test(l)) || "Contract Period: TBD | Value: TBD";
+
     const ignoreTitleRegex = /^(vendor:|implementer:|pm:|weekly|week\s*\d|contract|project assigned|kick-off|formal|issue log|weekly activities|planned activities|cumulative|weekly plan|weekly actual|ytd|deviation|escalations|key blockers|next week|reason for|on track|delayed|overall:)/i;
     const knownProjectCandidates = allFlatLines.filter(
       (l) => l.length > 2 && l.length < 75 && !ignoreTitleRegex.test(l) && !/^\d+(\.\d+)?\s*%$/.test(l)
     );
     const projectName = knownProjectCandidates[0] || `Project Slide ${i + 1}`;
+
     const signedShape = shapeTexts.find((paras) => /contract signed|project assigned/i.test(paras[0] || ""));
     const contractSigned = signedShape && signedShape[1] ? signedShape[1] : "TBD";
+
     const kickShape = shapeTexts.find((paras) => /^kick-off/i.test(paras[0] || ""));
     const kickOff = kickShape && kickShape[1] ? kickShape[1] : "TBD";
     const kickSubNote = kickShape && kickShape[2] ? kickShape[2] : "FORMAL PROJECT KICK-OFF HELD";
+
     const statusBanner =
       allFlatLines.find((l) => /^(on track|delayed|overall:\s*green|at risk)/i.test(l)) || "On track";
+
     let plannedActivities = [];
     let issueLog = [];
+
     tables.forEach((tbl) => {
       const headerStr = (tbl[0] || []).join(" ").toLowerCase();
       if (/weight|actual|remark|planned/i.test(headerStr)) {
@@ -3318,12 +2885,14 @@ async function parseUploadedPptxSlides(file) {
         }));
       }
     });
+
     if (plannedActivities.length === 0) {
       plannedActivities = [{ activity: "No planned activities listed", weight: "-", actual: "-", remark: "-" }];
     }
     if (issueLog.length === 0) {
       issueLog = [{ issue: "No issues reported", date: "-", owner: "-", status: "-" }];
     }
+
     const headingGuard = /^(issue log|weekly activities|planned activities|next week plan|reason for deviation|escalations|key blockers|cumulative|weekly plan|weekly actual|deviation)/i;
     const splitBulletItems = (rawList) => {
       const out = [];
@@ -3336,6 +2905,7 @@ async function parseUploadedPptxSlides(file) {
       });
       return out;
     };
+
     const extractSectionBullets = (headingRegex, fallback) => {
       const matchingShape = shapeTexts.find((paras) => headingRegex.test(paras[0] || ""));
       if (matchingShape && matchingShape.length > 1) {
@@ -3344,6 +2914,7 @@ async function parseUploadedPptxSlides(file) {
       }
       return fallback;
     };
+
     const nextWeekPlan = extractSectionBullets(/next week plan/i, ["Continue planned milestones"]);
     const rawWeeklyActs = extractSectionBullets(/weekly activities/i, []);
     const weeklyActivities =
@@ -3355,6 +2926,7 @@ async function parseUploadedPptxSlides(file) {
     const reasonForDeviation = extractSectionBullets(/reason for deviation/i, ["See deviation notes"]);
     const escalations = extractSectionBullets(/escalations/i, ["None"]);
     const keyBlockers = extractSectionBullets(/key blockers|challenges/i, ["None"]);
+
     const extractMetricPairsFromShape = (shapeFilterRegex) => {
       const targetShape = shapeTexts.find((paras) => shapeFilterRegex.test(paras[0] || ""));
       if (!targetShape) return [];
@@ -3376,14 +2948,17 @@ async function parseUploadedPptxSlides(file) {
       }
       return pairs;
     };
+
     const planPairs = extractMetricPairsFromShape(/cumulative plan|ytd plan|weekly plan/i);
     const actualPairs = extractMetricPairsFromShape(/cumulative actual|ytd actual|weekly actual/i);
     const devShape = shapeTexts.find((paras) => /^deviation/i.test(paras[0] || ""));
     let devPairs = extractMetricPairsFromShape(/^deviation/i);
+
     if (devShape && devPairs.length <= 1 && devShape.length > 1) {
       const fullCallout = devShape.slice(1).join(" ").trim();
       devPairs = [{ label: "DEVIATION", val: fullCallout }];
     }
+
     const rowCount = Math.max(2, planPairs.length, actualPairs.length, devPairs.length);
     const kpiRows = [];
     for (let r = 0; r < rowCount; r++) {
@@ -3396,6 +2971,7 @@ async function parseUploadedPptxSlides(file) {
         devVal: devPairs[r]?.val || ""
       });
     }
+
     parsedSlides.push({
       id: `imported-${Date.now()}-${i}`,
       projectName,
@@ -3424,8 +3000,10 @@ async function parseUploadedPptxSlides(file) {
       }
     });
   }
+
   return parsedSlides;
 }
+
 function getPublishedScopeStatusesMap() {
   if (!state.publishedSevenScopeStatuses || typeof state.publishedSevenScopeStatuses !== "object" || Array.isArray(state.publishedSevenScopeStatuses)) {
     const savedPub = JSON.parse(localStorage.getItem("weeklysync_published_seven_scope_statuses") || "null");
@@ -3434,11 +3012,13 @@ function getPublishedScopeStatusesMap() {
   }
   return state.publishedSevenScopeStatuses;
 }
+
 function savePublishedScopeStatusesMap(mapObj) {
   state.publishedSevenScopeStatuses = cloneData(mapObj || {});
   localStorage.setItem("weeklysync_published_seven_scope_statuses", JSON.stringify(state.publishedSevenScopeStatuses));
   localStorage.setItem("weeklysync_seven_scope_statuses", JSON.stringify(state.publishedSevenScopeStatuses));
 }
+
 function getDraftScopeStatusesMap() {
   if (!state.draftSevenScopeStatuses || typeof state.draftSevenScopeStatuses !== "object" || Array.isArray(state.draftSevenScopeStatuses)) {
     const savedDraft = JSON.parse(localStorage.getItem("weeklysync_draft_seven_scope_statuses") || "null");
@@ -3446,10 +3026,12 @@ function getDraftScopeStatusesMap() {
   }
   return state.draftSevenScopeStatuses;
 }
+
 function saveDraftScopeStatusesMap(mapObj) {
   state.draftSevenScopeStatuses = cloneData(mapObj || {});
   localStorage.setItem("weeklysync_draft_seven_scope_statuses", JSON.stringify(state.draftSevenScopeStatuses));
 }
+
 function normalizeScopeStatusObj(stObj) {
   if (!stObj || typeof stObj !== "object") {
     return { label: "Pending", bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" };
@@ -3466,6 +3048,7 @@ function normalizeScopeStatusObj(stObj) {
   }
   return { label: "Pending", bg: "#e2e8f0", fg: "#334155", pptFill: "E2E8F0", pptColor: "334155" };
 }
+
 function getSevenScopeStatuses(slidesList, currentSlideObj) {
   const activeMap = canCurrentUserEdit() ? getDraftScopeStatusesMap() : getPublishedScopeStatusesMap();
   const scopesList = getSlideScopesList();
@@ -3493,6 +3076,7 @@ function getSevenScopeStatuses(slidesList, currentSlideObj) {
   });
   return result;
 }
+
 function cycleSevenScopeStatus(scopeName) {
   if (!canCurrentUserEdit()) return;
   const statesCycle = [
@@ -3511,6 +3095,7 @@ function cycleSevenScopeStatus(scopeName) {
   saveSlideDraftLocally(true);
   renderProjectSlideDeck();
 }
+
 function getStatusBadgeStyle(statusText) {
   const s = String(statusText || "").trim();
   if (/^pending$|not started/i.test(s)) {
@@ -3524,6 +3109,7 @@ function getStatusBadgeStyle(statusText) {
   }
   return { bg: "#9fd674", fg: "#162908", pptFill: "9FD674", pptColor: "162908" };
 }
+
 function openAddScopedSlideModal() {
   if (!canCurrentUserEdit()) return;
   const currentActiveSlide = state.draftProjectSlides[state.activeProjectIndex];
@@ -3531,6 +3117,7 @@ function openAddScopedSlideModal() {
     state.activeSlideScope && state.activeSlideScope !== "__ALL__"
       ? state.activeSlideScope
       : getSlideScopeName(currentActiveSlide) || getSlideScopesList()[0] || "Transact Main";
+
   let modal = document.getElementById("addScopedSlideModal");
   if (!modal) {
     modal = document.createElement("div");
@@ -3567,6 +3154,7 @@ function openAddScopedSlideModal() {
       </div>
     `;
     document.body.appendChild(modal);
+
     document.getElementById("addScopedSlideForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const targetScope =
@@ -3575,9 +3163,11 @@ function openAddScopedSlideModal() {
           : getSlideScopeName(state.draftProjectSlides[state.activeProjectIndex]) || getSlideScopesList()[0] || "Transact Main";
       const baseTitle = (document.getElementById("newSlidePageTitleInput").value || "").trim() || targetScope;
       const pageCount = Math.min(50, Math.max(1, parseInt(document.getElementById("newSlidePageCountInput").value, 10) || 1));
+
       const existingInScope = state.draftProjectSlides.filter((s) => getSlideScopeName(s) === targetScope);
       const templateSlide = existingInScope[existingInScope.length - 1] || state.draftProjectSlides[state.activeProjectIndex];
       const startPageNum = existingInScope.length + 1;
+
       const createdBatch = [];
       for (let k = 0; k < pageCount; k++) {
         const pageLabel = pageCount > 1 ? `${baseTitle} (Page ${startPageNum + k})` : baseTitle;
@@ -3602,6 +3192,7 @@ function openAddScopedSlideModal() {
           kpis: { cumPlan: "0%", cumActual: "0%", cumDeviation: "0%", weeklyPlan: "0%", weeklyActual: "0%", weeklyDeviation: "0%" }
         });
       }
+
       let insertIdx = state.draftProjectSlides.length;
       for (let i = state.draftProjectSlides.length - 1; i >= 0; i--) {
         if (getSlideScopeName(state.draftProjectSlides[i]) === targetScope) {
@@ -3611,11 +3202,13 @@ function openAddScopedSlideModal() {
       }
       state.draftProjectSlides.splice(insertIdx, 0, ...createdBatch);
       state.activeProjectIndex = insertIdx;
+
       saveSlideDraftLocally(true);
       bootstrap.Modal.getInstance(modal)?.hide();
       renderProjectSlideDeck();
     });
   }
+
   const titleInp = document.getElementById("newSlidePageTitleInput");
   if (titleInp) {
     titleInp.value = defaultScope;
@@ -3624,24 +3217,30 @@ function openAddScopedSlideModal() {
   if (countInp) {
     countInp.value = "1";
   }
+
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
+
 function renderProjectSlideDeck() {
   const tabsEl = document.getElementById("projectSlideTabs");
   const canvasEl = document.getElementById("activeProjectSlideCanvas");
   if (!tabsEl || !canvasEl) return;
+
   const editable = canCurrentUserEdit();
   const slidesList = getVisibleSlidesForCurrentUser();
   slidesList.forEach((sl) => normalizeProjectSlide(sl));
+
   const approvalBar = document.getElementById("slideApprovalBar");
   const statusBadge = document.getElementById("slideDraftStatusBadge");
   const infoText = document.getElementById("slideApprovalInfoText");
   const discardBtn = document.getElementById("discardSlideDraftBtn");
+
   if (approvalBar) approvalBar.classList.toggle("d-none", !editable);
   document.getElementById("importPptxLabel")?.classList.toggle("d-none", !editable);
   document.getElementById("addSlideOrScopeDropdownWrap")?.classList.toggle("d-none", !editable);
   document.getElementById("rearrangeSlidesBtn")?.classList.toggle("d-none", !editable || slidesList.length < 2);
   document.getElementById("deleteProjectSlideBtn")?.classList.toggle("d-none", !editable);
+
   if (editable && statusBadge && infoText) {
     if (state.hasUnpublishedSlideDraft) {
       statusBadge.className = "badge text-bg-warning text-dark";
@@ -3658,13 +3257,16 @@ function renderProjectSlideDeck() {
       discardBtn?.classList.add("d-none");
     }
   }
+
   if (state.activeProjectIndex >= slidesList.length) {
     state.activeProjectIndex = 0;
   }
+
   const allScopes = getUniqueSlideScopes(slidesList);
   if (state.activeSlideScope !== "__ALL__" && !allScopes.includes(state.activeSlideScope)) {
     state.activeSlideScope = "__ALL__";
   }
+
   // Populate Scope Dropdown Selector ("Scopes" short label)
   const scopeSelect = document.getElementById("projectSlideScopeSelect");
   if (scopeSelect) {
@@ -3675,6 +3277,7 @@ function renderProjectSlideDeck() {
     allOpt.textContent = "Scopes";
     if (state.activeSlideScope === "__ALL__") allOpt.selected = true;
     scopeSelect.appendChild(allOpt);
+
     allScopes.forEach((scName) => {
       const count = slidesList.filter((s) => getSlideScopeName(s) === scName).length;
       const opt = document.createElement("option");
@@ -3684,18 +3287,22 @@ function renderProjectSlideDeck() {
       scopeSelect.appendChild(opt);
     });
   }
+
   // Build filtered page list for the active scope
   const scopedEntries = slidesList
     .map((proj, globalIdx) => ({ proj, globalIdx }))
     .filter(({ proj }) => state.activeSlideScope === "__ALL__" || getSlideScopeName(proj) === state.activeSlideScope);
+
   if (scopedEntries.length > 0 && !scopedEntries.some((e) => e.globalIdx === state.activeProjectIndex)) {
     state.activeProjectIndex = scopedEntries[0].globalIdx;
   }
+
   const posInScope = Math.max(0, scopedEntries.findIndex((e) => e.globalIdx === state.activeProjectIndex));
   const counterBadge = document.getElementById("slideDeckCounterBadge");
   if (counterBadge) {
     counterBadge.textContent = scopedEntries.length ? `Page ${posInScope + 1} / ${scopedEntries.length}` : "0 / 0";
   }
+
   const jumpSelect = document.getElementById("projectSlideJumpSelect");
   const activeDot = document.getElementById("activeSlideStatusDot");
   if (jumpSelect) {
@@ -3712,13 +3319,16 @@ function renderProjectSlideDeck() {
     const activeColors = getStatusBadgeStyle(slidesList[state.activeProjectIndex].statusBanner);
     activeDot.style.backgroundColor = activeColors.bg;
   }
+
   const p = normalizeProjectSlide(slidesList[state.activeProjectIndex] || slidesList[0]);
   if (!p) return;
+
   const currentScopeName = getSlideScopeName(p);
   const pagesInCurrentScope = slidesList.filter((s) => getSlideScopeName(s) === currentScopeName);
   const pageNumInScope = Math.max(1, pagesInCurrentScope.indexOf(p) + 1);
   const totalScopesCount = allScopes.length;
   const badgeColors = getStatusBadgeStyle(p.statusBanner);
+
   const paddedPlanned = [...p.plannedActivities];
   while (paddedPlanned.length < 4) {
     paddedPlanned.push({ activity: "", weight: "", actual: "", remark: "", _empty: true });
@@ -3727,7 +3337,9 @@ function renderProjectSlideDeck() {
   while (paddedIssues.length < 4) {
     paddedIssues.push({ issue: "", date: "", owner: "", status: "", _empty: true });
   }
+
   const hasMultiRowDev = p.kpiRows.filter((r) => r.devVal).length > 1;
+
   canvasEl.innerHTML = `
     <div class="ws-slide-scroll-frame">
     <div class="card ws-slide-deck-shell border-0 overflow-hidden bg-white ${editable ? "ws-slide-editable" : ""}">
@@ -3746,6 +3358,7 @@ function renderProjectSlideDeck() {
             </div>
           </div>
         </div>
+
         <div class="d-flex flex-column align-items-end gap-1" style="max-width: 58%;">
           <div class="ws-seven-scopes-strip mb-0 justify-content-end" id="sevenScopesStatusStrip">
             ${getSlideScopesList().map((scName) => {
@@ -3773,6 +3386,7 @@ function renderProjectSlideDeck() {
           }
         </div>
       </div>
+
       <div class="p-3 bg-white">
         ${
           editable
@@ -3791,16 +3405,19 @@ function renderProjectSlideDeck() {
               </div>`
             : ""
         }
+
         <div class="ws-slide-kpi-grid mb-3">
           <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center ws-slide-kpi-card">
             <div class="small text-secondary fw-semibold mb-2">CONTRACT SIGNED</div>
             <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="contractSigned">${p.contractSigned}</div>
           </div>
+
           <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center ws-slide-kpi-card">
             <div class="small text-secondary fw-semibold mb-1">KICK-OFF</div>
             <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="kickOff">${p.kickOff}</div>
             <div class="fw-bold text-secondary mt-1" style="font-size: 0.72rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
           </div>
+
           <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
             ${p.kpiRows
               .map(
@@ -3812,6 +3429,7 @@ function renderProjectSlideDeck() {
               )
               .join("")}
           </div>
+
           <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
             ${p.kpiRows
               .map(
@@ -3823,6 +3441,7 @@ function renderProjectSlideDeck() {
               )
               .join("")}
           </div>
+
           <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
             ${
               hasMultiRowDev
@@ -3844,6 +3463,7 @@ function renderProjectSlideDeck() {
             }
           </div>
         </div>
+
         <div class="ws-slide-tables-grid mb-3">
           <div>
             <div class="d-flex justify-content-between align-items-center mb-1">
@@ -3884,6 +3504,7 @@ function renderProjectSlideDeck() {
               </tbody>
             </table>
           </div>
+
           <div>
             <div class="d-flex justify-content-between align-items-center mb-1">
               <h6 class="fw-bold mb-0" style="color: #d96b00;">ISSUE LOG</h6>
@@ -3924,6 +3545,7 @@ function renderProjectSlideDeck() {
             </table>
           </div>
         </div>
+
         <div class="ws-slide-quads-grid">
           <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
             <div class="d-flex justify-content-between align-items-center mb-2">
@@ -3942,6 +3564,7 @@ function renderProjectSlideDeck() {
                 .join("")}
             </ul>
           </div>
+
           <div class="p-2 px-3 h-100" style="background-color: #f2f8f1; border: 1px solid #b7d7b4; min-height: 150px;">
             <div class="d-flex justify-content-between align-items-center mb-2">
               <div class="fw-bold small" style="color: #8c2d7a;">KEY BLOCKERS /CHALLENGES</div>
@@ -3959,6 +3582,7 @@ function renderProjectSlideDeck() {
                 .join("")}
             </ul>
           </div>
+
           <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
             <div class="d-flex justify-content-between align-items-center mb-2">
               <div class="fw-bold small" style="color: #8c2d7a;">ESCALATIONS</div>
@@ -3976,6 +3600,7 @@ function renderProjectSlideDeck() {
                 .join("")}
             </ul>
           </div>
+
           <div class="p-2 px-3 h-100" style="background-color: #f2f8f1; border: 1px solid #b7d7b4; min-height: 150px;">
             <div class="d-flex justify-content-between align-items-center mb-2">
               <div class="fw-bold small" style="color: #8c2d7a;">NEXT WEEK PLAN(INCLUDING BACK-LOG)</div>
@@ -3995,12 +3620,15 @@ function renderProjectSlideDeck() {
           </div>
         </div>
       </div>
+
       <div class="px-3 py-2 text-white small fw-medium" style="background-color: #6f1d6c;" data-slide-field="contractDetails">
         ${p.contractDetails}
       </div>
     </div>
     </div>
   `;
+
+
   if (editable) {
     const markDraftModified = () => {
       saveSlideDraftLocally(true);
@@ -4011,6 +3639,7 @@ function renderProjectSlideDeck() {
         discardBtn?.classList.remove("d-none");
       }
     };
+
     canvasEl.querySelectorAll("[data-rename-scope]")?.forEach((penEl) => {
       penEl.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -4023,6 +3652,7 @@ function renderProjectSlideDeck() {
         }
       });
     });
+
     canvasEl.querySelectorAll("[data-delete-scope]")?.forEach((delEl) => {
       delEl.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -4030,6 +3660,7 @@ function renderProjectSlideDeck() {
         deleteSlideScope(delEl.dataset.deleteScope);
       });
     });
+
     canvasEl.querySelectorAll("[data-seven-scope]")?.forEach((cardEl) => {
       cardEl.addEventListener("click", () => {
         const sc = cardEl.dataset.sevenScope;
@@ -4039,6 +3670,7 @@ function renderProjectSlideDeck() {
         }
       });
     });
+
     document.getElementById("addKpiMetricRowBtn")?.addEventListener("click", () => {
       const labelSuffix = prompt("Metric row label (e.g. YTD or Q4):", "YTD");
       if (!labelSuffix || !labelSuffix.trim()) return;
@@ -4054,12 +3686,14 @@ function renderProjectSlideDeck() {
       saveSlideDraftLocally(true);
       renderProjectSlideDeck();
     });
+
     document.getElementById("removeKpiMetricRowBtn")?.addEventListener("click", () => {
       if (p.kpiRows.length <= 2) return;
       p.kpiRows.splice(p.kpiRows.length - 2, 1);
       saveSlideDraftLocally(true);
       renderProjectSlideDeck();
     });
+
     canvasEl.querySelectorAll("[data-slide-field]").forEach((el) => {
       el.contentEditable = "true";
       el.addEventListener("blur", () => {
@@ -4070,9 +3704,6 @@ function renderProjectSlideDeck() {
         }
         if (p[field] !== val) {
           p[field] = val;
-          if (field === "weekPeriod") {
-            p._manualWeekPeriod = true;
-          }
           if (field === "statusBanner" || field === "scopeName") {
             if (field === "scopeName") {
               registerCustomSlideScope(val);
@@ -4086,6 +3717,7 @@ function renderProjectSlideDeck() {
         }
       });
     });
+
     canvasEl.querySelectorAll("[data-arr]").forEach((el) => {
       el.contentEditable = "true";
       el.addEventListener("blur", () => {
@@ -4096,6 +3728,7 @@ function renderProjectSlideDeck() {
         }
       });
     });
+
     canvasEl.querySelectorAll("[data-plan-idx]").forEach((el) => {
       el.contentEditable = "true";
       el.addEventListener("blur", () => {
@@ -4109,6 +3742,7 @@ function renderProjectSlideDeck() {
         }
       });
     });
+
     canvasEl.querySelectorAll("[data-iss-idx]").forEach((el) => {
       el.contentEditable = "true";
       el.addEventListener("blur", () => {
@@ -4122,52 +3756,27 @@ function renderProjectSlideDeck() {
         }
       });
     });
+
     canvasEl.querySelectorAll("[data-krow-idx]").forEach((el) => {
       el.contentEditable = "true";
-      const key = el.dataset.krowKey;
-      const isPctValField = key === "planVal" || key === "actualVal" || key === "devVal";
-      if (isPctValField) {
-        el.addEventListener("focus", () => {
-          const stripped = el.textContent.replace(/%/g, "").trim();
-          const num = parseFloat(stripped);
-          if (stripped === "" || (!isNaN(num) && num === 0)) {
-            el.textContent = "";
-          } else {
-            el.textContent = stripped;
-            const range = document.createRange();
-            range.selectNodeContents(el);
-            const sel = window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(range);
-          }
-        });
-      }
-      el.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          el.blur();
-        }
-      });
       el.addEventListener("blur", () => {
         const idx = Number(el.dataset.krowIdx);
-        const targetRow = p.kpiRows[idx];
-        if (!targetRow) return;
-        let nextVal = el.textContent.trim();
-        if (isPctValField && nextVal !== "") {
-          nextVal = formatSlidePctValue(nextVal);
-        }
-        const prevVal = targetRow[key];
-        targetRow[key] = nextVal;
-        if (key === "planVal" || key === "actualVal") {
-          recomputeSlideRowDeviation(targetRow);
-        }
-        syncSlideKpisSummaryFromRows(p);
-        if (prevVal !== nextVal || key === "planVal" || key === "actualVal") {
-          saveSlideDraftLocally(true);
-          renderProjectSlideDeck();
+        const key = el.dataset.krowKey;
+        if (p.kpiRows[idx] && p.kpiRows[idx][key] !== el.textContent.trim()) {
+          p.kpiRows[idx][key] = el.textContent.trim();
+          p.kpis = {
+            cumPlan: p.kpiRows[0]?.planVal || "0%",
+            cumActual: p.kpiRows[0]?.actualVal || "0%",
+            cumDeviation: p.kpiRows[0]?.devVal || "0%",
+            weeklyPlan: p.kpiRows[p.kpiRows.length - 1]?.planVal || "0%",
+            weeklyActual: p.kpiRows[p.kpiRows.length - 1]?.actualVal || "0%",
+            weeklyDeviation: p.kpiRows[p.kpiRows.length - 1]?.devVal || "0%"
+          };
+          markDraftModified();
         }
       });
     });
+
     canvasEl.querySelectorAll("[data-add-arr]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const txt = prompt("Add new item:");
@@ -4178,6 +3787,7 @@ function renderProjectSlideDeck() {
         }
       });
     });
+
     canvasEl.querySelectorAll("[data-del-arr]").forEach((btn) => {
       btn.addEventListener("click", () => {
         p[btn.dataset.delArr].splice(Number(btn.dataset.idx), 1);
@@ -4185,6 +3795,7 @@ function renderProjectSlideDeck() {
         renderProjectSlideDeck();
       });
     });
+
     canvasEl.querySelectorAll("[data-del-plan]").forEach((btn) => {
       btn.addEventListener("click", () => {
         p.plannedActivities.splice(Number(btn.dataset.delPlan), 1);
@@ -4192,6 +3803,7 @@ function renderProjectSlideDeck() {
         renderProjectSlideDeck();
       });
     });
+
     canvasEl.querySelectorAll("[data-del-iss]").forEach((btn) => {
       btn.addEventListener("click", () => {
         p.issueLog.splice(Number(btn.dataset.delIss), 1);
@@ -4199,6 +3811,7 @@ function renderProjectSlideDeck() {
         renderProjectSlideDeck();
       });
     });
+
     document.getElementById("addPlannedActBtn")?.addEventListener("click", () => {
       const activity = prompt("Planned Activity Name:");
       if (!activity || !activity.trim()) return;
@@ -4209,6 +3822,7 @@ function renderProjectSlideDeck() {
       saveSlideDraftLocally(true);
       renderProjectSlideDeck();
     });
+
     document.getElementById("addIssueRowBtn")?.addEventListener("click", () => {
       const issue = prompt("Issue Description:");
       if (!issue || !issue.trim()) return;
@@ -4221,6 +3835,7 @@ function renderProjectSlideDeck() {
     });
   }
 }
+
 function openRearrangeSlidesModal() {
   if (!canCurrentUserEdit()) return;
   let modal = document.getElementById("rearrangeSlidesModal");
@@ -4256,6 +3871,7 @@ function openRearrangeSlidesModal() {
       </div>
     `;
     document.body.appendChild(modal);
+
     document.getElementById("reverseAllSlidesOrderBtn")?.addEventListener("click", () => {
       const activeObj = state.draftProjectSlides[state.activeProjectIndex];
       state.draftProjectSlides.reverse();
@@ -4265,15 +3881,19 @@ function openRearrangeSlidesModal() {
       renderProjectSlideDeck();
     });
   }
+
   renderRearrangeSlidesList();
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
+
 function renderRearrangeSlidesList() {
   const listEl = document.getElementById("rearrangeSlidesList");
   if (!listEl) return;
+
   const slides = state.draftProjectSlides;
   const total = slides.length;
   let dragFromIdx = null;
+
   const moveSlide = (fromIdx, toIdx) => {
     if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= total || toIdx >= total) return;
     const activeObj = slides[state.activeProjectIndex];
@@ -4284,12 +3904,14 @@ function renderRearrangeSlidesList() {
     renderRearrangeSlidesList();
     renderProjectSlideDeck();
   };
+
   listEl.innerHTML = "";
   slides.forEach((proj, idx) => {
     const stColors = getStatusBadgeStyle(proj.statusBanner);
     const row = document.createElement("div");
     row.className = "ws-rearrange-item p-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2";
     row.draggable = true;
+
     row.addEventListener("dragstart", () => {
       dragFromIdx = idx;
       row.style.opacity = "0.5";
@@ -4306,9 +3928,11 @@ function renderRearrangeSlidesList() {
         moveSlide(dragFromIdx, idx);
       }
     });
+
     const posOptions = Array.from({ length: total }, (_, i) =>
       `<option value="${i}" ${i === idx ? "selected" : ""}>#${i + 1}</option>`
     ).join("");
+
     row.innerHTML = `
       <div class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 220px;">
         <i class="bi bi-grip-vertical text-muted" style="cursor: grab;" title="Drag to reorder"></i>
@@ -4333,6 +3957,7 @@ function renderRearrangeSlidesList() {
         </button>
       </div>
     `;
+
     row.querySelector("[data-pos-select]")?.addEventListener("change", (e) => {
       moveSlide(idx, parseInt(e.target.value, 10));
     });
@@ -4340,9 +3965,11 @@ function renderRearrangeSlidesList() {
     row.querySelector("[data-move-up]")?.addEventListener("click", () => moveSlide(idx, idx - 1));
     row.querySelector("[data-move-down]")?.addEventListener("click", () => moveSlide(idx, idx + 1));
     row.querySelector("[data-move-last]")?.addEventListener("click", () => moveSlide(idx, total - 1));
+
     listEl.appendChild(row);
   });
 }
+
 async function getLogoDataUrlForPptx() {
   if (state.cbeLogoDataUrl && state.cbeLogoDataUrl.startsWith("data:image")) {
     return state.cbeLogoDataUrl;
@@ -4360,15 +3987,18 @@ async function getLogoDataUrlForPptx() {
     return null;
   }
 }
+
 async function exportOfficialCbeSlidesPptx() {
   if (!window.PptxGenJS) {
     alert("PowerPoint library is still loading. Please try again in 2 seconds.");
     return;
   }
+
   const slidesToExport = getVisibleSlidesForCurrentUser();
   const logoData = await getLogoDataUrlForPptx();
   const pptx = new window.PptxGenJS();
   pptx.layout = "LAYOUT_WIDE";
+
   const CBE_PURPLE = "6F1D6C";
   const CBE_GOLD = "A88938";
   const CBE_LAVENDER = "EFE4F2";
@@ -4377,88 +4007,109 @@ async function exportOfficialCbeSlidesPptx() {
   const ROSE_BORDER = "E5B8B5";
   const MINT_BG = "F2F8F1";
   const MINT_BORDER = "B7D7B4";
+
   slidesToExport.forEach((rawSlide) => {
     const p = normalizeProjectSlide(rawSlide);
     const slide = pptx.addSlide();
     slide.background = { color: "FFFFFF" };
-    const currentScopeName = getSlideScopeName(p);
-    // Purple hero banner + gold bottom rule
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.96, fill: { color: CBE_PURPLE } });
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0.96, w: 13.333, h: 0.06, fill: { color: CBE_GOLD } });
+
+    const badgeColors = getStatusBadgeStyle(p.statusBanner);
+
+    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.92, fill: { color: CBE_PURPLE } });
+    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0.92, w: 13.333, h: 0.06, fill: { color: CBE_GOLD } });
+
     if (logoData) {
-      slide.addImage({ data: logoData, x: 0.28, y: 0.12, w: 0.72, h: 0.72 });
+      slide.addImage({ data: logoData, x: 0.28, y: 0.1, w: 0.72, h: 0.72 });
     }
-    // Scope status pills on the right side of the purple hero banner (matching portal view)
+    slide.addText(p.projectName || "", {
+      x: 1.15,
+      y: 0.1,
+      w: 8.6,
+      h: 0.42,
+      fontSize: 20,
+      bold: true,
+      color: "FFFFFF"
+    });
+    slide.addText(p.vendorLine || "", {
+      x: 1.15,
+      y: 0.54,
+      w: 5.5,
+      h: 0.3,
+      fontSize: 10.5,
+      color: "F3E5F5"
+    });
+    slide.addText(p.weekPeriod || "", {
+      x: 6.7,
+      y: 0.54,
+      w: 3.4,
+      h: 0.3,
+      fontSize: 10.5,
+      bold: true,
+      color: "FFFFFF",
+      align: "right"
+    });
+
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 10.45,
+      y: 0.22,
+      w: 2.55,
+      h: 0.48,
+      fill: { color: badgeColors.pptFill }
+    });
+    slide.addText(p.statusBanner || "On track", {
+      x: 10.45,
+      y: 0.22,
+      w: 2.55,
+      h: 0.48,
+      fontSize: 12,
+      bold: true,
+      color: badgeColors.pptColor,
+      align: "center",
+      valign: "middle"
+    });
+
     const sevenMap = getSevenScopeStatuses(slidesToExport, p);
     const allSlideScopes = getSlideScopesList();
     const totalScopeBoxes = Math.max(1, allSlideScopes.length);
-    const maxStripW = 6.35;
-    const scopeGap = 0.08;
-    const scopeBoxW = Math.min(1.38, Math.max(0.76, (maxStripW - scopeGap * (totalScopeBoxes - 1)) / totalScopeBoxes));
-    const stripTotalW = totalScopeBoxes * scopeBoxW + (totalScopeBoxes - 1) * scopeGap;
-    const stripStartX = 13.333 - 0.28 - stripTotalW;
-    const leftTitleMaxW = Math.max(4.4, stripStartX - 1.25);
-    slide.addText(p.projectName || "", {
-      x: 1.12,
-      y: 0.10,
-      w: leftTitleMaxW,
-      h: 0.44,
-      fontSize: 19,
-      bold: true,
-      color: "FFFFFF",
-      margin: 0
-    });
-    const vendorClean = String(p.vendorLine || "").replace(/\s+/g, " ").trim();
-    const weekClean = String(p.weekPeriod || "").replace(/\s+/g, " ").trim();
-    const subMetaLine = weekClean ? `${vendorClean}   |   ${weekClean}` : vendorClean;
-    slide.addText(subMetaLine, {
-      x: 1.12,
-      y: 0.56,
-      w: leftTitleMaxW,
-      h: 0.30,
-      fontSize: 9.8,
-      color: "F3E5F5",
-      margin: 0
-    });
+    const scopeGap = 0.06;
+    const scopeStartX = 0.28;
+    const totalAvailW = 12.77;
+    const scopeBoxW = (totalAvailW - scopeGap * (totalScopeBoxes - 1)) / totalScopeBoxes;
     allSlideScopes.forEach((scName, sIdx) => {
       const sInfo = sevenMap[scName] || { label: "Pending", pptFill: "E2E8F0", pptColor: "334155" };
-      const sx = stripStartX + sIdx * (scopeBoxW + scopeGap);
+      const sx = scopeStartX + sIdx * (scopeBoxW + scopeGap);
       const cleanScopeLabel = String(scName || "").replace(/\s*\([^)]*\)/g, "").trim() || scName;
-      const isCurrent = scName === currentScopeName;
       slide.addShape(pptx.ShapeType.rect, {
         x: sx,
-        y: 0.21,
+        y: 1.01,
         w: scopeBoxW,
-        h: 0.54,
-        fill: { color: sInfo.pptFill },
-        line: isCurrent ? { color: "F2C94C", width: 1.5 } : { color: sInfo.pptFill, width: 0 }
+        h: 0.30,
+        fill: { color: sInfo.pptFill }
       });
-      slide.addText(
-        [
-          { text: cleanScopeLabel + "\n", options: { fontSize: totalScopeBoxes > 5 ? 7.5 : 8.5, bold: true, color: sInfo.pptColor } },
-          { text: sInfo.label || "Pending", options: { fontSize: totalScopeBoxes > 5 ? 6.8 : 7.5, bold: false, color: sInfo.pptColor } }
-        ],
-        {
-          x: sx,
-          y: 0.21,
-          w: scopeBoxW,
-          h: 0.54,
-          align: "center",
-          valign: "middle",
-          margin: 1
-        }
-      );
+      slide.addText(cleanScopeLabel, {
+        x: sx,
+        y: 1.01,
+        w: scopeBoxW,
+        h: 0.30,
+        fontSize: 7.5,
+        bold: true,
+        color: sInfo.pptColor,
+        align: "center",
+        valign: "middle"
+      });
     });
+
     const rowsCount = p.kpiRows.length;
-    const cardY = 1.16;
-    const cardH = rowsCount >= 3 ? 1.40 : 1.28;
+    const cardY = 1.38;
+    const cardH = rowsCount >= 3 ? 1.36 : 1.24;
     const cardsSpec = [
-      { x: 0.28, w: 2.34 },
-      { x: 2.74, w: 2.40 },
-      { x: 5.26, w: 2.58 },
-      { x: 7.96, w: 2.58 },
-      { x: 10.66, w: 2.39 }
+      { x: 0.28, w: 2.38 },
+      { x: 2.78, w: 2.45 },
+      { x: 5.35, w: 2.48 },
+      { x: 7.95, w: 2.48 },
+      { x: 10.55, w: 2.50 }
     ];
+
     cardsSpec.forEach((c) => {
       slide.addShape(pptx.ShapeType.rect, {
         x: c.x,
@@ -4475,54 +4126,60 @@ async function exportOfficialCbeSlidesPptx() {
         fill: { color: CBE_GOLD }
       });
     });
-    slide.addText("CONTRACT SIGNED", { x: 0.48, y: cardY + 0.10, w: 2.05, h: 0.24, fontSize: 9.2, bold: true, color: "555555", margin: 0 });
-    slide.addText(p.contractSigned || "TBD", { x: 0.48, y: cardY + 0.44, w: 2.05, h: 0.42, fontSize: 15.5, bold: true, color: CBE_PURPLE, margin: 0 });
-    slide.addText("KICK-OFF", { x: 2.94, y: cardY + 0.10, w: 2.12, h: 0.24, fontSize: 9.2, bold: true, color: "555555", margin: 0 });
-    slide.addText(p.kickOff || "TBD", { x: 2.94, y: cardY + 0.38, w: 2.12, h: 0.40, fontSize: 15.5, bold: true, color: CBE_PURPLE, margin: 0 });
+
+    slide.addText("CONTRACT SIGNED", { x: 0.48, y: cardY + 0.08, w: 2.1, h: 0.24, fontSize: 9.5, bold: true, color: "555555" });
+    slide.addText(p.contractSigned || "TBD", { x: 0.48, y: cardY + 0.42, w: 2.1, h: 0.42, fontSize: 16, bold: true, color: CBE_PURPLE });
+
+    slide.addText("KICK-OFF", { x: 2.98, y: cardY + 0.08, w: 2.2, h: 0.24, fontSize: 9.5, bold: true, color: "555555" });
+    slide.addText(p.kickOff || "TBD", { x: 2.98, y: cardY + 0.38, w: 2.2, h: 0.40, fontSize: 16, bold: true, color: CBE_PURPLE });
     slide.addText(p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD", {
-      x: 2.94,
+      x: 2.98,
       y: cardY + 0.84,
-      w: 2.12,
-      h: 0.32,
-      fontSize: 8.0,
+      w: 2.2,
+      h: 0.28,
+      fontSize: 8.2,
       bold: true,
-      color: "555555",
-      margin: 0
+      color: "555555"
     });
+
     const rowStep = cardH / rowsCount;
-    const labelFontSize = rowsCount >= 3 ? 8.0 : 8.8;
-    const valFontSize = rowsCount >= 3 ? 12.0 : 14.0;
+    const labelFontSize = rowsCount >= 3 ? 8.2 : 9;
+    const valFontSize = rowsCount >= 3 ? 12.5 : 15;
     const hasMultiRowDev = p.kpiRows.filter((r) => r.devVal).length > 1;
+
     p.kpiRows.forEach((r, idx) => {
       const ry = cardY + idx * rowStep + 0.06;
-      slide.addText(r.planLabel || "", { x: 5.44, y: ry, w: 1.32, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle", margin: 0 });
-      slide.addText(r.planVal || "", { x: 6.76, y: ry, w: 1.00, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle", margin: 0 });
-      slide.addText(r.actualLabel || "", { x: 8.14, y: ry, w: 1.32, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle", margin: 0 });
-      slide.addText(r.actualVal || "", { x: 9.46, y: ry, w: 1.00, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle", margin: 0 });
+      slide.addText(r.planLabel || "", { x: 5.55, y: ry, w: 1.45, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle" });
+      slide.addText(r.planVal || "", { x: 6.95, y: ry, w: 0.82, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle" });
+
+      slide.addText(r.actualLabel || "", { x: 8.15, y: ry, w: 1.5, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle" });
+      slide.addText(r.actualVal || "", { x: 9.55, y: ry, w: 0.82, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle" });
+
       if (hasMultiRowDev) {
-        slide.addText(r.devLabel || "DEVIATION", { x: 10.84, y: ry, w: 1.22, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle", margin: 0 });
-        slide.addText(r.devVal || "", { x: 12.06, y: ry, w: 0.92, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle", margin: 0 });
+        slide.addText(r.devLabel || "DEVIATION", { x: 10.75, y: ry, w: 1.35, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle" });
+        slide.addText(r.devVal || "", { x: 12.05, y: ry, w: 0.92, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle" });
       }
     });
+
     if (!hasMultiRowDev) {
-      slide.addText(p.kpiRows[0]?.devLabel || "DEVIATION", { x: 10.84, y: cardY + 0.10, w: 2.12, h: 0.26, fontSize: 9.2, bold: true, color: "555555", margin: 0 });
+      slide.addText(p.kpiRows[0]?.devLabel || "DEVIATION", { x: 10.75, y: 1.16, w: 2.2, h: 0.26, fontSize: 9.5, bold: true, color: "555555" });
       slide.addText(p.kpiRows[0]?.devVal || "0%", {
-        x: 10.84,
-        y: cardY + 0.42,
-        w: 2.12,
-        h: 0.82,
-        fontSize: 10.0,
+        x: 10.75,
+        y: 1.48,
+        w: 2.22,
+        h: 0.85,
+        fontSize: 9.5,
         bold: true,
         color: "D90000",
-        valign: "top",
-        margin: 0
+        valign: "top"
       });
     }
-    const titleY = cardY + cardH + 0.14;
-    const tableY = titleY + 0.30;
-    slide.addText("WEEKLY ACTIVITIES", { x: 0.28, y: titleY, w: 5.8, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE, margin: 0 });
-    slide.addText("ISSUE LOG", { x: 6.38, y: titleY, w: 6.6, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE, margin: 0 });
-    const normalizeCellText = (txt) => String(txt || "").replace(/\s+/g, " ").trim();
+
+    const titleY = cardY + cardH + 0.08;
+    const tableY = titleY + 0.3;
+    slide.addText("WEEKLY ACTIVITIES", { x: 0.28, y: titleY, w: 5.8, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE });
+    slide.addText("ISSUE LOG", { x: 6.38, y: titleY, w: 6.6, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE });
+
     const paddedPlanned = [...p.plannedActivities];
     while (paddedPlanned.length < 4) {
       paddedPlanned.push({ activity: "", weight: "", actual: "", remark: "" });
@@ -4535,22 +4192,23 @@ async function exportOfficialCbeSlidesPptx() {
         { text: "REMARK", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "left" } }
       ],
       ...paddedPlanned.slice(0, 6).map((r) => [
-        { text: normalizeCellText(r.activity), options: { align: "left" } },
-        { text: normalizeCellText(r.weight), options: { align: "center" } },
-        { text: normalizeCellText(r.actual), options: { align: "center" } },
-        { text: normalizeCellText(r.remark), options: { align: "left" } }
+        { text: r.activity || "", options: { align: "left" } },
+        { text: r.weight || "", options: { align: "center" } },
+        { text: r.actual || "", options: { align: "center" } },
+        { text: r.remark || "", options: { align: "left" } }
       ])
     ];
     slide.addTable(planTableRows, {
       x: 0.28,
       y: tableY,
       w: 5.9,
-      rowH: 0.35,
+      rowH: 0.34,
       fontSize: 8.8,
       color: "222222",
       border: { pt: 0.5, color: "C8B6D0" },
       colW: [2.75, 0.9, 0.9, 1.35]
     });
+
     const paddedIssues = [...p.issueLog];
     while (paddedIssues.length < 4) {
       paddedIssues.push({ issue: "", date: "", owner: "", status: "" });
@@ -4563,36 +4221,39 @@ async function exportOfficialCbeSlidesPptx() {
         { text: "STATUS", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } }
       ],
       ...paddedIssues.slice(0, 6).map((iss) => [
-        { text: normalizeCellText(iss.issue), options: { align: "left" } },
-        { text: normalizeCellText(iss.date), options: { align: "center" } },
-        { text: normalizeCellText(iss.owner), options: { align: "center" } },
-        { text: normalizeCellText(iss.status), options: { align: "center" } }
+        { text: iss.issue || "", options: { align: "left" } },
+        { text: iss.date || "", options: { align: "center" } },
+        { text: iss.owner || "", options: { align: "center" } },
+        { text: iss.status || "", options: { align: "center" } }
       ])
     ];
     slide.addTable(issueTableRows, {
       x: 6.38,
       y: tableY,
       w: 6.67,
-      rowH: 0.35,
+      rowH: 0.34,
       fontSize: 8.8,
       color: "222222",
       border: { pt: 0.5, color: "C8B6D0" },
       colW: [2.57, 1.35, 1.55, 1.2]
     });
+
     const cleanBullets = (arr) =>
       (arr || [])
-        .map((s) => String(s || "").replace(/^[•§▪▸\s]+/, "").replace(/\s+/g, " ").trim())
+        .map((s) => String(s || "").replace(/^[•§▪▸\s]+/, "").trim())
         .filter(Boolean)
         .map((s) => `•  ${s}`)
         .join("\n");
-    const quadY = 5.14;
-    const quadH = 1.74;
+
+    const quadY = 5.22;
+    const quadH = 1.68;
     const quads = [
       { title: "REASON FOR DEVIATION", items: p.reasonForDeviation, x: 0.28, w: 3.12, fill: ROSE_BG, border: ROSE_BORDER },
       { title: "KEY BLOCKERS /CHALLENGES", items: p.keyBlockers, x: 3.52, w: 3.05, fill: MINT_BG, border: MINT_BORDER },
       { title: "ESCALATIONS", items: p.escalations, x: 6.69, w: 3.05, fill: ROSE_BG, border: ROSE_BORDER },
       { title: "NEXT WEEK PLAN(INCLUDING BACK-LOG)", items: p.nextWeekPlan, x: 9.86, w: 3.19, fill: MINT_BG, border: MINT_BORDER }
     ];
+
     quads.forEach((q) => {
       slide.addShape(pptx.ShapeType.rect, {
         x: q.x,
@@ -4609,8 +4270,7 @@ async function exportOfficialCbeSlidesPptx() {
         h: 0.28,
         fontSize: 9,
         bold: true,
-        color: "8C2D7A",
-        margin: 0
+        color: "8C2D7A"
       });
       slide.addText(cleanBullets(q.items), {
         x: q.x + 0.12,
@@ -4619,10 +4279,10 @@ async function exportOfficialCbeSlidesPptx() {
         h: quadH - 0.46,
         fontSize: 8.8,
         color: "111111",
-        valign: "top",
-        margin: 0
+        valign: "top"
       });
     });
+
     slide.addShape(pptx.ShapeType.rect, {
       x: 0,
       y: 7.05,
@@ -4630,20 +4290,22 @@ async function exportOfficialCbeSlidesPptx() {
       h: 0.45,
       fill: { color: CBE_PURPLE }
     });
-    slide.addText(normalizeCellText(p.contractDetails), {
+    slide.addText(p.contractDetails || "", {
       x: 0.28,
       y: 7.1,
       w: 12.7,
       h: 0.34,
       fontSize: 10.5,
       bold: true,
-      color: "FFFFFF",
-      margin: 0
+      color: "FFFFFF"
     });
   });
+
   await pptx.writeFile({ fileName: `Final_Projects_Status_Update_Weekly_${new Date().toISOString().slice(0, 10)}.pptx` });
 }
+
 /* ==================== 2. POWERPOINT BUTTON BESIDE EXCEL ==================== */
+
 function switchToPortalTab(targetId) {
   document.querySelectorAll(".portal-view").forEach((sec) => {
     sec.classList.toggle("d-none", sec.id !== targetId);
@@ -4652,10 +4314,12 @@ function switchToPortalTab(targetId) {
     link.classList.toggle("active", link.getAttribute("data-nav-target") === targetId);
   });
 }
+
 function updateRolePowerPointButtons() {
   const pptBtn = document.getElementById("exportPptBtn");
   if (!pptBtn) return;
   const editable = canCurrentUserEdit();
+
   if (editable) {
     pptBtn.className = "btn btn-sm ws-btn-pill ws-btn-gold shadow-sm";
     pptBtn.title = "Open Draft Slide Editor to modify and approve weekly PowerPoint report";
@@ -4666,10 +4330,12 @@ function updateRolePowerPointButtons() {
     pptBtn.innerHTML = '<i class="bi bi-easel2-fill"></i> Slides';
   }
 }
+
 function injectPreparePowerPointButton() {
   const exportExcelBtn = document.getElementById("exportExcelBtn");
   const container = exportExcelBtn?.parentElement;
   if (!container || document.getElementById("exportPptBtn")) return;
+
   const pptBtn = document.createElement("button");
   pptBtn.type = "button";
   pptBtn.id = "exportPptBtn";
@@ -4680,213 +4346,24 @@ function injectPreparePowerPointButton() {
     switchToPortalTab("projectSlidesSection");
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
+
   exportExcelBtn.insertAdjacentElement("afterend", pptBtn);
-  exportExcelBtn.classList.add("d-none");
-  exportExcelBtn.style.setProperty("display", "none", "important");
   updateRolePowerPointButtons();
 }
+
 /* ==================== 3. DATE PICKER, DURATION & AUTO-CLEAR HELPERS ==================== */
-function formatSlidePctValue(rawVal) {
-  const cleanedStr = String(rawVal ?? "").replace(/%/g, "").trim();
-  if (!cleanedStr) return "";
-  const num = parseFloat(cleanedStr);
-  if (isNaN(num)) return String(rawVal ?? "").trim();
-  return `${formatAtMostTwoDecimals(num)}%`;
-}
-function parseSlideNumberOrNull(rawVal) {
-  const cleanedStr = String(rawVal ?? "").replace(/%/g, "").trim();
-  if (!cleanedStr) return null;
-  const num = parseFloat(cleanedStr);
-  return isNaN(num) ? null : num;
-}
-function recomputeSlideRowDeviation(rowObj) {
-  if (!rowObj || typeof rowObj !== "object") return;
-  const pNum = parseSlideNumberOrNull(rowObj.planVal);
-  const aNum = parseSlideNumberOrNull(rowObj.actualVal);
-  if (pNum !== null && aNum !== null) {
-    const devNum = Number((pNum - aNum).toFixed(2));
-    rowObj.devVal = `${formatAtMostTwoDecimals(devNum)}%`;
-    if (!rowObj.devLabel) rowObj.devLabel = "DEVIATION";
-  }
-}
-function syncSlideKpisSummaryFromRows(slideObj) {
-  if (!slideObj || !Array.isArray(slideObj.kpiRows) || slideObj.kpiRows.length === 0) return;
-  const firstRow = slideObj.kpiRows[0];
-  const lastRow = slideObj.kpiRows[slideObj.kpiRows.length - 1];
-  slideObj.kpis = {
-    cumPlan: firstRow?.planVal || "0%",
-    cumActual: firstRow?.actualVal || "0%",
-    cumDeviation: firstRow?.devVal || "0%",
-    weeklyPlan: lastRow?.planVal || "0%",
-    weeklyActual: lastRow?.actualVal || "0%",
-    weeklyDeviation: lastRow?.devVal || "0%"
-  };
-}
-function getActiveSlideReportingWindow() {
-  const chosenIso =
-    (state.milestoneTracker?.pendingPlannedCutoffDate && /^\d{4}-\d{2}-\d{2}$/.test(state.milestoneTracker.pendingPlannedCutoffDate))
-      ? state.milestoneTracker.pendingPlannedCutoffDate
-      : getEffectiveReportingCutoffIso();
-  const [ey, em, ed] = chosenIso.split("-").map(Number);
-  const selectedEndDt = new Date(ey || 2026, (em || 12) - 1, ed || 1);
-  // End date for plan calculation steps back to Friday if selected on Sat (6) or Sun (0)
-  const effectiveEndDt = new Date(selectedEndDt);
-  if (effectiveEndDt.getDay() === 6) {
-    effectiveEndDt.setDate(effectiveEndDt.getDate() - 1);
-  } else if (effectiveEndDt.getDay() === 0) {
-    effectiveEndDt.setDate(effectiveEndDt.getDate() - 2);
-  }
-  // Baseline cutoff is 5 Mon–Fri working days earlier than effectiveEndDt
-  const baselineDt = new Date(effectiveEndDt);
-  let remainingWorkDays = 5;
-  while (remainingWorkDays > 0) {
-    baselineDt.setDate(baselineDt.getDate() - 1);
-    const dow = baselineDt.getDay();
-    if (dow >= 1 && dow <= 5) {
-      remainingWorkDays--;
-    }
-  }
-  // Label start date: if the selected date is a weekend (Sat/Sun), step back 7 calendar days so the
-  // literal selected weekend date appears at the end of the label; otherwise use baselineDt (excluded in calc)
-  const isWeekendSelected = selectedEndDt.getDay() === 0 || selectedEndDt.getDay() === 6;
-  const labelStartDt = isWeekendSelected
-    ? new Date(selectedEndDt.getFullYear(), selectedEndDt.getMonth(), selectedEndDt.getDate() - 7)
-    : baselineDt;
-  const labelEndDt = selectedEndDt;
-  const baselineIso = toLocalIsoDate(baselineDt);
-  const effectiveEndIso = toLocalIsoDate(effectiveEndDt);
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const startLabel = `${months[labelStartDt.getMonth()]} ${labelStartDt.getDate()}`;
-  const endLabel = `${months[labelEndDt.getMonth()]} ${labelEndDt.getDate()}, ${labelEndDt.getFullYear()}`;
-  return {
-    startIso: baselineIso,
-    endIso: effectiveEndIso,
-    endDateObj: effectiveEndDt,
-    startDateObj: labelStartDt,
-    periodText: `Weekly ${startLabel} to ${endLabel}`
-  };
-}
-function computeCumulativePlanAtIsoDate(targetIso) {
-  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const liveOverallActDays = Number(state.overallProjectActivityDays);
-  const activeDenom = !isNaN(liveOverallActDays) && liveOverallActDays > 0 ? liveOverallActDays : denom;
-  const [ty, tm, td] = String(targetIso || "").split("-").map(Number);
-  const targetDt = new Date(ty || 2026, (tm || 12) - 1, td || 1);
-  const mainRawRows = state.sheets?.[state.activeSheet] || [];
-  if (Array.isArray(mainRawRows) && mainRawRows.length > 0) {
-    const wbsNodes = analyzeWbsRows(mainRawRows);
-    const cols = Object.keys(mainRawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
-    const durCol = cols.find((k) => /duration/i.test(k));
-    const startCol = cols.find((k) => /^start/i.test(k));
-    const finishCol = cols.find((k) => /^finish|^end/i.test(k));
-    let totalLeafDur = 0;
-    let totalPlannedAtTarget = 0;
-    wbsNodes.forEach((node) => {
-      if (node.hasChildren) return;
-      const sDt = startCol ? parseMainExcelDate(node.row?.[startCol]) : null;
-      const fDt = finishCol ? parseMainExcelDate(node.row?.[finishCol]) : null;
-      const rawDur = durCol ? parseFloat(String(node.row?.[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
-      const durDays = (sDt && fDt && fDt >= sDt)
-        ? Math.max(1, countMainExcelWorkDays(sDt, fDt))
-        : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(node.durDays) || 0));
-      const pctAtTarget = calcMainExcelPlannedPct(startCol && node.row?.[startCol], finishCol && node.row?.[finishCol], targetDt);
-      const safePct = pctAtTarget !== null ? pctAtTarget : 0;
-      totalLeafDur += durDays;
-      totalPlannedAtTarget += (durDays * safePct) / 100;
-    });
-    const denomToUse = totalLeafDur > 0 ? totalLeafDur : activeDenom;
-    if (denomToUse > 0) {
-      return Number(((totalPlannedAtTarget / denomToUse) * 100).toFixed(2));
-    }
-  }
-  let grandPlannedRaw = 0;
-  (state.milestoneTracker?.scopes || []).forEach((scope) => {
-    (scope.milestones || []).forEach((m) => {
-      reconcileMilestoneEffortFromMainExcel(scope.title, m);
-      const effFinish = resolveFinishSoFarIso(m.finish, m.finishSoFar, targetIso);
-      const planDay = countWorkingDaysMonToFri(m.start, effFinish);
-      const acts = Number(m.activities) || 0;
-      const isImp = Number(m.effortDaysOverride) > 0;
-      let totPlan;
-      if (isImp) {
-        const fullSpan = Math.max(1, Number(m.durationDays) || Number(m.effortDaysOverride) || 1);
-        const totEff = Number(m.effortDaysOverride) * acts;
-        totPlan = planDay >= fullSpan ? totEff : totEff * Math.max(0, planDay / fullSpan);
-      } else {
-        totPlan = planDay * acts;
-      }
-      grandPlannedRaw += activeDenom > 0 ? (totPlan / activeDenom) * 100 : 0;
-    });
-  });
-  return Number(grandPlannedRaw.toFixed(2));
-}
-function getOverallProgramPlanActualForSlides() {
-  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  let grandPlannedRaw = 0;
-  let grandActualRaw = 0;
-  (state.milestoneTracker?.scopes || []).forEach((scope) => {
-    (scope.milestones || []).forEach((m) => {
-      reconcileMilestoneEffortFromMainExcel(scope.title, m);
-      const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
-      grandPlannedRaw += Number(calc.plannedCompleted.toFixed(2));
-      grandActualRaw += Number(calc.actualCompleted.toFixed(2));
-    });
-  });
-  const mainRawRows = state.sheets?.[state.activeSheet] || [];
-  const mainWbsNodes = Array.isArray(mainRawRows) && mainRawRows.length > 0 ? recalculateMainTaskRollups(mainRawRows) : [];
-  const mainRootNode = mainWbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum)) || mainWbsNodes.find((n) => n.level === 0);
-  const hasMainOverall = Boolean(mainRootNode && !isNaN(mainRootNode.planNum) && !isNaN(mainRootNode.actualNum));
-  const overallPlanNum = hasMainOverall ? Number(Number(mainRootNode.planNum).toFixed(2)) : Number(grandPlannedRaw.toFixed(2));
-  const overallActNum = hasMainOverall ? Number(Number(mainRootNode.actualNum).toFixed(2)) : Number(grandActualRaw.toFixed(2));
-  const win = getActiveSlideReportingWindow();
-  const prevWeekCumPlan = computeCumulativePlanAtIsoDate(win.startIso);
-  const weeklyPlanNum = Math.max(0, Number((overallPlanNum - prevWeekCumPlan).toFixed(2)));
-  return {
-    overallPlanNum,
-    overallActNum,
-    prevWeekCumPlan,
-    weeklyPlanNum,
-    periodText: win.periodText
-  };
-}
-function applyOverallCumulativeToSlide(slideObj) {
-  if (!slideObj || !Array.isArray(slideObj.kpiRows) || slideObj.kpiRows.length === 0) return;
-  const { overallPlanNum, overallActNum, weeklyPlanNum, periodText } = getOverallProgramPlanActualForSlides();
-  if (!slideObj._manualWeekPeriod && periodText) {
-    slideObj.weekPeriod = periodText;
-  }
-  const cumRow = slideObj.kpiRows.find((r) => /cum/i.test(String(r?.planLabel || ""))) || slideObj.kpiRows[0];
-  if (cumRow) {
-    cumRow.planVal = `${formatAtMostTwoDecimals(overallPlanNum)}%`;
-    cumRow.actualVal = `${formatAtMostTwoDecimals(overallActNum)}%`;
-    recomputeSlideRowDeviation(cumRow);
-  }
-  const weeklyRow = slideObj.kpiRows.find((r) => /week/i.test(String(r?.planLabel || ""))) || (slideObj.kpiRows.length > 1 ? slideObj.kpiRows[slideObj.kpiRows.length - 1] : null);
-  if (weeklyRow && weeklyRow !== cumRow) {
-    weeklyRow.planVal = `${formatAtMostTwoDecimals(weeklyPlanNum)}%`;
-    recomputeSlideRowDeviation(weeklyRow);
-  }
-  syncSlideKpisSummaryFromRows(slideObj);
-}
-function formatAtMostTwoDecimals(val) {
-  const num = Number(val);
-  if (isNaN(num)) return String(val ?? "");
-  return String(Number(num.toFixed(2)));
-}
-function formatNearestWholeNumber(val) {
-  const num = Number(val);
-  if (isNaN(num)) return String(val ?? "");
-  return String(Math.round(num));
-}
+
 function formatDurationNumber(val) {
   const str = String(val ?? "").trim();
   const num = parseFloat(str.replace(/[^0-9.]/g, ""));
   return !isNaN(num) ? String(num) : str;
 }
+
 function parseMsProjectDateToIso(dateStr) {
   const s = String(dateStr || "").trim();
   if (!s) return "";
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+
   const m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
   if (m) {
     const mm = m[1].padStart(2, "0");
@@ -4894,12 +4371,14 @@ function parseMsProjectDateToIso(dateStr) {
     const yyyy = m[3].length === 2 ? `20${m[3]}` : m[3];
     return `${yyyy}-${mm}-${dd}`;
   }
+
   const parsed = new Date(s);
   if (!isNaN(parsed)) {
     return parsed.toISOString().slice(0, 10);
   }
   return "";
 }
+
 function formatIsoToMsProjectDate(isoStr) {
   if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr;
   const [y, m, d] = isoStr.split("-").map(Number);
@@ -4908,11 +4387,11 @@ function formatIsoToMsProjectDate(isoStr) {
   const yy = String(y).slice(-2);
   return `${days[dt.getDay()]} ${m}/${d}/${yy}`;
 }
+
 function attachZeroAutoClear(el) {
   el.addEventListener("focus", () => {
     const raw = el.textContent.trim();
-    const num = parseFloat(raw.replace(/%/g, "").trim());
-    if (raw === "" || (!isNaN(num) && num === 0)) {
+    if (raw === "0" || raw === "0%" || raw === "0.0%") {
       el.textContent = "";
     } else {
       const range = document.createRange();
@@ -4923,7 +4402,9 @@ function attachZeroAutoClear(el) {
     }
   });
 }
+
 /* ==================== 4. MANUAL EXCEL, SHEET PROTECTION & FLEXIBLE COLUMNS ==================== */
+
 function injectAdminStructureButtons() {
   const adminBar = document.getElementById("adminToolbar");
   const addRowBtn = document.getElementById("addRowBtn");
@@ -4931,11 +4412,14 @@ function injectAdminStructureButtons() {
   const uploadLabel = document.querySelector('label[for="excelFileInput"]');
   const publishBtn = document.getElementById("publishCloudBtn");
   if (!adminBar || !publishBtn || document.getElementById("sheetsColumnsMenuWrap")) return;
+
   if (addRowBtn) addRowBtn.classList.add("d-none");
   if (addSheetBtn) addSheetBtn.classList.add("d-none");
+
   // Ensure #adminToolbar stays one clean horizontal scroll row on both PC and phone
   adminBar.classList.remove("flex-wrap");
   adminBar.classList.add("ws-hscroll-toolbar", "align-items-center");
+
   // Unwrap any inner flex wrapper divs inside #adminToolbar so all buttons/menus are direct flex children
   Array.from(adminBar.querySelectorAll("div")).forEach((innerDiv) => {
     if (innerDiv.id === "sheetsColumnsMenuWrap" || innerDiv.closest("#sheetsColumnsMenuWrap")) return;
@@ -4944,10 +4428,12 @@ function injectAdminStructureButtons() {
     }
     innerDiv.remove();
   });
+
   if (uploadLabel) {
     uploadLabel.className = "btn btn-sm ws-btn-pill ws-btn-soft-cbe mb-0";
     adminBar.insertBefore(uploadLabel, adminBar.firstChild);
   }
+
   const menuWrap = document.createElement("div");
   menuWrap.id = "sheetsColumnsMenuWrap";
   menuWrap.className = "dropdown d-inline-flex";
@@ -4989,11 +4475,13 @@ function injectAdminStructureButtons() {
       </li>
     </ul>
   `;
+
   if (uploadLabel) {
     uploadLabel.insertAdjacentElement("afterend", menuWrap);
   } else {
     adminBar.prepend(menuWrap);
   }
+
   const menuBtnEl = menuWrap.querySelector('[data-bs-toggle="dropdown"]');
   if (menuBtnEl && window.bootstrap?.Dropdown) {
     window.bootstrap.Dropdown.getOrCreateInstance(menuBtnEl, { popperConfig: { strategy: "fixed" } });
@@ -5011,6 +4499,7 @@ function injectAdminStructureButtons() {
     markUnsaved(true);
     renderWorkspace();
   });
+
   document.getElementById("deleteSheetBtn")?.addEventListener("click", () => {
     if (!canCurrentUserEdit()) {
       alert("Only Manager or Developer can delete an existing Excel sheet.");
@@ -5022,6 +4511,7 @@ function injectAdminStructureButtons() {
       return;
     }
     if (!confirm(`Are you sure you want to permanently delete the sheet "${state.activeSheet}"?`)) return;
+
     const deletedName = state.activeSheet;
     if (!Array.isArray(state.deletedSheets)) state.deletedSheets = [];
     if (!state.deletedSheets.some((d) => d.toLowerCase() === deletedName.toLowerCase())) {
@@ -5035,6 +4525,7 @@ function injectAdminStructureButtons() {
     markUnsaved(true);
     renderWorkspace();
   });
+
   document.getElementById("delColumnBtn")?.addEventListener("click", () => {
     const rows = state.sheets[state.activeSheet] || [];
     const cols = rows.length > 0 ? Object.keys(rows[0]) : [];
@@ -5050,13 +4541,16 @@ function injectAdminStructureButtons() {
       return;
     }
     if (!confirm(`Delete column "${matchedCol}" from "${state.activeSheet}"?`)) return;
+
     rows.forEach((r) => {
       delete r[matchedCol];
     });
     markUnsaved(true);
     renderWorkspace();
   });
+
   publishBtn.className = "btn btn-sm btn-success ws-btn-pill shadow-sm ms-auto";
+
   if (!document.getElementById("discardWorkspaceChangesBtn")) {
     const discardBtn = document.createElement("button");
     discardBtn.type = "button";
@@ -5069,18 +4563,22 @@ function injectAdminStructureButtons() {
     publishBtn.insertAdjacentElement("beforebegin", discardBtn);
   }
 }
+
 async function discardUnsavedWorkspaceChanges() {
   if (!canCurrentUserEdit()) return;
   if (!confirm("Discard all unsaved edits and revert to the last published version?")) return;
+
   const btn = document.getElementById("discardWorkspaceChangesBtn");
   if (btn) {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Reverting...';
   }
+
   try {
     state.hasUnsavedChanges = false;
     state.collapsedNodes.clear();
     _defaultCollapsedSheets.clear();
+
     let restored = false;
     try {
       const fbState = await fetchPortalStateFromFirestore();
@@ -5091,9 +4589,11 @@ async function discardUnsavedWorkspaceChanges() {
     } catch (e) {
       console.warn("Firestore revert fallback:", e);
     }
+
     if (!restored) {
       restored = await fetchLatestFromJavaBackend(true, 1);
     }
+
     if (!restored && state.lastPublishedSnapshot) {
       state.sheets = cloneData(state.lastPublishedSnapshot.sheets);
       state.milestoneTracker = cloneData(state.lastPublishedSnapshot.milestoneTracker);
@@ -5110,6 +4610,7 @@ async function discardUnsavedWorkspaceChanges() {
       }
       renderWorkspace();
     }
+
     markUnsaved(false);
   } finally {
     if (btn) {
@@ -5118,9 +4619,11 @@ async function discardUnsavedWorkspaceChanges() {
     }
   }
 }
+
 function openAddColumnModal() {
   const rows = state.sheets[state.activeSheet] || [];
   const existingCols = rows.length > 0 ? Object.keys(rows[0]) : [];
+
   let modal = document.getElementById("addColumnModal");
   if (!modal) {
     modal = document.createElement("div");
@@ -5155,12 +4658,14 @@ function openAddColumnModal() {
       </div>
     `;
     document.body.appendChild(modal);
+
     document.getElementById("insertColumnForm").addEventListener("submit", (e) => {
       e.preventDefault();
       const cleanCol = document.getElementById("newColNameInput").value.trim();
       const positionVal = document.getElementById("newColPositionSelect").value;
       const defaultVal = document.getElementById("newColDefaultInput").value;
       if (!cleanCol) return;
+
       const currentRows = state.sheets[state.activeSheet] || [];
       if (currentRows.length === 0) {
         state.sheets[state.activeSheet] = [{ [cleanCol]: defaultVal }];
@@ -5170,6 +4675,7 @@ function openAddColumnModal() {
           alert(`Column "${cleanCol}" already exists on this sheet.`);
           return;
         }
+
         let insertIndex = cols.length;
         if (positionVal === "__START__") {
           insertIndex = 0;
@@ -5177,8 +4683,10 @@ function openAddColumnModal() {
           const afterIdx = cols.indexOf(positionVal);
           insertIndex = afterIdx !== -1 ? afterIdx + 1 : cols.length;
         }
+
         const updatedCols = [...cols];
         updatedCols.splice(insertIndex, 0, cleanCol);
+
         state.sheets[state.activeSheet] = currentRows.map((oldRow) => {
           const rebuilt = {};
           updatedCols.forEach((c) => {
@@ -5187,11 +4695,13 @@ function openAddColumnModal() {
           return rebuilt;
         });
       }
+
       markUnsaved(true);
       bootstrap.Modal.getInstance(modal)?.hide();
       renderWorkspace();
     });
   }
+
   const posSelect = document.getElementById("newColPositionSelect");
   posSelect.innerHTML = `
     <option value="__END__">At the End (After last column)</option>
@@ -5203,10 +4713,12 @@ function openAddColumnModal() {
     opt.textContent = `After "${col}"`;
     posSelect.appendChild(opt);
   });
+
   document.getElementById("newColNameInput").value = "";
   document.getElementById("newColDefaultInput").value = "";
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
+
 function openManualExcelBuilderModal() {
   let modal = document.getElementById("manualExcelModal");
   if (!modal) {
@@ -5242,19 +4754,24 @@ function openManualExcelBuilderModal() {
       </div>
     `;
     document.body.appendChild(modal);
+
     document.getElementById("manualExcelForm").addEventListener("submit", (e) => {
       e.preventDefault();
       let sheetName = document.getElementById("manualSheetNameInput").value.trim();
       const rawCols = document.getElementById("manualColsInput").value;
+
       const cols = rawCols
         .split(",")
         .map((c) => c.trim())
         .filter(Boolean);
+
       if (!sheetName || cols.length === 0) return;
+
       if (state.sheets[sheetName]) {
         alert(`A sheet named "${sheetName}" already exists. Choose a different tab name.`);
         return;
       }
+
       const starterRow = {};
       cols.forEach((c, i) => {
         if (i === 0) starterRow[c] = "1 Main Program / Workstream";
@@ -5262,6 +4779,7 @@ function openManualExcelBuilderModal() {
         else if (/duration/i.test(c)) starterRow[c] = "0";
         else starterRow[c] = "";
       });
+
       state.sheets[sheetName] = [starterRow];
       state.activeSheet = sheetName;
       state.collapsedNodes.clear(); _defaultCollapsedSheets.delete(state.activeSheet);
@@ -5270,17 +4788,22 @@ function openManualExcelBuilderModal() {
       renderWorkspace();
     });
   }
+
   document.getElementById("manualSheetNameInput").value = "";
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
+
 /* ==================== 5. TOP-LEVEL TASK & HIERARCHICAL SUB-ACTIVITY INSERTION ==================== */
+
 function addTopLevelTaskRow() {
   const rows = state.sheets[state.activeSheet];
   const template =
     rows.length > 0
       ? Object.keys(rows[0])
       : ["Task Name", "Duration", "Start", "Finish", "% Actual Complete", "%Plan complete"];
+
   const taskCol = template.find((k) => /task|activity|milestone|wbs|item|name/i.test(k)) || template[0];
+
   let maxRootNum = 0;
   rows.forEach((r) => {
     const val = String(r[taskCol] || "").trim();
@@ -5289,13 +4812,16 @@ function addTopLevelTaskRow() {
       maxRootNum = Math.max(maxRootNum, parseInt(m[1], 10));
     }
   });
+
   const suggestedTitle = `${maxRootNum + 1} TAFJ`;
   const titleInput = prompt(
     `Enter new top-level Task / Workstream Name (e.g. "2 TAFJ"):`,
     suggestedTitle
   );
   if (!titleInput || !titleInput.trim()) return;
+
   const durationInput = prompt("Duration in days (e.g. 30):", "30") || "0";
+
   const newRow = {};
   template.forEach((k) => {
     if (k === taskCol) newRow[k] = titleInput.trim();
@@ -5303,16 +4829,20 @@ function addTopLevelTaskRow() {
     else if (/%\s*compl|%\s*plan/i.test(k)) newRow[k] = "0%";
     else newRow[k] = "";
   });
+
   rows.push(newRow);
   markUnsaved(true);
   renderWorkspace();
 }
+
 function addSubActivityUnderNode(parentNode, allNodes) {
   const rows = state.sheets[state.activeSheet];
   if (!rows || rows.length === 0) return;
+
   const parentTitle = String(parentNode.row[parentNode.taskCol] || "").trim();
   const wbsMatch = parentTitle.match(/^(\d+(?:\.\d+)*)\b/);
   let suggestedPrefix = "";
+
   if (wbsMatch) {
     const baseCode = wbsMatch[1];
     let maxChildNum = 0;
@@ -5326,16 +4856,20 @@ function addSubActivityUnderNode(parentNode, allNodes) {
     });
     suggestedPrefix = `${baseCode}.${maxChildNum + 1} `;
   }
+
   const subTitle = prompt(
     `Add sub-activity under:\n"${parentTitle}"\n\nEnter sub-activity WBS & title:`,
     `${suggestedPrefix}New Sub-Activity`
   );
   if (!subTitle || !subTitle.trim()) return;
+
   const duration = prompt("Duration in days (e.g. 5):", "5") || "0";
+
   let insertAt = parentNode.index + 1;
   while (insertAt < allNodes.length && allNodes[insertAt].level > parentNode.level) {
     insertAt++;
   }
+
   const templateKeys = Object.keys(rows[0]);
   const newRow = {};
   templateKeys.forEach((k) => {
@@ -5351,16 +4885,20 @@ function addSubActivityUnderNode(parentNode, allNodes) {
       newRow[k] = "";
     }
   });
+
   rows.splice(insertAt, 0, newRow);
   state.collapsedNodes.delete(parentNode.index);
   markUnsaved(true);
   renderWorkspace();
 }
+
 /* ==================== 6. MEETING SCHEDULER, COUNTDOWN, ZOOM & DELETE ==================== */
+
 function injectMeetingCountdownCard() {
   const homeSec = document.getElementById("homeSection");
   const adminToolbar = document.getElementById("adminToolbar");
   if (!homeSec || document.getElementById("meetingCountdownCard")) return;
+
   const card = document.createElement("div");
   card.id = "meetingCountdownCard";
   card.className = "card mb-3 shadow-sm";
@@ -5378,22 +4916,34 @@ function injectMeetingCountdownCard() {
           <div id="meetingTitleDisplay" class="fw-bold text-dark"></div>
           <div id="meetingAgendaDisplay" class="small text-muted text-truncate"></div>
         </div>
+
         <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
           <div id="meetingCountdownBoxes" class="d-inline-flex align-items-center gap-2 flex-shrink-0"></div>
           <div class="ws-hscroll-toolbar align-items-center mb-0 pb-0 flex-shrink-0">
             <a id="joinZoomBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-cbe-primary ws-btn-pill disabled">
               <i class="bi bi-camera-video"></i> Join Zoom
             </a>
+            <button id="copyZoomBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe d-none" title="Copy Zoom Link">
+              <i class="bi bi-clipboard"></i>
+            </button>
+            <button id="scheduleMeetingBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-cbe d-none" title="Schedule or Edit Zoom Meeting">
+              <i class="bi bi-calendar-plus"></i> Schedule
+            </button>
+            <button id="deleteMeetingBtn" type="button" class="btn btn-sm ws-btn-pill ws-btn-soft-danger d-none" title="Cancel / Delete Scheduled Meeting">
+              <i class="bi bi-calendar-x"></i>
+            </button>
           </div>
         </div>
       </div>
     </div>
   `;
+
   if (adminToolbar) {
     homeSec.insertBefore(card, adminToolbar);
   } else {
     homeSec.appendChild(card);
   }
+
   document.getElementById("scheduleMeetingBtn")?.addEventListener("click", openScheduleMeetingModal);
   document.getElementById("deleteMeetingBtn")?.addEventListener("click", cancelScheduledMeeting);
   document.getElementById("copyZoomBtn")?.addEventListener("click", () => {
@@ -5403,9 +4953,11 @@ function injectMeetingCountdownCard() {
     }
   });
 }
+
 async function cancelScheduledMeeting() {
   if (!state.meeting) return;
   if (!confirm(`Cancel and delete the scheduled meeting "${state.meeting.title}"?`)) return;
+
   state.meeting = null;
   localStorage.removeItem("weeklysync_meeting");
   renderMeetingCard();
@@ -5415,6 +4967,7 @@ async function cancelScheduledMeeting() {
     markUnsaved(false);
   } catch (_) {}
 }
+
 function openScheduleMeetingModal() {
   let modal = document.getElementById("scheduleMeetingModal");
   if (!modal) {
@@ -5433,7 +4986,7 @@ function openScheduleMeetingModal() {
             <form id="meetingSetupForm" class="vstack gap-3">
               <div>
                 <label class="form-label small text-muted fw-semibold">Meeting Title</label>
-                <input type="text" id="mtgTitleInput" class="form-control" placeholder="e.g. CBE R26 Weekly Review" required />
+                <input type="text" id="mtgTitleInput" class="form-control" placeholder="e.g. CBE R26 Weekly Steering & WBS Review" required />
               </div>
               <div>
                 <label class="form-label small text-muted fw-semibold">Date &amp; Time (Local)</label>
@@ -5459,6 +5012,7 @@ function openScheduleMeetingModal() {
       </div>
     `;
     document.body.appendChild(modal);
+
     document.getElementById("meetingSetupForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       state.meeting = {
@@ -5476,19 +5030,23 @@ function openScheduleMeetingModal() {
         markUnsaved(false);
       } catch (_) {}
     });
+
     document.getElementById("modalDeleteMeetingBtn").addEventListener("click", async () => {
       await cancelScheduledMeeting();
       bootstrap.Modal.getInstance(modal)?.hide();
     });
   }
+
   const defaultDt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
-  document.getElementById("mtgTitleInput").value = state.meeting?.title || "CBE R26 Weekly Review";
+  document.getElementById("mtgTitleInput").value = state.meeting?.title || "CBE R26 Weekly Steering & WBS Review";
   document.getElementById("mtgDateTimeInput").value = state.meeting?.dateTime || defaultDt;
   document.getElementById("mtgZoomUrlInput").value = state.meeting?.zoomUrl || "";
   document.getElementById("mtgAgendaInput").value = state.meeting?.agenda || "";
   document.getElementById("modalDeleteMeetingBtn").classList.toggle("d-none", !state.meeting);
+
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
+
 function renderMeetingCard() {
   const titleEl = document.getElementById("meetingTitleDisplay");
   const dateEl = document.getElementById("meetingDateDisplay");
@@ -5497,18 +5055,15 @@ function renderMeetingCard() {
   const copyBtn = document.getElementById("copyZoomBtn");
   const delBtn = document.getElementById("deleteMeetingBtn");
   const boxesEl = document.getElementById("meetingCountdownBoxes");
+
   const editable = canCurrentUserEdit();
+
   const mtgCard = document.getElementById("meetingCountdownCard");
   const schedBtn = document.getElementById("scheduleMeetingBtn");
-  if (schedBtn) {
-    schedBtn.classList.toggle("d-none", !editable);
-    schedBtn.style.display = editable ? "" : "none";
-  }
+  if (schedBtn) schedBtn.classList.toggle("d-none", !editable);
+
   if (!state.meeting) {
-    if (mtgCard) {
-      mtgCard.classList.toggle("d-none", !editable);
-      mtgCard.style.display = editable ? "" : "none";
-    }
+    if (mtgCard) mtgCard.classList.toggle("d-none", !editable);
     if (titleEl) titleEl.textContent = "No Upcoming Meeting Scheduled";
     if (dateEl) dateEl.textContent = "";
     if (agendaEl) agendaEl.textContent = "";
@@ -5517,68 +5072,58 @@ function renderMeetingCard() {
       joinBtn.href = "#";
       joinBtn.classList.add("disabled");
       joinBtn.classList.toggle("d-none", !editable);
-      joinBtn.style.display = editable ? "" : "none";
       joinBtn.innerHTML = '<i class="bi bi-camera-video"></i> No Meeting Scheduled';
     }
-    if (copyBtn) {
-      copyBtn.classList.add("d-none");
-      copyBtn.style.display = "none";
-    }
-    syncZoomActionButtonsVisibility(editable);
+    copyBtn?.classList.add("d-none");
+    delBtn?.classList.add("d-none");
     return;
   }
-  if (mtgCard) {
-    mtgCard.classList.remove("d-none");
-    mtgCard.style.display = "";
-  }
+
+  if (mtgCard) mtgCard.classList.remove("d-none");
   if (titleEl) titleEl.textContent = state.meeting.title || "CBE R26 Weekly Review";
   if (agendaEl) agendaEl.textContent = state.meeting.agenda || "";
   if (dateEl && state.meeting.dateTime) {
     const dt = new Date(state.meeting.dateTime);
     dateEl.textContent = isNaN(dt) ? "" : dt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   }
-  if (delBtn) {
-    delBtn.classList.toggle("d-none", !editable);
-    delBtn.style.display = editable ? "" : "none";
-  }
+
+  delBtn?.classList.toggle("d-none", !editable);
+
   if (joinBtn) {
-    joinBtn.style.display = "";
     if (state.meeting.zoomUrl) {
       joinBtn.href = state.meeting.zoomUrl;
       joinBtn.classList.remove("disabled", "d-none");
       joinBtn.innerHTML = '<i class="bi bi-camera-video-fill"></i> Join Zoom';
-      if (copyBtn) {
-        copyBtn.classList.toggle("d-none", !editable);
-        copyBtn.style.display = editable ? "" : "none";
-      }
+      copyBtn?.classList.toggle("d-none", !editable);
     } else {
       joinBtn.href = "#";
       joinBtn.classList.add("disabled");
-      joinBtn.classList.remove("d-none");
+      joinBtn.classList.toggle("d-none", !editable);
       joinBtn.innerHTML = '<i class="bi bi-camera-video"></i> Zoom Link Pending';
-      if (copyBtn) {
-        copyBtn.classList.add("d-none");
-        copyBtn.style.display = "none";
-      }
+      copyBtn?.classList.add("d-none");
     }
   }
-  syncZoomActionButtonsVisibility(editable);
   updateCountdownTick();
 }
+
 function updateCountdownTick() {
   const boxesEl = document.getElementById("meetingCountdownBoxes");
   if (!boxesEl || !state.meeting?.dateTime) return;
+
   const targetMs = new Date(state.meeting.dateTime).getTime();
   const diff = targetMs - Date.now();
   if (isNaN(targetMs)) return;
+
   if (diff <= 0 && diff > -2 * 60 * 60 * 1000) {
     boxesEl.innerHTML = `<span class="badge text-bg-success px-3 py-2 fs-6"><i class="bi bi-broadcast me-1"></i> Meeting Live Now — Click Join Zoom</span>`;
     return;
   }
+
   if (diff <= -2 * 60 * 60 * 1000) {
     boxesEl.innerHTML = `<span class="badge text-bg-secondary px-3 py-2">Session Completed</span>`;
     return;
   }
+
   if (!document.getElementById("cdDays")) {
     boxesEl.innerHTML = `
       <div class="px-2 py-1 rounded bg-light border text-center" style="min-width: 52px;">
@@ -5602,20 +5147,25 @@ function updateCountdownTick() {
       </div>
     `;
   }
+
   const days = Math.floor(diff / (1000 * 60 * 60 * 24));
   const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
   const mins = Math.floor((diff / (1000 * 60)) % 60);
   const secs = Math.floor((diff / 1000) % 60);
+
   document.getElementById("cdDays").textContent = String(days).padStart(2, "0");
   document.getElementById("cdHours").textContent = String(hours).padStart(2, "0");
   document.getElementById("cdMins").textContent = String(mins).padStart(2, "0");
   document.getElementById("cdSecs").textContent = String(secs).padStart(2, "0");
 }
+
 function startMeetingCountdownLoop() {
   if (countdownTimer) clearInterval(countdownTimer);
   countdownTimer = setInterval(updateCountdownTick, 1000);
 }
+
 /* ==================== 7. VP / DIRECTOR / TEAM COMMENTS, REPLIES & REACTIONS BOARD ==================== */
+
 async function persistCommentsToCloud() {
   localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
   try {
@@ -5625,22 +5175,25 @@ async function persistCommentsToCloud() {
     await syncWorkbookToJavaBackend();
   } catch (_) {}
 }
+
 function canDeleteCommentOrReply(authorName) {
   if (isDeveloperAdmin() || state.user?.role === "Manager") return true;
   const cur = String(state.user?.name || "").trim().toLowerCase();
   const aut = String(authorName || "").trim().toLowerCase();
   return Boolean(cur && aut && cur === aut);
 }
+
 function injectCommentsSection() {
   const homeSec = document.getElementById("homeSection");
   if (!homeSec || document.getElementById("stakeholderCommentsCard")) return;
+
   const card = document.createElement("div");
   card.id = "stakeholderCommentsCard";
   card.className = "card mt-3 shadow-sm";
   card.innerHTML = `
     <div class="card-header bg-white py-2 px-3 d-flex align-items-center justify-content-between">
       <div class="fw-bold cbe-purple-text">
-        <i class="bi bi-chat-left-text-fill me-2"></i>Executive &amp; Team Comments
+        <i class="bi bi-chat-left-text-fill me-2"></i>Executive &amp; Team Comments, Replies &amp; Reactions
       </div>
       <span id="commentsCountBadge" class="badge rounded-pill" style="background-color: #f6eef6; color: #842580;">0 Notes</span>
     </div>
@@ -5663,14 +5216,17 @@ function injectCommentsSection() {
       <div id="commentsFeedList" class="vstack gap-2" style="max-height: 360px; overflow-y: auto;"></div>
     </div>
   `;
+
   homeSec.appendChild(card);
+
   document.getElementById("postCommentForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const authorName = state.user?.name || "Team";
-    const authorRole = state.user?.role || "Team";
+    const authorName = state.user?.name || "Team Member";
+    const authorRole = state.user?.role || "Team Member";
     const text = document.getElementById("commentTextInput").value.trim();
     const wbsRef = document.getElementById("commentWbsRefSelect").value;
     if (!text) return;
+
     const newComment = {
       id: Date.now().toString(),
       author: authorName,
@@ -5681,18 +5237,21 @@ function injectCommentsSection() {
       reactions: { "👍": [], "👏": [], "✅": [], "⚠️": [] },
       replies: []
     };
+
     state.comments.unshift(newComment);
     document.getElementById("commentTextInput").value = "";
     renderCommentsList();
     await persistCommentsToCloud();
   });
 }
+
 function populateCommentWbsDropdown() {
   const select = document.getElementById("commentWbsRefSelect");
   if (!select) return;
   const currentVal = select.value;
   const rawRows = state.sheets[state.activeSheet] || [];
   const taskCol = rawRows[0] ? Object.keys(rawRows[0])[0] : null;
+
   select.innerHTML = `<option value="General Program">General Program / Steering Review</option>`;
   if (taskCol) {
     rawRows.forEach((r) => {
@@ -5709,24 +5268,30 @@ function populateCommentWbsDropdown() {
     select.value = currentVal;
   }
 }
+
 function renderCommentsList() {
   const listEl = document.getElementById("commentsFeedList");
   const countBadge = document.getElementById("commentsCountBadge");
   if (!listEl) return;
+
   if (countBadge) {
     countBadge.textContent = `${state.comments.length} ${state.comments.length === 1 ? "Note" : "Notes"}`;
   }
+
   if (state.comments.length === 0) {
     listEl.innerHTML = `<div class="text-muted small text-center py-3">No comments posted yet. Everyone can post notes, reply, and react above.</div>`;
     return;
   }
+
   const currentUserName = state.user?.name || "Member";
-  const currentUserRole = state.user?.role || "Team";
+  const currentUserRole = state.user?.role || "Team Member";
   const reactionEmojis = ["👍", "👏", "✅", "⚠️"];
+
   listEl.innerHTML = "";
   state.comments.forEach((c, idx) => {
     if (!c.reactions || typeof c.reactions !== "object") c.reactions = {};
     if (!Array.isArray(c.replies)) c.replies = [];
+
     const roleBadgeClass =
       c.role === "VP"
         ? "text-bg-warning text-dark"
@@ -5735,9 +5300,11 @@ function renderCommentsList() {
         : c.role === "Developer"
         ? "text-bg-dark"
         : "text-bg-secondary";
+
     const item = document.createElement("div");
     item.className = "p-2 px-3 rounded border bg-light";
     const canDelete = canDeleteCommentOrReply(c.author);
+
     const reactionsHtml = reactionEmojis
       .map((emoji) => {
         const users = Array.isArray(c.reactions[emoji]) ? c.reactions[emoji] : [];
@@ -5745,6 +5312,7 @@ function renderCommentsList() {
         return `<button type="button" class="btn btn-sm py-0 px-2 ${reacted ? "btn-cbe-primary" : "btn-outline-secondary bg-white"}" style="font-size: 0.74rem;" data-react-idx="${idx}" data-emoji="${emoji}" title="${users.join(", ") || "React"}">${emoji} ${users.length}</button>`;
       })
       .join("");
+
     const repliesHtml = c.replies
       .map((rep, rIdx) => {
         const canDelReply = canDeleteCommentOrReply(rep.author);
@@ -5763,6 +5331,7 @@ function renderCommentsList() {
         `;
       })
       .join("");
+
     item.innerHTML = `
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-1 mb-1">
         <div class="d-flex flex-wrap align-items-center gap-2">
@@ -5792,6 +5361,7 @@ function renderCommentsList() {
         <button type="submit" class="btn btn-sm btn-cbe-primary px-2">Reply</button>
       </form>
     `;
+
     item.querySelectorAll("[data-react-idx]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const emoji = btn.dataset.emoji;
@@ -5803,6 +5373,7 @@ function renderCommentsList() {
         await persistCommentsToCloud();
       });
     });
+
     item.querySelector("[data-toggle-reply]")?.addEventListener("click", () => {
       const form = item.querySelector(`[data-reply-form="${idx}"]`);
       if (form) {
@@ -5810,6 +5381,7 @@ function renderCommentsList() {
         if (!form.classList.contains("d-none")) form.querySelector("input")?.focus();
       }
     });
+
     item.querySelector(`[data-reply-form="${idx}"]`)?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const inp = e.target.querySelector("input");
@@ -5825,6 +5397,7 @@ function renderCommentsList() {
       renderCommentsList();
       await persistCommentsToCloud();
     });
+
     item.querySelectorAll("[data-del-reply-r]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const rIdx = Number(btn.dataset.delReplyR);
@@ -5833,18 +5406,23 @@ function renderCommentsList() {
         await persistCommentsToCloud();
       });
     });
+
     item.querySelector("[data-del-comment]")?.addEventListener("click", async () => {
       state.comments.splice(idx, 1);
       renderCommentsList();
       await persistCommentsToCloud();
     });
+
     listEl.appendChild(item);
   });
 }
+
 /* ==================== 8. AUTH, USER REGISTRY, WBS GRID & SYNC ==================== */
+
 function renderExecBrief() {
   const briefEl = document.getElementById("execBriefText");
   if (!briefEl) return;
+
   const homeSec = document.getElementById("homeSection");
   const execCard = briefEl.closest(".card") || briefEl.closest(".alert") || briefEl.parentElement?.parentElement;
   const summaryCard = document.getElementById("milestoneTrackerCard");
@@ -5858,6 +5436,7 @@ function renderExecBrief() {
       homeSec.insertBefore(execCard, mainExcelHdr);
     }
   }
+
   const text = String(state.execBrief || "").trim();
   const parent = briefEl.parentElement;
   if (parent) {
@@ -5865,26 +5444,33 @@ function renderExecBrief() {
     parent.style.overflow = "hidden";
     parent.style.flex = "1 1 auto";
   }
+
   briefEl.classList.remove("text-muted", "text-secondary", "text-truncate");
   briefEl.classList.add("ws-exec-marquee-viewport", "d-block", "fw-bold");
   briefEl.style.color = "#4a1047";
   briefEl.style.opacity = "1";
   briefEl.innerHTML = "";
+
   const track = document.createElement("span");
   track.className = "ws-exec-marquee-track fw-bold";
+
   const copy1 = document.createElement("span");
   copy1.className = "fw-bold";
   copy1.textContent = text;
+
   const copy2 = document.createElement("span");
   copy2.className = "fw-bold";
   copy2.setAttribute("aria-hidden", "true");
   copy2.textContent = text;
+
   const durationSec = Math.max(16, Math.min(48, Math.round(text.length * 0.15)));
   track.style.animationDuration = `${durationSec}s`;
+
   track.appendChild(copy1);
   track.appendChild(copy2);
   briefEl.appendChild(track);
 }
+
 function ensureInitialUsersPresent() {
   if (!Array.isArray(state.usersRegistry)) {
     state.usersRegistry = [...INITIAL_USERS];
@@ -5898,6 +5484,7 @@ function ensureInitialUsersPresent() {
     }
   });
 }
+
 function findRegisteredUser(usernameInput) {
   ensureInitialUsersPresent();
   const clean = String(usernameInput || "").trim().toLowerCase();
@@ -5908,20 +5495,25 @@ function findRegisteredUser(usernameInput) {
   if (fromRegistry) return fromRegistry;
   return INITIAL_USERS.find((u) => u.username.trim().toLowerCase() === clean) || null;
 }
+
 function saveUsersRegistryLocal() {
   localStorage.setItem("weeklysync_users_registry", JSON.stringify(state.usersRegistry));
 }
+
 function upgradeAuthModalUI() {
   renderCustomLoginCardUI();
 }
+
 function injectHeaderRefreshButton() {
   const switchBtn = document.getElementById("switchUserBtn");
   const userBadge = document.getElementById("currentUserBadge");
   const rightCluster = switchBtn?.parentElement;
   if (!rightCluster || document.getElementById("userAccountMenuWrap")) return;
+
   // Hide legacy separate badge & switch button in favor of a single clean User Account Pill Dropdown
   if (userBadge) userBadge.classList.add("d-none");
   if (switchBtn) switchBtn.classList.add("d-none");
+
   const wrap = document.createElement("div");
   wrap.id = "userAccountMenuWrap";
   wrap.className = "dropdown d-inline-flex align-items-center";
@@ -5938,7 +5530,7 @@ function injectHeaderRefreshButton() {
       </li>
       <li>
         <button type="button" id="mobileQuickRefreshBtn" class="dropdown-item d-flex align-items-center gap-2 py-1">
-          <i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Refresh
+          <i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Sync / Refresh Now
         </button>
       </li>
       <li><hr class="dropdown-divider my-1"></li>
@@ -5949,7 +5541,9 @@ function injectHeaderRefreshButton() {
       </li>
     </ul>
   `;
+
   rightCluster.appendChild(wrap);
+
   document.getElementById("topNavManageUsersBtn")?.addEventListener("click", openUserManagementModal);
   document.getElementById("mobileQuickRefreshBtn")?.addEventListener("click", async () => {
     const refBtn = document.getElementById("mobileQuickRefreshBtn");
@@ -5965,7 +5559,7 @@ function injectHeaderRefreshButton() {
     } finally {
       if (refBtn) {
         refBtn.disabled = false;
-        refBtn.innerHTML = '<i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Refresh';
+        refBtn.innerHTML = '<i class="bi bi-arrow-clockwise" style="color: #6f1d6c;"></i> Sync / Refresh Now';
       }
     }
   });
@@ -5973,6 +5567,7 @@ function injectHeaderRefreshButton() {
     document.getElementById("switchUserBtn")?.click();
   });
 }
+
 function openUserManagementModal() {
   let modal = document.getElementById("userAdminModal");
   if (!modal) {
@@ -5999,9 +5594,9 @@ function openUserManagementModal() {
               <div class="col-8 col-md-4">
                 <label class="form-label small text-muted fw-semibold mb-1">Assigned Role</label>
                 <select id="newUserRoleSelect" class="form-select form-select-sm">
-                  <option value="Team" selected>Team (View Only)</option>
                   <option value="Manager">Manager (Modify & Approve)</option>
                   <option value="VP">VP / Director (View Only)</option>
+                  <option value="Team Member">Team Member (View Only)</option>
                   <option value="Developer">Developer (Full Admin)</option>
                 </select>
               </div>
@@ -6029,15 +5624,18 @@ function openUserManagementModal() {
       </div>
     `;
     document.body.appendChild(modal);
+
     document.getElementById("createUserForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const username = document.getElementById("newUsernameInput").value.trim();
       const role = document.getElementById("newUserRoleSelect").value;
       if (!username) return;
+
       if (findRegisteredUser(username)) {
         alert("A user with that name already exists.");
         return;
       }
+
       state.usersRegistry.push({
         username,
         role,
@@ -6057,26 +5655,27 @@ function openUserManagementModal() {
       }
     });
   }
+
   renderUsersRegistryTable();
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
+
 function renderUsersRegistryTable() {
   const tbody = document.getElementById("usersRegistryTableBody");
   if (!tbody) return;
+
   tbody.innerHTML = "";
-  const formatRoleDisplay = (r) => (String(r || "").trim() === "Team Member" ? "Team" : (r || "Team"));
   state.usersRegistry.forEach((u, idx) => {
     const tr = document.createElement("tr");
     const statusBadge = u.mustChangePassword
       ? `<span class="badge text-bg-warning">Default (${DEFAULT_TEMP_PASSWORD})</span>`
       : `<span class="badge text-bg-success">Custom Password Set</span>`;
-    const displayRole = formatRoleDisplay(u.role);
+
     tr.innerHTML = `
       <td class="fw-semibold">${u.username}</td>
-      <td>${displayRole}</td>
+      <td>${u.role}</td>
       <td>${statusBadge}</td>
-      <td class="d-flex gap-1 text-nowrap">
-        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-role-idx="${idx}" title="Change role without resetting password">Role</button>
+      <td class="d-flex gap-1">
         <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-reset-idx="${idx}" title="Reset to ${DEFAULT_TEMP_PASSWORD}">Reset</button>
         ${
           u.username.toLowerCase() !== "sabona"
@@ -6085,41 +5684,7 @@ function renderUsersRegistryTable() {
         }
       </td>
     `;
-    tr.querySelector("[data-role-idx]")?.addEventListener("click", async () => {
-      const currentRole = formatRoleDisplay(state.usersRegistry[idx].role);
-      const entered = prompt(
-        `Change role for "${u.username}" (existing password will NOT be reset):
-Enter one of: Team, Manager, VP, Developer`,
-        currentRole
-      );
-      if (!entered || !entered.trim()) return;
-      const clean = entered.trim().toLowerCase();
-      let nextRole = null;
-      if (clean === "team" || clean === "team member") nextRole = "Team";
-      else if (clean === "manager") nextRole = "Manager";
-      else if (clean === "vp" || clean === "director" || clean === "vp / director") nextRole = "VP";
-      else if (clean === "developer" || clean === "admin") nextRole = "Developer";
-      if (!nextRole) {
-        alert('Invalid role. Please enter "Team", "Manager", "VP", or "Developer".');
-        return;
-      }
-      if (nextRole === currentRole) return;
-      // Preserve password, mustChangePassword, and passwordUpdatedAt untouched
-      state.usersRegistry[idx].role = nextRole;
-      saveUsersRegistryLocal();
-      if (state.user && state.user.name.trim().toLowerCase() === u.username.trim().toLowerCase()) {
-        state.user.role = nextRole;
-        localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
-        applySessionUI();
-      }
-      markUnsaved(true);
-      renderUsersRegistryTable();
-      try {
-        await publishPortalStateToCloud(state.user?.name || "Sabona");
-        await syncWorkbookToJavaBackend();
-        markUnsaved(false);
-      } catch (_) {}
-    });
+
     tr.querySelector("[data-reset-idx]")?.addEventListener("click", async () => {
       state.usersRegistry[idx].password = DEFAULT_TEMP_PASSWORD;
       state.usersRegistry[idx].mustChangePassword = true;
@@ -6131,6 +5696,7 @@ Enter one of: Team, Manager, VP, Developer`,
         markUnsaved(false);
       } catch (_) {}
     });
+
     tr.querySelector("[data-del-idx]")?.addEventListener("click", async () => {
       if (confirm(`Remove access for ${u.username}?`)) {
         state.usersRegistry.splice(idx, 1);
@@ -6143,9 +5709,11 @@ Enter one of: Team, Manager, VP, Developer`,
         } catch (_) {}
       }
     });
+
     tbody.appendChild(tr);
   });
 }
+
 function startMobileAutoRefresh() {
   if (autoRefreshTimer) clearInterval(autoRefreshTimer);
   autoRefreshTimer = setInterval(() => {
@@ -6153,28 +5721,33 @@ function startMobileAutoRefresh() {
       fetchLatestFromJavaBackend(true);
     }
   }, 30000);
+
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && !state.hasUnsavedChanges && !state.hasUnpublishedSlideDraft) {
       fetchLatestFromJavaBackend(true);
     }
   });
 }
+
 function injectWbsFilterBar() {
   const searchInput = document.getElementById("tableSearchInput");
   const toolbarContainer = searchInput?.closest(".d-flex.flex-wrap.align-items-center.gap-2");
   if (!toolbarContainer || document.getElementById("wbsFilterGroup")) return;
+
   toolbarContainer.classList.remove("flex-wrap");
   toolbarContainer.classList.add("ws-hscroll-toolbar", "align-items-center");
+
   const searchGroup = searchInput.closest(".input-group");
   if (searchGroup) {
     searchGroup.style.minWidth = "175px";
     searchGroup.style.maxWidth = "230px";
   }
+
   const exportExcelBtn = document.getElementById("exportExcelBtn");
   if (exportExcelBtn) {
-    exportExcelBtn.classList.add("d-none");
-    exportExcelBtn.style.setProperty("display", "none", "important");
+    exportExcelBtn.className = "btn btn-sm btn-cbe-primary ws-btn-pill shadow-sm";
   }
+
   const group = document.createElement("div");
   group.id = "wbsFilterGroup";
   group.className = "btn-group btn-group-sm";
@@ -6184,6 +5757,7 @@ function injectWbsFilterBar() {
     <button type="button" class="btn btn-outline-cbe" data-wbs-filter="summary">Summary (L1–L3)</button>
     <button type="button" class="btn btn-outline-danger" data-wbs-filter="delayed">Behind Plan</button>
   `;
+
   group.querySelectorAll("button").forEach((btn) => {
     btn.addEventListener("click", () => {
       group.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
@@ -6192,13 +5766,17 @@ function injectWbsFilterBar() {
       renderActiveTable();
     });
   });
+
   toolbarContainer.prepend(group);
 }
+
 function showPasswordWarningBanner() {
   document.getElementById("passwordChangeBanner")?.remove();
   if (!state.user) return;
+
   const account = findRegisteredUser(state.user.name);
   const accountBtn = document.getElementById("userAccountDropdownBtn");
+
   // Add/remove a compact Change Password option inside the top-right Account dropdown
   let menuChangePwdLi = document.getElementById("menuChangePwdItem");
   const accountMenuUl = document.querySelector("#userAccountMenuWrap ul");
@@ -6212,10 +5790,12 @@ function showPasswordWarningBanner() {
     `;
     accountMenuUl.insertBefore(menuChangePwdLi, accountMenuUl.firstChild);
   }
+
   if (!account || !account.mustChangePassword) {
     accountBtn?.querySelector(".ws-pwd-warn-dot")?.remove();
     return;
   }
+
   // Show a small gold/red dot on the Account icon while default password is active
   if (accountBtn && !accountBtn.querySelector(".ws-pwd-warn-dot")) {
     const dot = document.createElement("span");
@@ -6224,6 +5804,7 @@ function showPasswordWarningBanner() {
     dot.title = "Default password active — click Change Password";
     accountBtn.appendChild(dot);
   }
+
   let modal = document.getElementById("defaultPasswordPopupModal");
   if (!modal) {
     modal = document.createElement("div");
@@ -6259,6 +5840,7 @@ function showPasswordWarningBanner() {
       </div>
     `;
     document.body.appendChild(modal);
+
     document.getElementById("popupChangePwdForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const curAcc = findRegisteredUser(state.user?.name);
@@ -6276,9 +5858,11 @@ function showPasswordWarningBanner() {
       curAcc.mustChangePassword = false;
       curAcc.passwordUpdatedAt = Date.now();
       saveUsersRegistryLocal();
+
       accountBtn?.querySelector(".ws-pwd-warn-dot")?.remove();
       document.getElementById("popupNewPwdInput").value = "";
       bootstrap.Modal.getInstance(modal)?.hide();
+
       try {
         await publishPortalStateToCloud( curAcc.username);
       } catch (_) {}
@@ -6288,9 +5872,11 @@ function showPasswordWarningBanner() {
       alert("Your password has been updated and synced to cloud.");
     });
   }
+
   document.getElementById("menuChangePwdBtn")?.addEventListener("click", () => {
     bootstrap.Modal.getOrCreateInstance(modal).show();
   });
+
   // Show popup once per login session so it stays clean and unobtrusive
   const warnSessionKey = `weeklysync_pwd_popup_shown_${account.username}`;
   if (!sessionStorage.getItem(warnSessionKey) && window.bootstrap) {
@@ -6300,6 +5886,7 @@ function showPasswordWarningBanner() {
     }, 350);
   }
 }
+
 function normalizeSheetsMap(rawSheets) {
   const normalized = {};
   for (const [sheetName, sheetVal] of Object.entries(rawSheets || {})) {
@@ -6402,12 +5989,14 @@ function normalizeSheetsMap(rawSheets) {
   }
   return normalized;
 }
+
 function setSyncStatus(label, variantClass = "text-bg-secondary") {
   const badge = document.getElementById("syncStatusBadge");
   const text = document.getElementById("syncStatusText");
   if (badge) badge.className = `badge rounded-pill ${variantClass} d-flex align-items-center gap-1`;
   if (text) text.textContent = label;
 }
+
 function applyRemoteWorkbook(remotePayload) {
   if (Array.isArray(remotePayload.usersRegistry) && remotePayload.usersRegistry.length > 0) {
     const merged = remotePayload.usersRegistry.map((remU) => {
@@ -6467,6 +6056,7 @@ function applyRemoteWorkbook(remotePayload) {
     }
     renderProjectSlideDeck();
   }
+
   if (Array.isArray(remotePayload.deletedSheets) && remotePayload.deletedSheets.length > 0) {
     const mergedDeleted = Array.from(new Set([
       ...(Array.isArray(state.deletedSheets) ? state.deletedSheets : []),
@@ -6475,6 +6065,7 @@ function applyRemoteWorkbook(remotePayload) {
     state.deletedSheets = mergedDeleted;
     localStorage.setItem("weeklysync_deleted_sheets", JSON.stringify(state.deletedSheets));
   }
+
   const normalized = normalizeSheetsMap(remotePayload.sheets);
   if (Array.isArray(state.deletedSheets) && state.deletedSheets.length > 0) {
     state.deletedSheets.forEach((dName) => {
@@ -6485,6 +6076,7 @@ function applyRemoteWorkbook(remotePayload) {
     });
   }
   if (Object.keys(normalized).length === 0) return;
+
   state.sheets = normalized;
   if (!state.sheets[state.activeSheet]) {
     state.activeSheet = Object.keys(state.sheets)[0];
@@ -6496,6 +6088,7 @@ function applyRemoteWorkbook(remotePayload) {
   markUnsaved(false);
   renderWorkspace();
 }
+
 async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -6540,14 +6133,16 @@ async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
       }
     }
   }
-  setSyncStatus("Offline", "text-bg-secondary");
+  setSyncStatus("Offline / Local", "text-bg-secondary");
   return false;
 }
+
 async function syncWorkbookToJavaBackend(file = null) {
   const headers = {
     "X-User-Role": state.user?.role || "Developer",
     "X-User-Name": state.user?.name || "Sabona"
   };
+
   if (file) {
     const formData = new FormData();
     formData.append("file", file);
@@ -6560,6 +6155,7 @@ async function syncWorkbookToJavaBackend(file = null) {
     const data = await res.json();
     return { ...data, sheets: normalizeSheetsMap(data.sheets) };
   }
+
   const wrappedSheets = {};
   for (const [sheetName, rows] of Object.entries(state.sheets)) {
     wrappedSheets[sheetName] = { rows };
@@ -6578,6 +6174,7 @@ async function syncWorkbookToJavaBackend(file = null) {
   };
   wrappedSheets[COMMENTS_SHEET_KEY] = { rows: state.comments };
   wrappedSheets[PROJECT_SLIDES_KEY] = { rows: state.publishedProjectSlides };
+
   const res = await fetch(JAVA_API_BASE, {
     method: "POST",
     headers: {
@@ -6596,6 +6193,7 @@ async function syncWorkbookToJavaBackend(file = null) {
   const data = await res.json();
   return { ...data, sheets: normalizeSheetsMap(data.sheets) };
 }
+
 async function publishPortalStateToCloud(publisherName) {
   const safeLogo =
     state.cbeLogoDataUrl &&
@@ -6626,6 +6224,7 @@ async function publishPortalStateToCloud(publisherName) {
     publisherName
   );
 }
+
 function canCurrentUserEdit() {
   let role = "";
   if (_stateInitialized && state && state.user) {
@@ -6638,76 +6237,16 @@ function canCurrentUserEdit() {
   }
   return role === "Developer" || role === "Manager";
 }
+
 function isDeveloperAdmin() {
   return state.user?.role === "Developer";
 }
-function syncZoomActionButtonsVisibility(editable) {
-  const canEdit = typeof editable === "boolean" ? editable : canCurrentUserEdit();
-  const joinBtn = document.getElementById("joinZoomBtn");
-  const toolbar = joinBtn?.parentElement;
-  if (!toolbar) return;
-  if (!canEdit) {
-    ["copyZoomBtn", "scheduleMeetingBtn", "deleteMeetingBtn"].forEach((id) => {
-      document.getElementById(id)?.remove();
-    });
-    return;
-  }
-  let copyBtn = document.getElementById("copyZoomBtn");
-  if (!copyBtn) {
-    copyBtn = document.createElement("button");
-    copyBtn.id = "copyZoomBtn";
-    copyBtn.type = "button";
-    copyBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-cbe";
-    copyBtn.title = "Copy Zoom Link";
-    copyBtn.innerHTML = '<i class="bi bi-clipboard"></i>';
-    copyBtn.addEventListener("click", () => {
-      if (state.meeting?.zoomUrl) {
-        navigator.clipboard?.writeText(state.meeting.zoomUrl);
-        alert("Zoom meeting link copied to clipboard.");
-      }
-    });
-    toolbar.appendChild(copyBtn);
-  }
-  const showCopy = Boolean(state.meeting?.zoomUrl);
-  copyBtn.classList.toggle("d-none", !showCopy);
-  let schedBtn = document.getElementById("scheduleMeetingBtn");
-  if (!schedBtn) {
-    schedBtn = document.createElement("button");
-    schedBtn.id = "scheduleMeetingBtn";
-    schedBtn.type = "button";
-    schedBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-cbe";
-    schedBtn.title = "Schedule or Edit Zoom Meeting";
-    schedBtn.innerHTML = '<i class="bi bi-calendar-plus"></i> Schedule';
-    schedBtn.addEventListener("click", openScheduleMeetingModal);
-    toolbar.appendChild(schedBtn);
-  }
-  schedBtn.classList.remove("d-none");
-  let delBtn = document.getElementById("deleteMeetingBtn");
-  if (!delBtn) {
-    delBtn = document.createElement("button");
-    delBtn.id = "deleteMeetingBtn";
-    delBtn.type = "button";
-    delBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-danger";
-    delBtn.title = "Cancel / Delete Scheduled Meeting";
-    delBtn.innerHTML = '<i class="bi bi-calendar-x"></i>';
-    delBtn.addEventListener("click", cancelScheduledMeeting);
-    toolbar.appendChild(delBtn);
-  }
-  const showDel = Boolean(state.meeting);
-  delBtn.classList.toggle("d-none", !showDel);
-}
+
 function applySessionUI() {
   if (authModalInstance) authModalInstance.hide();
-  const _authEl = document.getElementById("authModal");
-  if (_authEl) {
-    _authEl.classList.remove("show");
-    _authEl.style.removeProperty("display");
-    _authEl.style.removeProperty("opacity");
-    _authEl.style.removeProperty("visibility");
-    _authEl.style.removeProperty("background-color");
-  }
   forceUnblockPageOverlay();
   enforceStrictLoginGate();
+
   const userBadge = document.getElementById("currentUserBadge");
   if (userBadge) userBadge.textContent = `${state.user.name} (${state.user.role})`;
   const pillLabel = document.getElementById("userAccountPillLabel");
@@ -6718,6 +6257,7 @@ function applySessionUI() {
     accountBtn.setAttribute("title", fullIdentity);
     accountBtn.setAttribute("aria-label", fullIdentity);
   }
+
   const editable = canCurrentUserEdit();
   const adminBarEl = document.getElementById("adminToolbar");
   if (adminBarEl) {
@@ -6725,10 +6265,12 @@ function applySessionUI() {
     adminBarEl.style.display = editable ? "" : "none";
   }
   document.getElementById("editBriefBtn")?.classList.toggle("d-none", !editable);
-  syncZoomActionButtonsVisibility(editable);
+  document.getElementById("scheduleMeetingBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("deleteMeetingBtn")?.classList.toggle("d-none", !editable || !state.meeting);
   document.getElementById("menuManageUsersItem")?.classList.toggle("d-none", !editable);
   document.getElementById("topNavManageUsersBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("discardWorkspaceChangesBtn")?.classList.toggle("d-none", !editable);
+
   if (state.user.role === "VP") {
     state.viewFilter = "summary";
   } else {
@@ -6737,17 +6279,19 @@ function applySessionUI() {
   document.querySelectorAll("#wbsFilterGroup button").forEach((b) => {
     b.classList.toggle("active", b.dataset.wbsFilter === state.viewFilter);
   });
+
   const roleHint = document.getElementById("roleHintText");
   if (roleHint) {
     roleHint.textContent = "";
     roleHint.classList.add("d-none");
   }
-  renderMeetingCard();
+
   updateRolePowerPointButtons();
   showPasswordWarningBanner();
   renderProjectSlideDeck();
   renderWorkspace();
 }
+
 function capturePublishedSnapshot() {
   state.lastPublishedSnapshot = {
     sheets: cloneData(state.sheets),
@@ -6756,6 +6300,7 @@ function capturePublishedSnapshot() {
     meeting: cloneData(state.meeting)
   };
 }
+
 function markUnsaved(flag) {
   state.hasUnsavedChanges = flag;
   const discardBtn = document.getElementById("discardWorkspaceChangesBtn");
@@ -6769,8 +6314,8 @@ function markUnsaved(flag) {
     setSyncStatus("Synced", "text-bg-success");
   }
 }
+
 function renderWorkspace() {
-  syncZoomActionButtonsVisibility(canCurrentUserEdit());
   const adminBarCheck = document.getElementById("adminToolbar");
   if (adminBarCheck) {
     const canEdit = canCurrentUserEdit();
@@ -6787,38 +6332,20 @@ function renderWorkspace() {
       <div class="card-header ws-pc-phone-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="fw-bold text-uppercase" style="letter-spacing: 0.03em;">
           <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #f2c94c;"></i>
-          MAIN EXCEL REPORT
+          MAIN WBS EXCEL REPORT — PROGRAM PLAN → TASK NAME → SCOPE → MILESTONES
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-          <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Act Days: 0</span>
-          <button type="button" id="mainHeaderSelectScopesBtn" class="btn btn-sm btn-outline-light rounded-pill px-3 fw-semibold d-none" title="Choose which WBS items act as scopes for Main Excel & Summary import">
-            <i class="bi bi-funnel"></i> Scopes
-          </button>
-          <button type="button" id="mainHeaderExportExcelBtn" class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold text-dark shadow-sm" title="Export Excel Workbook">
-            <i class="bi bi-file-earmark-spreadsheet"></i> Export
-          </button>
+          <span id="overallActivityDaysBadge" class="badge bg-light text-dark fw-bold d-none">Overall Activity Days: 0</span>
+          <span class="badge bg-warning text-dark fw-semibold">Main Excel Schedule</span>
         </div>
       </div>
     `;
     homeSec.insertBefore(hdr, kpiRow);
   }
-  const mainHdrScopesBtn = document.getElementById("mainHeaderSelectScopesBtn");
-  if (mainHdrScopesBtn) {
-    mainHdrScopesBtn.classList.toggle("d-none", !canCurrentUserEdit());
-    if (!mainHdrScopesBtn.dataset.bound) {
-      mainHdrScopesBtn.dataset.bound = "1";
-      mainHdrScopesBtn.addEventListener("click", openSelectMainExcelScopesModal);
-    }
-  }
-  const mainHdrExportBtn = document.getElementById("mainHeaderExportExcelBtn");
-  if (mainHdrExportBtn && !mainHdrExportBtn.dataset.bound) {
-    mainHdrExportBtn.dataset.bound = "1";
-    mainHdrExportBtn.addEventListener("click", exportExactCbsWorkbookWithDropdowns);
-  }
   const actDaysBadge = document.getElementById("overallActivityDaysBadge");
   if (actDaysBadge) {
     actDaysBadge.classList.toggle("d-none", !canCurrentUserEdit());
-    actDaysBadge.textContent = `Overall Act Days: ${state.overallProjectActivityDays || 0}`;
+    actDaysBadge.textContent = `Overall Activity Days: ${state.overallProjectActivityDays || 0}`;
   }
   const activeWbCol = document.getElementById("kpiSheets")?.closest(".col-6, .col-md-3, .col-md-4, .col-md-6");
   if (activeWbCol) activeWbCol.classList.add("d-none");
@@ -6833,12 +6360,14 @@ function renderWorkspace() {
   const gridContainer = document.getElementById("gridBody")?.closest(".table-responsive");
   const prevGridTop = gridContainer ? gridContainer.scrollTop : 0;
   const prevGridLeft = gridContainer ? gridContainer.scrollLeft : 0;
+
   renderSheetTabs();
   renderActiveTable();
   updateKpiCards();
   populateCommentWbsDropdown();
   renderMilestoneTracker();
   renderDashboardStatusCharts();
+
   requestAnimationFrame(() => {
     if (gridContainer) {
       gridContainer.scrollTop = prevGridTop;
@@ -6847,19 +6376,23 @@ function renderWorkspace() {
     window.scrollTo({ left: prevWinX, top: prevWinY, behavior: "instant" });
   });
 }
+
 function renderSheetTabs() {
   const sheetTabsList = document.getElementById("sheetTabsList");
   if (!sheetTabsList) return;
+
   const sheetNames = Object.keys(state.sheets);
   if (sheetNames.length === 0) {
     sheetTabsList.innerHTML = "";
     return;
   }
+
   if (!state.sheets[state.activeSheet]) {
     state.activeSheet = sheetNames[0];
   }
   const activeIdx = Math.max(0, sheetNames.indexOf(state.activeSheet));
   const totalSheets = sheetNames.length;
+
   sheetTabsList.className = "nav nav-pills align-items-center flex-nowrap mb-0";
   sheetTabsList.innerHTML = `
     <li class="nav-item">
@@ -6880,6 +6413,7 @@ function renderSheetTabs() {
       </div>
     </li>
   `;
+
   const jumpSelect = document.getElementById("sheetJumpSelect");
   if (jumpSelect) {
     sheetNames.forEach((name, idx) => {
@@ -6889,6 +6423,7 @@ function renderSheetTabs() {
       if (name === state.activeSheet) opt.selected = true;
       jumpSelect.appendChild(opt);
     });
+
     jumpSelect.addEventListener("change", (e) => {
       state.activeSheet = e.target.value;
       state.collapsedNodes.clear();
@@ -6896,6 +6431,7 @@ function renderSheetTabs() {
       renderWorkspace();
     });
   }
+
   document.getElementById("prevSheetTabBtn")?.addEventListener("click", () => {
     if (totalSheets <= 1) return;
     const prevIdx = (activeIdx - 1 + totalSheets) % totalSheets;
@@ -6904,6 +6440,7 @@ function renderSheetTabs() {
     _defaultCollapsedSheets.delete(state.activeSheet);
     renderWorkspace();
   });
+
   document.getElementById("nextSheetTabBtn")?.addEventListener("click", () => {
     if (totalSheets <= 1) return;
     const nextIdx = (activeIdx + 1) % totalSheets;
@@ -6913,6 +6450,7 @@ function renderSheetTabs() {
     renderWorkspace();
   });
 }
+
 function isAncestorCollapsed(node, allNodes) {
   let p = node.parentIndex;
   while (p !== -1) {
@@ -6921,13 +6459,16 @@ function isAncestorCollapsed(node, allNodes) {
   }
   return false;
 }
+
 function countDirectChildren(parentIdx, allNodes) {
   return allNodes.filter((n) => n.parentIndex === parentIdx).length;
 }
+
 function parseDurationDays(durText) {
   const num = parseFloat(String(durText || "").replace(/[^0-9.]/g, ""));
   return !isNaN(num) && num > 0 ? num : 1;
 }
+
 function toLocalIsoDate(dt) {
   if (!dt || isNaN(dt)) return "";
   const y = dt.getFullYear();
@@ -6935,6 +6476,7 @@ function toLocalIsoDate(dt) {
   const d = String(dt.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
+
 function parseMainExcelDate(val) {
   if (!val) return null;
   if (val instanceof Date && !isNaN(val)) return new Date(val.getFullYear(), val.getMonth(), val.getDate());
@@ -6949,6 +6491,7 @@ function parseMainExcelDate(val) {
   if (!isNaN(dt)) return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
   return null;
 }
+
 function countMainExcelWorkDays(startDt, endDt) {
   if (!startDt || !endDt || isNaN(startDt) || isNaN(endDt) || endDt < startDt) return 0;
   let count = 0;
@@ -6961,6 +6504,7 @@ function countMainExcelWorkDays(startDt, endDt) {
   }
   return count;
 }
+
 function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
   const sDt = parseMainExcelDate(startVal);
   const fDt = parseMainExcelDate(finishVal);
@@ -6973,12 +6517,15 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
   const elapsedDays = countMainExcelWorkDays(sDt, effFinishDt);
   return Number(((elapsedDays / totalDays) * 100).toFixed(2));
 }
-function distributePlannedToLeafSubActivities(parentNode, allNodes, targetPlanPct) {
+
+function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targetVal) {
   if (!parentNode || !parentNode.hasChildren || !Array.isArray(allNodes)) return false;
+  if (colName !== parentNode.actualCol) return false;
+
   const rows = state.sheets[state.activeSheet] || [];
   const cols = rows.length > 0 ? Object.keys(rows[0]).filter((k) => !String(k).startsWith("_")) : [];
   const durCol = cols.find((k) => /duration/i.test(k));
-  const planCol = parentNode.planCol || cols.find((k) => /%\s*plan/i.test(k));
+
   const directChildren = allNodes.filter((c) => c.parentIndex === parentNode.index);
   const descendants = [];
   const queue = [...directChildren];
@@ -6989,721 +6536,53 @@ function distributePlannedToLeafSubActivities(parentNode, allNodes, targetPlanPc
   }
   const leafDescendants = descendants.filter((d) => !d.hasChildren);
   if (leafDescendants.length === 0) return false;
-  const parsedTarget = parseFloat(String(targetPlanPct ?? "").replace(/[^0-9.-]/g, ""));
+
+  const parsedTarget = parseFloat(String(targetVal ?? "").replace(/[^0-9.-]/g, ""));
   const targetPct = !isNaN(parsedTarget) ? Math.max(0, parsedTarget) : 0;
   const programTotalDays = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const totalPlanDaysNeeded = (targetPct / 100) * programTotalDays;
+  const totalActDaysNeeded = (targetPct / 100) * programTotalDays;
+
   const durations = leafDescendants.map((leaf) => {
     const dVal = durCol ? parseFloat(String(leaf.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
     return !isNaN(dVal) && dVal > 0 ? dVal : 1;
   });
   const totalDurSum = durations.reduce((acc, d) => acc + d, 0) || leafDescendants.length;
-  let runningPlanDays = 0;
+
+  let runningActDays = 0;
   leafDescendants.forEach((leaf, idx) => {
     const leafDur = durations[idx];
-    let leafPlanDays;
+    let leafActDays;
     if (idx === leafDescendants.length - 1) {
-      leafPlanDays = Math.max(0, totalPlanDaysNeeded - runningPlanDays);
+      leafActDays = Math.max(0, totalActDaysNeeded - runningActDays);
     } else {
-      leafPlanDays = totalPlanDaysNeeded * (leafDur / totalDurSum);
-      runningPlanDays += leafPlanDays;
+      leafActDays = totalActDaysNeeded * (leafDur / totalDurSum);
+      runningActDays += leafActDays;
     }
-    const leafPct = leafDur > 0 ? Math.min(100, Math.max(0, (leafPlanDays / leafDur) * 100)) : 0;
-    leaf.row._committedPlanPct = leafPct;
-    leaf.row._draftPlanPct = leafPct;
-    if (planCol) leaf.row[planCol] = String(leafPct);
-  });
-  return true;
-}
-function matchSummaryScopeToMainExcelRegex(scopeTitle) {
-  const clean = String(scopeTitle || "").trim();
-  if (/main\s*bank|transact\s*main/i.test(clean)) return /^1\.1\.1\b|transact\s*main/i;
-  if (/subsidiar|transact\s*sub/i.test(clean)) return /^1\.1\.2\b|transact\s*sub/i;
-  if (/ac.*aa/i.test(clean)) return /^1\.2\.1\b|ac\s*(?:to|->|-)\s*aa/i;
-  if (/mm.*ad/i.test(clean)) return /^1\.2\.2\b|mm\s*(?:to|->|-)\s*ad/i;
-  if (/tph|payment/i.test(clean)) return /^1\.3\b|\btph\b|payment\s*hub/i;
-  if (/ocp.*sub/i.test(clean)) return /^1\.4\.2\b|ocp\s*sub/i;
-  if (/ocp/i.test(clean)) return /^1\.4\.1\b|ocp\s*main/i;
-  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return escaped ? new RegExp(escaped, "i") : null;
-}
-function normalizeMilestoneLabelForMatch(rawTitle) {
-  return String(rawTitle || "")
-    .replace(/^\d+(?:\.\d+)*\s+/, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-}
-function findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneName) {
-  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return null;
-  const scopeRegex = matchSummaryScopeToMainExcelRegex(scopeTitle);
-  const scopeRoot = scopeRegex
-    ? wbsNodes.find((n) => scopeRegex.test(String(n.row?.[n.taskCol] || "").trim()))
-    : null;
-  const targetNorm = normalizeMilestoneLabelForMatch(milestoneName);
-  if (!targetNorm) return null;
-  const isDescendantOf = (candidateIdx, ancestorIdx) => {
-    let p = wbsNodes[candidateIdx]?.parentIndex ?? -1;
-    while (p !== -1) {
-      if (p === ancestorIdx) return true;
-      p = wbsNodes[p]?.parentIndex ?? -1;
-    }
-    return false;
-  };
-  const pool = scopeRoot
-    ? wbsNodes.filter((n) => isDescendantOf(n.index, scopeRoot.index))
-    : wbsNodes;
-  // Exact normalized title match first
-  let hit = pool.find((n) => normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]) === targetNorm);
-  if (hit) return hit;
-  // Partial containment fallback (e.g., "Technical Upgrade from T24 version R17 to R26 (Iteration 1)")
-  hit = pool.find((n) => {
-    const cand = normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]);
-    return cand && (cand.includes(targetNorm) || targetNorm.includes(cand));
-  });
-  return hit || null;
-}
-function syncSummaryMilestoneToMainExcel(scopeTitle, milestoneObj) {
-  const rawRows = state.sheets[state.activeSheet] || [];
-  if (!Array.isArray(rawRows) || rawRows.length === 0 || !milestoneObj) return false;
-  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const calc = computeMilestoneRowMetrics(milestoneObj, denom);
-  const wbsNodes = recalculateMainTaskRollups(rawRows);
-  const targetNode = findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneObj.name);
-  if (!targetNode) return false;
-  const actualCol = targetNode.actualCol || Object.keys(rawRows[0] || {}).find((k) => /%\s*compl|actual/i.test(k));
-  const planCol = targetNode.planCol || Object.keys(rawRows[0] || {}).find((k) => /%\s*plan/i.test(k));
-  if (targetNode.hasChildren) {
-    if (actualCol) {
-      distributeValueToLeafSubActivities(targetNode, wbsNodes, actualCol, String(calc.actualCompleted));
-    }
-    distributePlannedToLeafSubActivities(targetNode, wbsNodes, calc.plannedCompleted);
-  } else {
-    const dur = Number(targetNode.durDays) || 1;
-    const targetActDays = (calc.actualCompleted / 100) * denom;
-    const targetPlanDays = (calc.plannedCompleted / 100) * denom;
-    const leafActPct = Math.min(100, Math.max(0, (targetActDays / dur) * 100));
-    const leafPlanPct = Math.min(100, Math.max(0, (targetPlanDays / dur) * 100));
-    if (actualCol) targetNode.row[actualCol] = String(leafActPct);
-    targetNode.row._actualChangedByEditor = true;
-    targetNode.row._committedPlanPct = leafPlanPct;
-    targetNode.row._draftPlanPct = leafPlanPct;
-    if (planCol) targetNode.row[planCol] = String(leafPlanPct);
-  }
-  return true;
-}
-function syncAllSummaryMilestonesToMainExcel() {
-  const rawRows = state.sheets?.[state.activeSheet] || [];
-  if (!Array.isArray(rawRows) || rawRows.length === 0) return;
-  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const wbsNodes = recalculateMainTaskRollups(rawRows);
-  (state.milestoneTracker?.scopes || []).forEach((sc) => {
-    (sc.milestones || []).forEach((ms) => {
-      reconcileMilestoneEffortFromMainExcel(sc.title, ms, wbsNodes);
-      const calc = computeMilestoneRowMetrics(ms, denom, wbsNodes, sc.title);
-      const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
-      if (!mainNode) {
-        syncSummaryMilestoneToMainExcel(sc.title, ms);
-        return;
-      }
-      const mainPlan = Number(mainNode.planNum || 0);
-      const mainAct = Number(mainNode.actualNum || 0);
-      const planDiff = Math.abs(calc.plannedCompleted - mainPlan);
-      const actDiff = Math.abs(calc.actualCompleted - mainAct);
-      const sameRoundedPlan = formatAtMostTwoDecimals(calc.plannedCompleted) === formatAtMostTwoDecimals(mainPlan);
-      const sameRoundedAct = formatAtMostTwoDecimals(calc.actualCompleted) === formatAtMostTwoDecimals(mainAct);
-      if ((planDiff > 0.01 && !sameRoundedPlan) || (actDiff > 0.01 && !sameRoundedAct) || (calc.actualCompleted === 0 && mainAct > 0)) {
-        syncSummaryMilestoneToMainExcel(sc.title, ms);
-      }
-    });
-  });
-  // Clear unimported manual % Actual edits on Main Excel leaf rows when syncing to Summary
-  const refreshedNodes = recalculateMainTaskRollups(rawRows);
-  refreshedNodes.forEach((node) => {
-    if (!node || node.hasChildren || !node.row?._actualChangedByEditor) return;
-    const scopeTitle = resolveSpecificSummaryScopeForMainNode(node, refreshedNodes);
-    const matchedMs = (state.milestoneTracker?.scopes || [])
-      .filter((sc) => sc.title.trim().toLowerCase() === scopeTitle.trim().toLowerCase())
-      .flatMap((sc) => sc.milestones || [])
-      .some((ms) => findMatchingMainExcelMilestoneNode(refreshedNodes, scopeTitle, ms.name)?.index === node.parentIndex);
-    if (!matchedMs && node.actualCol) {
-      node.row[node.actualCol] = "0";
-      delete node.row._actualChangedByEditor;
-    }
-  });
-  recalculateMainTaskRollups(rawRows);
-}
-function resolveSpecificSummaryScopeForMainNode(node, wbsNodes) {
-  if (!node) return "Transact Main";
-  const scopeCodes = [
-    { code: "1.1.1", rx: /^1\.1\.1\b/i, scope: "Transact Main" },
-    { code: "1.1.2", rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
-    { code: "1.2.1", rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
-    { code: "1.2.2", rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
-    { code: "1.3", rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
-    { code: "1.4.1", rx: /^1\.4\.1\b/i, scope: "OCP Main" },
-    { code: "1.4.2", rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
-  ];
-  let curIdx = node.index;
-  while (typeof curIdx === "number" && curIdx >= 0 && wbsNodes[curIdx]) {
-    const title = String(wbsNodes[curIdx]?.row?.[wbsNodes[curIdx]?.taskCol] || "").trim();
-    const hit = scopeCodes.find((sc) => sc.rx.test(title));
-    if (hit) {
-      const existingScope = (state.milestoneTracker?.scopes || []).find(
-        (s) => s.title.trim().toLowerCase() === hit.scope.toLowerCase()
-      );
-      return existingScope ? existingScope.title : hit.scope;
-    }
-    curIdx = wbsNodes[curIdx]?.parentIndex ?? -1;
-  }
-  const existingScopes = state.milestoneTracker?.scopes || [];
-  for (const sc of existingScopes) {
-    const scRx = matchSummaryScopeToMainExcelRegex(sc.title);
-    if (scRx) {
-      let pIdx = node.index;
-      while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
-        const t = String(wbsNodes[pIdx]?.row?.[wbsNodes[pIdx]?.taskCol] || "").trim();
-        if (scRx.test(t)) return sc.title;
-        pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
-      }
-    }
-  }
-  return existingScopes[0]?.title || "Transact Main";
-}
-function isMainNodeAlreadyImportedToSummary(node, scopeTitle) {
-  if (!node) return false;
-  const rawTitle = String(node.row?.[node.taskCol] || "").trim();
-  const normNode = normalizeMilestoneLabelForMatch(rawTitle);
-  if (!normNode) return false;
-  const scopes = state.milestoneTracker?.scopes || [];
-  if (!scopeTitle) return false;
-  const cleanScopeLow = String(scopeTitle).trim().toLowerCase();
-  const matchingScopes = scopes.filter((sc) => {
-    const scLow = sc.title.trim().toLowerCase();
-    if (scLow === cleanScopeLow) return true;
-    const scNormA = normalizeMilestoneLabelForMatch(sc.title);
-    const scNormB = normalizeMilestoneLabelForMatch(scopeTitle);
-    return Boolean(scNormA && scNormB && scNormA === scNormB);
-  });
-  if (matchingScopes.length === 0) return false;
-  return matchingScopes.some((sc) =>
-    (sc.milestones || []).some((ms) => {
-      const normMs = normalizeMilestoneLabelForMatch(ms.name);
-      if (!normMs) return false;
-      return normMs === normNode;
-    })
-  );
-}
-function getDefinedMainExcelScopeRoots(wbsNodes) {
-  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
-  const customTitles = getSelectedMainExcelScopeTitles();
-  const roots = [];
-  const seenIdx = new Set();
-  if (customTitles.length > 0) {
-    const lowerSet = new Set(customTitles.map((t) => t.toLowerCase()));
-    wbsNodes.forEach((n) => {
-      const rawT = String(n.row?.[n.taskCol] || "").trim();
-      const cleanT = rawT.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
-      if ((lowerSet.has(rawT.toLowerCase()) || lowerSet.has(cleanT.toLowerCase())) && !seenIdx.has(n.index)) {
-        seenIdx.add(n.index);
-        const matchedExisting = (state.milestoneTracker?.scopes || []).find((sc) => {
-          const a = normalizeMilestoneLabelForMatch(sc.title);
-          const b = normalizeMilestoneLabelForMatch(cleanT || rawT);
-          return sc.title.trim().toLowerCase() === cleanT.toLowerCase() || (a && b && a === b);
-        });
-        roots.push({
-          node: n,
-          scopeTitle: matchedExisting ? matchedExisting.title : (cleanT || rawT)
-        });
-      }
-    });
-    return roots;
-  }
-  const defaultScopeDefs = [
-    { rx: /^1\.1\.1\b/i, scope: "Transact Main" },
-    { rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
-    { rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
-    { rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
-    { rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
-    { rx: /^1\.4\.1\b/i, scope: "OCP Main" },
-    { rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
-  ];
-  defaultScopeDefs.forEach((def) => {
-    const hit = wbsNodes.find((n) => def.rx.test(String(n.row?.[n.taskCol] || "").trim()));
-    if (hit && !seenIdx.has(hit.index)) {
-      seenIdx.add(hit.index);
-      const existingSc = (state.milestoneTracker?.scopes || []).find(
-        (s) => s.title.trim().toLowerCase() === def.scope.toLowerCase()
-      );
-      roots.push({ node: hit, scopeTitle: existingSc ? existingSc.title : def.scope });
-    }
-  });
-  return roots;
-}
-function importMainNodeDirectlyToSummary(mainNodeIndex, targetScopeTitle) {
-  const rawRows = state.sheets?.[state.activeSheet] || [];
-  if (!Array.isArray(rawRows) || rawRows.length === 0) return false;
-  const wbsNodes = recalculateMainTaskRollups(rawRows);
-  let node = wbsNodes[mainNodeIndex];
-  if (!node) return false;
-  // If a deeper descendant under a defined scope was targeted, walk up to the direct child of that scope
-  const scopeRoots = getDefinedMainExcelScopeRoots(wbsNodes);
-  const scopeIndices = new Set(scopeRoots.map((r) => r.node.index));
-  let cur = node;
-  while (typeof cur.parentIndex === "number" && cur.parentIndex >= 0 && wbsNodes[cur.parentIndex]) {
-    if (scopeIndices.has(cur.parentIndex)) {
-      node = cur;
-      break;
-    }
-    cur = wbsNodes[cur.parentIndex];
-  }
-  const cols = Object.keys(rawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
-  const durCol = cols.find((k) => /duration/i.test(k));
-  const startCol = cols.find((k) => /^start/i.test(k));
-  const finishCol = cols.find((k) => /^finish|^end/i.test(k));
-  const scopeTitle = String(targetScopeTitle || "").trim() || resolveSpecificSummaryScopeForMainNode(node, wbsNodes);
-  let scopeObj = (state.milestoneTracker?.scopes || []).find(
-    (s) => s.title.trim().toLowerCase() === scopeTitle.toLowerCase()
-  );
-  if (!scopeObj) {
-    scopeObj = { id: `scope-${Date.now()}`, title: scopeTitle, milestones: [] };
-    state.milestoneTracker.scopes.push(scopeObj);
-  }
-  const rawTitle = String(node.row?.[node.taskCol] || "").trim();
-  const cleanName = rawTitle.replace(/^\d+(?:\.\d+)*\s+/, "").trim() || rawTitle;
-  const normTarget = normalizeMilestoneLabelForMatch(cleanName);
-  const alreadyInScope = (scopeObj.milestones || []).some((m) => {
-    const nm = normalizeMilestoneLabelForMatch(m.name);
-    return nm && normTarget && (nm === normTarget || nm.includes(normTarget) || normTarget.includes(nm));
-  });
-  if (alreadyInScope) return true;
-  const descendants = [];
-  const queue = wbsNodes.filter((c) => c.parentIndex === node.index);
-  while (queue.length > 0) {
-    const curr = queue.shift();
-    descendants.push(curr);
-    wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
-  }
-  const leaves = descendants.filter((d) => !d.hasChildren);
-  const actsCount = leaves.length > 0 ? leaves.length : 1;
-  const startIso = parseMsProjectDateToIso(node.row?.[startCol]) || "2026-10-16";
-  const finishIso = parseMsProjectDateToIso(node.row?.[finishCol]) || startIso;
-  const spanDays = Math.max(1, countWorkingDaysMonToFri(startIso, finishIso)) || Number(node.durDays) || 10;
-  const cutoffIso = resolveFinishSoFarIso(finishIso, finishIso);
-  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const liveOv = Number(state.overallProjectActivityDays);
-  const activeDenom = !isNaN(liveOv) && liveOv > 0 ? liveOv : denom;
-  let actualDayOverride;
-  const effDur = Number(node.durDays) || spanDays;
-  if (Number(node.actualNum || 0) > 0 && activeDenom > 0 && effDur > 0 && actsCount > 0) {
-    const earnedActDays = (Number(node.actualNum) / 100) * activeDenom;
-    const perActDays = earnedActDays / actsCount;
-    const fracOfSpan = Math.min(1, Math.max(0, perActDays / effDur));
-    actualDayOverride = Number((fracOfSpan * spanDays).toFixed(2));
-  }
-  const newMs = {
-    sno: (scopeObj.milestones || []).length + 1,
-    name: cleanName,
-    durationDays: spanDays,
-    activities: actsCount,
-    start: startIso,
-    finish: finishIso,
-    finishSoFar: cutoffIso,
-    today: typeof actualDayOverride === "number" ? addWorkingDaysMonToFri(startIso, Math.round(actualDayOverride)) : cutoffIso
-  };
-  if (typeof actualDayOverride === "number") {
-    newMs.actualDayOverride = actualDayOverride;
-  }
-  reconcileMilestoneEffortFromMainExcel(scopeObj.title, newMs, wbsNodes);
-  scopeObj.milestones.push(newMs);
-  delete node.row._actualChangedByEditor;
-  descendants.forEach((d) => {
-    if (d.row) delete d.row._actualChangedByEditor;
-  });
-  saveMilestoneTrackerLocal();
-  markUnsaved(true);
-  return true;
-}
-function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
-  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
-  const cols = rawRows?.[0] ? Object.keys(rawRows[0]).filter((k) => !String(k).startsWith("_")) : [];
-  const startCol = cols.find((k) => /^start/i.test(k));
-  const cutoffIso = state.milestoneTracker?.pendingPlannedCutoffDate || getEffectiveReportingCutoffIso();
-  const [ry, rm, rd] = cutoffIso.split("-").map(Number);
-  const cutoffDt = new Date(ry || 2026, (rm || 12) - 1, rd || 9);
-  const selectedScopes = getDefinedMainExcelScopeRoots(wbsNodes);
-  const defaultScopeDefs = [
-    { rx: /^1\.1\.1\b/i, scope: "Transact Main" },
-    { rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
-    { rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
-    { rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
-    { rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
-    { rx: /^1\.4\.1\b/i, scope: "OCP Main" },
-    { rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
-  ];
-  const candidateScopes = [...selectedScopes];
-  const seenScopeIdx = new Set(candidateScopes.map((s) => s.node.index));
-  defaultScopeDefs.forEach((def) => {
-    const hit = wbsNodes.find((n) => def.rx.test(String(n.row?.[n.taskCol] || "").trim()));
-    if (hit && !seenScopeIdx.has(hit.index)) {
-      seenScopeIdx.add(hit.index);
-      const matchedExisting = (state.milestoneTracker?.scopes || []).find((sc) => {
-        const a = normalizeMilestoneLabelForMatch(sc.title);
-        const b = normalizeMilestoneLabelForMatch(def.scope);
-        return sc.title.trim().toLowerCase() === def.scope.toLowerCase() || (a && b && a === b);
-      });
-      candidateScopes.push({ node: hit, scopeTitle: matchedExisting ? matchedExisting.title : def.scope });
-    }
-  });
-  const results = [];
-  const seenEntries = new Set();
-  candidateScopes.forEach(({ node: scopeNode, scopeTitle }) => {
-    const firstLevelChildren = wbsNodes.filter((c) => c.parentIndex === scopeNode.index);
-    const hasEditedDescendant = (parentIdx) => {
-      const q = wbsNodes.filter((c) => c.parentIndex === parentIdx);
-      while (q.length > 0) {
-        const cur = q.shift();
-        if (cur.row?._actualChangedByEditor) return true;
-        wbsNodes.filter((c) => c.parentIndex === cur.index).forEach((gc) => q.push(gc));
-      }
-      return false;
-    };
-    if (firstLevelChildren.length === 0) {
-      const entryKey = `${scopeTitle.toLowerCase()}::${scopeNode.index}`;
-      if (seenEntries.has(entryKey)) return;
-      if (isMainNodeAlreadyImportedToSummary(scopeNode, scopeTitle)) return;
-      const rawTitle = String(scopeNode.row?.[scopeNode.taskCol] || "").trim();
-      const manualEdited = Boolean(scopeNode.row?._actualChangedByEditor);
-      const startDt = startCol ? parseMainExcelDate(scopeNode.row?.[startCol]) : null;
-      const startBegunByCalc = Boolean(startDt && startDt <= cutoffDt && Number(scopeNode.planNum || 0) > 0);
-      if (manualEdited || startBegunByCalc) {
-        seenEntries.add(entryKey);
-        results.push({
-          scope: scopeTitle,
-          milestone: rawTitle,
-          mainNodeIndex: scopeNode.index,
-          canDirectImport: true,
-          reason: manualEdited
-            ? `Import to Summary under "${scopeTitle}" (% Actual manually changed in Main Excel)`
-            : `Import to Summary under "${scopeTitle}" (Start reached by Calc % Plan date ${formatUsShortDate(cutoffIso)})`
-        });
-      }
-      return;
-    }
-    firstLevelChildren.forEach((childNode) => {
-      const entryKey = `${scopeTitle.toLowerCase()}::${childNode.index}`;
-      if (seenEntries.has(entryKey)) return;
-      const rawTitle = String(childNode.row?.[childNode.taskCol] || "").trim();
-      if (!rawTitle) return;
-      if (isMainNodeAlreadyImportedToSummary(childNode, scopeTitle)) return;
-      const manualEdited = Boolean(childNode.row?._actualChangedByEditor) || hasEditedDescendant(childNode.index);
-      const hasNonZeroAct = Number(childNode.actualNum || 0) > 0;
-      const grandChildren = wbsNodes.filter((gc) => gc.parentIndex === childNode.index);
-      const firstSub = grandChildren.length > 0 ? grandChildren[0] : childNode;
-      const startDt = startCol
-        ? (parseMainExcelDate(firstSub?.row?.[startCol]) || parseMainExcelDate(childNode.row?.[startCol]))
-        : null;
-      const startBegunByCalc = Boolean(startDt && startDt <= cutoffDt && Number(childNode.planNum || 0) > 0);
-      if (manualEdited || hasNonZeroAct || startBegunByCalc) {
-        seenEntries.add(entryKey);
-        results.push({
-          scope: scopeTitle,
-          milestone: rawTitle,
-          mainNodeIndex: childNode.index,
-          canDirectImport: true,
-          reason: (manualEdited || hasNonZeroAct)
-            ? `Import milestone to Summary under "${scopeTitle}" (% Actual changed)`
-            : `Import to Summary under "${scopeTitle}" (Start reached by Calc % Plan date ${formatUsShortDate(cutoffIso)})`
-        });
-      }
-    });
-  });
-  return results;
-}
-function findSummaryVsMainDiscrepancies() {
-  const rawRows = state.sheets[state.activeSheet] || [];
-  if (!Array.isArray(rawRows) || rawRows.length === 0) return { hasGap: false, items: [] };
-  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const wbsNodes = recalculateMainTaskRollups(rawRows);
-  let sumPlanned = 0;
-  let sumActual = 0;
-  const discrepancies = [];
-  (state.milestoneTracker?.scopes || []).forEach((sc) => {
-    (sc.milestones || []).forEach((ms) => {
-      reconcileMilestoneEffortFromMainExcel(sc.title, ms, wbsNodes);
-      const calc = computeMilestoneRowMetrics(ms, denom, wbsNodes, sc.title);
-      sumPlanned += calc.plannedCompleted;
-      sumActual += calc.actualCompleted;
-      const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
-      if (!mainNode) {
-        discrepancies.push({
-          scope: sc.title,
-          milestone: ms.name,
-          reason: "Milestone not found under matching Main Excel scope",
-          sumPlan: calc.plannedCompleted.toFixed(2),
-          mainPlan: "N/A",
-          sumAct: calc.actualCompleted.toFixed(2),
-          mainAct: "N/A"
-        });
-      } else {
-        const mainPlan = Number((mainNode.planNum || 0).toFixed(2));
-        const mainAct = Number((mainNode.actualNum || 0).toFixed(2));
-        const planDiff = Math.abs(calc.plannedCompleted - mainPlan);
-        const actDiff = Math.abs(calc.actualCompleted - mainAct);
-        if (planDiff > 0.05 || actDiff > 0.05) {
-          discrepancies.push({
-            scope: sc.title,
-            milestone: `${ms.name} (${String(mainNode.row?.[mainNode.taskCol] || "").trim()})`,
-            reason: planDiff > 0.05 && actDiff > 0.05
-              ? "% Planned & % Actual differ"
-              : planDiff > 0.05
-              ? "% Planned differs"
-              : "% Actual differs",
-            sumPlan: calc.plannedCompleted.toFixed(2),
-            mainPlan: mainPlan.toFixed(2),
-            sumAct: calc.actualCompleted.toFixed(2),
-            mainAct: mainAct.toFixed(2)
-          });
-        }
-      }
-    });
-  });
-  const rootNode = wbsNodes.find((n) => n.level === 0) || wbsNodes[0];
-  const mainTotalPlan = Number((rootNode?.planNum || 0).toFixed(2));
-  const mainTotalAct = Number((rootNode?.actualNum || 0).toFixed(2));
-  const sumTotalPlan = Number(sumPlanned.toFixed(2));
-  const sumTotalAct = Number(sumActual.toFixed(2));
-  const overallGap = Math.abs(sumTotalPlan - mainTotalPlan) > 0.05 || Math.abs(sumTotalAct - mainTotalAct) > 0.05;
-  const unimportedAlerts = findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows);
-  const combinedItems = [...unimportedAlerts, ...discrepancies];
-  return {
-    hasGap: unimportedAlerts.length > 0 || overallGap || discrepancies.length > 0,
-    sumTotalPlan: sumTotalPlan.toFixed(2),
-    sumTotalAct: sumTotalAct.toFixed(2),
-    mainTotalPlan: mainTotalPlan.toFixed(2),
-    mainTotalAct: mainTotalAct.toFixed(2),
-    items: combinedItems
-  };
-}
-let _lastMismatchSignature = "";
-function warnManagerIfSummaryMainMismatch(forceShow = false) {
-  if (!canCurrentUserEdit()) return;
-  const report = findSummaryVsMainDiscrepancies();
-  if (!report.hasGap) {
-    _lastMismatchSignature = "";
-    return;
-  }
-  const sig = `${report.sumTotalPlan}|${report.sumTotalAct}|${report.mainTotalPlan}|${report.mainTotalAct}|${report.items.length}`;
-  if (!forceShow && sig === _lastMismatchSignature) return;
-  _lastMismatchSignature = sig;
-  let modal = document.getElementById("syncMismatchWarningModal");
-  if (!modal) {
-    modal = document.createElement("div");
-    modal.id = "syncMismatchWarningModal";
-    modal.className = "modal fade";
-    modal.tabIndex = -1;
-    modal.innerHTML = `
-      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
-          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #b91c1c 0%, #6f1d6c 100%); border-bottom: 3px solid #f2c94c;">
-            <h6 class="modal-title fw-bold mb-0">
-              <i class="bi bi-exclamation-triangle-fill me-2" style="color: #f2c94c;"></i>Summary vs. Main Excel Gap Warning
-            </h6>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-          </div>
-          <div class="modal-body p-3">
-            <div id="syncMismatchOverviewBox" class="alert alert-warning border-warning small mb-3"></div>
-            <div class="fw-bold small mb-2" style="color: #4a1047;">Where the Gap Occurred (By Scope &amp; Milestone):</div>
-            <div class="table-responsive" style="max-height: 260px;">
-              <table class="table table-sm table-bordered align-middle small mb-0">
-                <thead class="table-dark text-center">
-                  <tr>
-                    <th class="text-start">Scope</th>
-                    <th class="text-start">Milestone</th>
-                    <th>Summary %Plan</th>
-                    <th>Main %Plan</th>
-                    <th>Summary %Act</th>
-                    <th>Main %Act</th>
-                  </tr>
-                </thead>
-                <tbody id="syncMismatchTableBody"></tbody>
-              </table>
-            </div>
-          </div>
-          <div class="modal-footer bg-light py-2 d-flex flex-wrap justify-content-between gap-2">
-            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">
-              Keep Manual Edit
-            </button>
-            <button type="button" id="autoAlignMainToSummaryBtn" class="btn btn-sm btn-cbe-primary rounded-pill px-3 fw-semibold">
-              <i class="bi bi-arrow-repeat me-1"></i>Sync Main Excel to Match Summary
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(modal);
-    document.getElementById("autoAlignMainToSummaryBtn")?.addEventListener("click", () => {
-      syncAllSummaryMilestonesToMainExcel();
-      markUnsaved(true);
-      bootstrap.Modal.getInstance(modal)?.hide();
-      renderWorkspace();
-    });
-  }
-  const overviewBox = document.getElementById("syncMismatchOverviewBox");
-  if (overviewBox) {
-    overviewBox.innerHTML = `
-      <strong>Totals Mismatch Detected:</strong>
-      Summary shows <strong>${report.sumTotalPlan}% Planned</strong> / <strong>${report.sumTotalAct}% Actual</strong>,
-      while Main Excel shows <strong>${report.mainTotalPlan}% Planned</strong> / <strong>${report.mainTotalAct}% Actual</strong>.
-      Review the exact scope &amp; milestone gaps below or sync Main Excel automatically.
-    `;
-  }
-  const tbody = document.getElementById("syncMismatchTableBody");
-  if (tbody) {
-    tbody.innerHTML = "";
-    if (report.items.length === 0) {
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="6" class="text-center text-muted py-2">
-            Overall program rollup differs due to other scopes/rows outside the Summary milestones.
-          </td>
-        </tr>
-      `;
-    } else {
-      report.items.forEach((it) => {
-        const tr = document.createElement("tr");
-        if (it.canDirectImport) {
-          tr.innerHTML = `
-            <td class="fw-semibold text-nowrap">${it.scope}</td>
-            <td colspan="4" class="text-danger fw-semibold">${it.milestone} — ${it.reason}</td>
-            <td class="text-center text-nowrap">
-              <button type="button" class="btn btn-sm btn-cbe-primary py-0 px-2 rounded-pill fw-semibold" data-import-main-idx="${it.mainNodeIndex}" data-import-scope="${it.scope}"><i class="bi bi-box-arrow-in-up me-1"></i>Import</button>
-            </td>
-          `;
-          const impBtn = tr.querySelector("[data-import-main-idx]");
-          if (impBtn) {
-            impBtn.addEventListener("click", () => {
-              const mIdx = Number(impBtn.dataset.importMainIdx);
-              const targetSc = impBtn.dataset.importScope;
-              if (importMainNodeDirectlyToSummary(mIdx, targetSc)) {
-                _lastMismatchSignature = "";
-                bootstrap.Modal.getInstance(modal)?.hide();
-                renderWorkspace();
-                setTimeout(() => warnManagerIfSummaryMainMismatch(true), 120);
-              }
-            });
-          }
-        } else {
-          tr.innerHTML = `
-            <td class="fw-semibold text-nowrap">${it.scope}</td>
-            <td>${it.milestone}</td>
-            <td class="text-end fw-bold">${it.sumPlan}%</td>
-            <td class="text-end fw-bold text-danger">${it.mainPlan}%</td>
-            <td class="text-end fw-bold text-success">${it.sumAct}%</td>
-            <td class="text-end fw-bold text-danger">${it.mainAct}%</td>
-          `;
-        }
-        tbody.appendChild(tr);
-      });
-    }
-  }
-  if (window.bootstrap) {
-    bootstrap.Modal.getOrCreateInstance(modal).show();
-  }
-}
-function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targetVal) {
-  if (!parentNode || !parentNode.hasChildren || !Array.isArray(allNodes)) return false;
-  if (colName !== parentNode.actualCol) return false;
-  const rows = state.sheets[state.activeSheet] || [];
-  const cols = rows.length > 0 ? Object.keys(rows[0]).filter((k) => !String(k).startsWith("_")) : [];
-  const durCol = cols.find((k) => /duration/i.test(k));
-  const startCol = cols.find((k) => /^start/i.test(k));
-  const finishCol = cols.find((k) => /^finish|^end/i.test(k));
-  const directChildren = allNodes.filter((c) => c.parentIndex === parentNode.index);
-  const descendants = [];
-  const queue = [...directChildren];
-  while (queue.length > 0) {
-    const curr = queue.shift();
-    descendants.push(curr);
-    allNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
-  }
-  const leafDescendants = descendants.filter((d) => !d.hasChildren);
-  if (leafDescendants.length === 0) return false;
-  const parsedTarget = parseFloat(String(targetVal ?? "").replace(/[^0-9.-]/g, ""));
-  const targetPct = !isNaN(parsedTarget) ? Math.max(0, parsedTarget) : 0;
-  const liveOverallActDays = Number(state.overallProjectActivityDays);
-  const fallbackDenom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const activeDenom = (!isNaN(liveOverallActDays) && liveOverallActDays > 0) ? liveOverallActDays : fallbackDenom;
-  const totalActDaysNeeded = (targetPct / 100) * activeDenom;
-  const sortedLeaves = [...leafDescendants].sort((a, b) => {
-    const sa = startCol ? parseMainExcelDate(a.row?.[startCol]) : null;
-    const sb = startCol ? parseMainExcelDate(b.row?.[startCol]) : null;
-    if (sa && sb && sa.getTime() !== sb.getTime()) return sa.getTime() - sb.getTime();
-    const fa = finishCol ? parseMainExcelDate(a.row?.[finishCol]) : null;
-    const fb = finishCol ? parseMainExcelDate(b.row?.[finishCol]) : null;
-    if (fa && fb && fa.getTime() !== fb.getTime()) return fa.getTime() - fb.getTime();
-    return a.index - b.index;
-  });
-  const totalLeavesDur = sortedLeaves.reduce((acc, leaf) => {
-    const sDt = startCol ? parseMainExcelDate(leaf.row?.[startCol]) : null;
-    const fDt = finishCol ? parseMainExcelDate(leaf.row?.[finishCol]) : null;
-    const rawDur = durCol ? parseFloat(String(leaf.row?.[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
-    const dVal = (sDt && fDt && fDt >= sDt)
-      ? Math.max(1, countMainExcelWorkDays(sDt, fDt))
-      : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(leaf.durDays) || 1));
-    return acc + dVal;
-  }, 0);
-  const allSameStartAndFinish = sortedLeaves.length > 1 && sortedLeaves.every((leaf, idx) => {
-    if (idx === 0) return true;
-    const prev = sortedLeaves[0];
-    const sA = startCol ? parseMainExcelDate(prev.row?.[startCol]) : null;
-    const fA = finishCol ? parseMainExcelDate(prev.row?.[finishCol]) : null;
-    const sB = startCol ? parseMainExcelDate(leaf.row?.[startCol]) : null;
-    const fB = finishCol ? parseMainExcelDate(leaf.row?.[finishCol]) : null;
-    return (
-      sA && fA && sB && fB &&
-      sA.getTime() === sB.getTime() &&
-      fA.getTime() === fB.getTime()
-    );
-  });
-  const isFullParentCompletion = targetPct >= 100 || (totalLeavesDur > 0 && totalActDaysNeeded >= totalLeavesDur - 0.05);
-  let remainingDays = totalActDaysNeeded;
-  sortedLeaves.forEach((leaf) => {
-    const sDt = startCol ? parseMainExcelDate(leaf.row?.[startCol]) : null;
-    const fDt = finishCol ? parseMainExcelDate(leaf.row?.[finishCol]) : null;
-    const rawDur = durCol ? parseFloat(String(leaf.row?.[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
-    const leafDur = (sDt && fDt && fDt >= sDt)
-      ? Math.max(1, countMainExcelWorkDays(sDt, fDt))
-      : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(leaf.durDays) || 1));
-    if (isFullParentCompletion) {
-      leaf.row[colName] = "100";
-    } else if (allSameStartAndFinish && totalLeavesDur > 0) {
-      const equalLeafActualDays = totalActDaysNeeded * (leafDur / totalLeavesDur);
-      const leafPct = leafDur > 0 ? Math.min(100, Math.max(0, (equalLeafActualDays / leafDur) * 100)) : 0;
-      leaf.row[colName] = String(leafPct);
-    } else {
-      const allocatedDays = Math.max(0, Math.min(leafDur, remainingDays));
-      remainingDays = Math.max(0, remainingDays - allocatedDays);
-      const leafPct = leafDur > 0 ? Number(((allocatedDays / leafDur) * 100).toFixed(4)) : 0;
-      leaf.row[colName] = String(leafPct);
-    }
+    const leafPct = leafDur > 0 ? Number(((leafActDays / leafDur) * 100).toFixed(4)) : 0;
+    leaf.row[colName] = String(leafPct);
     leaf.row._actualChangedByEditor = true;
   });
+
   return true;
 }
+
 function recalculateMainTaskRollups(rawRows) {
   const wbsNodes = analyzeWbsRows(rawRows);
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return wbsNodes;
+
   const cols = Object.keys(rawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
   const durCol = cols.find((k) => /duration/i.test(k));
   const startCol = cols.find((k) => /^start/i.test(k));
   const finishCol = cols.find((k) => /^finish|^end/i.test(k));
   const [ry, rm, rd] = getEffectiveReportingCutoffIso().split("-").map(Number);
   const today = new Date(ry || 2026, (rm || 12) - 1, rd || 5);
+
   let overallActivityDays = 0;
+
   // Step 1: Process leaf rows (!node.hasChildren)
   wbsNodes.forEach((node) => {
     if (node.hasChildren) return;
+
     const sDt = startCol ? parseMainExcelDate(node.row[startCol]) : null;
     const fDt = finishCol ? parseMainExcelDate(node.row[finishCol]) : null;
     const existingDur = durCol ? parseFloat(String(node.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
@@ -7716,31 +6595,36 @@ function recalculateMainTaskRollups(rawRows) {
     } else if (!isNaN(existingDur) && existingDur > 0) {
       durDays = existingDur;
     }
-    const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
-    if (autoPlan !== null) {
-      node.row._committedPlanPct = autoPlan;
-    } else if (typeof node.row._committedPlanPct !== "number" || isNaN(node.row._committedPlanPct)) {
-      node.row._committedPlanPct = !isNaN(node.planNum) ? Number(node.planNum) : 0;
+
+    if (typeof node.row._committedPlanPct !== "number" || isNaN(node.row._committedPlanPct)) {
+      const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
+      node.row._committedPlanPct = autoPlan !== null ? autoPlan : (!isNaN(node.planNum) ? Number(node.planNum) : 0);
     }
     const planPct = (typeof node.row._draftPlanPct === "number" && !isNaN(node.row._draftPlanPct))
       ? Number(node.row._draftPlanPct)
       : Number(node.row._committedPlanPct);
-    let actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
+    const actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
+
     node.durDays = durDays;
     node.planNum = planPct;
     node.actualNum = actualPct;
     node.plannedActDays = (durDays * planPct) / 100;
     node.actualActDays = (durDays * actualPct) / 100;
     node.variance = Number((actualPct - planPct).toFixed(2));
+
     if (node.planCol) node.row[node.planCol] = String(planPct);
     if (node.actualCol) node.row[node.actualCol] = String(actualPct);
+
     overallActivityDays += durDays;
   });
+
   state.overallProjectActivityDays = overallActivityDays;
+
   // Step 2: Bottom-up parent & activity-with-subactivities rollups
   for (let i = wbsNodes.length - 1; i >= 0; i--) {
     const node = wbsNodes[i];
     if (!node.hasChildren) continue;
+
     const directChildren = wbsNodes.filter((c) => c.parentIndex === i);
     const descendants = [];
     const queue = [...directChildren];
@@ -7751,15 +6635,18 @@ function recalculateMainTaskRollups(rawRows) {
     }
     const leafDescendants = descendants.filter((d) => !d.hasChildren);
     const hasSubActivities = leafDescendants.length > 0;
+
     if (!hasSubActivities) {
       node.totalActivityDays = 0;
       continue;
     }
+
     let minStart = null;
     let maxFinish = null;
     let sumPlannedDays = 0;
     let sumActualDays = 0;
     let totalActDaysUnderParent = 0;
+
     leafDescendants.forEach((act) => {
       const sDt = startCol ? parseMainExcelDate(act.row[startCol]) : null;
       const fDt = finishCol ? parseMainExcelDate(act.row[finishCol]) : null;
@@ -7769,11 +6656,9 @@ function recalculateMainTaskRollups(rawRows) {
       sumActualDays += act.actualActDays || 0;
       totalActDaysUnderParent += act.durDays || 0;
     });
-    const lastChild = leafDescendants[leafDescendants.length - 1];
-    const effortDays = totalActDaysUnderParent > 0
-      ? totalActDaysUnderParent
-      : (lastChild?.durDays || 0);
+
     node.totalActivityDays = totalActDaysUnderParent;
+
     // Update Start and Finish based on sub-activities' date range when sub-activities exist
     if (minStart && startCol) {
       node.row[startCol] = formatIsoToMsProjectDate(toLocalIsoDate(minStart));
@@ -7781,77 +6666,27 @@ function recalculateMainTaskRollups(rawRows) {
     if (maxFinish && finishCol) {
       node.row[finishCol] = formatIsoToMsProjectDate(toLocalIsoDate(maxFinish));
     }
-    // Display MS Project calendar-span working days (Start -> Finish) in the parent DAYS column
-    // (e.g., 475, 342, 5, 12, 10) while keeping effortDays / overallActivityDays (14512) for % rollups
-    const existingParentDur = durCol ? parseFloat(String(node.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
-    const spanWorkDays = (minStart && maxFinish && maxFinish >= minStart)
-      ? Math.max(1, countMainExcelWorkDays(minStart, maxFinish))
-      : (!isNaN(existingParentDur) && existingParentDur > 0 ? existingParentDur : effortDays);
-    node.durDays = spanWorkDays;
-    if (durCol && spanWorkDays > 0) {
-      node.row[durCol] = String(spanWorkDays);
+
+    // Parent DURATION (DAYS) is always the working-day range from earliest Start to latest Finish
+    if (durCol && minStart && maxFinish && maxFinish >= minStart) {
+      node.row[durCol] = String(Math.max(1, countMainExcelWorkDays(minStart, maxFinish)));
     }
-    const fallbackDenom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-    const activeRollupDenom = overallActivityDays > 0 ? overallActivityDays : fallbackDenom;
-    let planShare = activeRollupDenom > 0 ? (sumPlannedDays / activeRollupDenom) * 100 : 0;
-    const actualShare = activeRollupDenom > 0 ? (sumActualDays / activeRollupDenom) * 100 : 0;
-    // Align matched Summary milestone planned share so Summary and Main Excel show the same % Planned
-    const matchedSummaryEntry = (() => {
-      for (const sc of (state.milestoneTracker?.scopes || [])) {
-        for (const ms of (sc.milestones || [])) {
-          const mNorm = normalizeMilestoneLabelForMatch(ms.name);
-          const nNorm = normalizeMilestoneLabelForMatch(node.row?.[node.taskCol]);
-          if (mNorm && nNorm && (mNorm === nNorm || nNorm.includes(mNorm) || mNorm.includes(nNorm))) {
-            const scRx = matchSummaryScopeToMainExcelRegex(sc.title);
-            if (!scRx) return { sc, ms };
-            let pIdx = node.parentIndex;
-            while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
-              if (scRx.test(String(wbsNodes[pIdx]?.row?.[wbsNodes[pIdx]?.taskCol] || "").trim())) {
-                return { sc, ms };
-              }
-              pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
-            }
-          }
-        }
-      }
-      return null;
-    })();
-    if (matchedSummaryEntry) {
-      const { sc, ms } = matchedSummaryEntry;
-      const anchorIso = getEffectiveReportingCutoffIso();
-      const effFinish = ms._draftFinishSoFar || resolveFinishSoFarIso(ms.finish, ms.finishSoFar, anchorIso);
-      const pDay = countWorkingDaysMonToFri(ms.start, effFinish);
-      const acts = Number(ms.activities) || leafDescendants.length || 1;
-      const childEffortSum = totalActDaysUnderParent > 0 ? totalActDaysUnderParent : ((Number(ms.effortDaysOverride) || Number(ms.durationDays) || 0) * acts);
-      const spanDays = Math.max(1, Number(ms.durationDays) || (childEffortSum / Math.max(1, acts)) || 1);
-      const totPlan = pDay <= 0 ? 0 : (pDay >= spanDays ? childEffortSum : childEffortSum * Math.max(0, pDay / spanDays));
-      const sharedDenom = overallActivityDays > 0 ? overallActivityDays : fallbackDenom;
-      planShare = sharedDenom > 0 ? (totPlan / sharedDenom) * 100 : 0;
-    }
+
+    const programTotalDays = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+    const planShare = programTotalDays > 0 ? Number(((sumPlannedDays / programTotalDays) * 100).toFixed(2)) : 0;
+    const actualShare = programTotalDays > 0 ? Number(((sumActualDays / programTotalDays) * 100).toFixed(2)) : 0;
+
     node.planNum = planShare;
     node.actualNum = actualShare;
-    node.variance = actualShare - planShare;
+    node.variance = Number((actualShare - planShare).toFixed(2));
+
     if (node.planCol) node.row[node.planCol] = String(planShare);
     if (node.actualCol) node.row[node.actualCol] = String(actualShare);
   }
-  // Ensure leaf nodes that are completed/past finish with cutoff >= finish reflect 100%
-  wbsNodes.forEach((node) => {
-    if (node.hasChildren) return;
-    const fDt = finishCol ? parseMainExcelDate(node.row[finishCol]) : null;
-    if (node.actualNum >= 99.99 && fDt && today >= fDt) {
-      node.planNum = 100;
-      node.plannedActDays = node.durDays;
-      if (node.planCol) node.row[node.planCol] = "100";
-    }
-    if (node.planNum >= 99.9 && node.actualNum >= 90) {
-      node.actualNum = 100;
-      node.actualActDays = node.durDays;
-      node.variance = Number((100 - node.planNum).toFixed(2));
-      if (node.actualCol) node.row[node.actualCol] = "100";
-    }
-  });
+
   return wbsNodes;
 }
+
 let _defaultCollapsedSheets = new Set();
 function renderActiveTable() {
   const gridHead = document.getElementById("gridHead");
@@ -7862,98 +6697,25 @@ function renderActiveTable() {
   const _tableWrap = gridBody.closest(".table-responsive");
   const _tblTop = _tableWrap ? _tableWrap.scrollTop : 0;
   const _tblLeft = _tableWrap ? _tableWrap.scrollLeft : 0;
+
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
-  const customScopeTitles = getSelectedMainExcelScopeTitles();
-  if (!_defaultCollapsedSheets.has(state.activeSheet) && customScopeTitles.length > 0) {
-    const lowerSet = new Set(customScopeTitles.map((t) => t.toLowerCase()));
-    const matchedIndices = new Set();
+  if (!_defaultCollapsedSheets.has(state.activeSheet)) {
     wbsNodes.forEach((n) => {
-      const rawT = String(n.row?.[n.taskCol] || "").trim().toLowerCase();
-      const cleanT = rawT.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
-      if (lowerSet.has(rawT) || lowerSet.has(cleanT)) matchedIndices.add(n.index);
-    });
-    const ancestorsToOpen = new Set();
-    matchedIndices.forEach((idx) => {
-      let p = wbsNodes[idx]?.parentIndex ?? -1;
-      while (p !== -1) {
-        ancestorsToOpen.add(p);
-        p = wbsNodes[p]?.parentIndex ?? -1;
-      }
-    });
-    wbsNodes.forEach((n) => {
-      if (!n.hasChildren) return;
-      if (ancestorsToOpen.has(n.index) && !matchedIndices.has(n.index)) {
-        state.collapsedNodes.delete(n.index);
-      } else {
-        state.collapsedNodes.add(n.index);
-      }
-    });
-    _defaultCollapsedSheets.add(state.activeSheet);
-  } else if (!_defaultCollapsedSheets.has(state.activeSheet)) {
-    const codePrefixMap = [
-      /^1\.1\.1\b/i,
-      /^1\.1\.2\b/i,
-      /^1\.2\.1\b/i,
-      /^1\.2\.2\b/i,
-      /^1\.3\b/i,
-      /^1\.4\.1\b/i,
-      /^1\.4\.2\b/i
-    ];
-    const sevenScopeIndices = new Set();
-    codePrefixMap.forEach((rx) => {
-      const hit = wbsNodes.find((n) => rx.test(String(n.row?.[n.taskCol] || "").trim()));
-      if (hit) sevenScopeIndices.add(hit.index);
-    });
-    if (sevenScopeIndices.size === 0) {
-      MAIN_EXCEL_SEVEN_SCOPES.forEach((sc) => {
-        const hit = wbsNodes.find((n) => sc.matchRegex.test(String(n.row?.[n.taskCol] || "").trim()));
-        if (hit) sevenScopeIndices.add(hit.index);
-      });
-    }
-    const ancestorOfSevenScope = new Set();
-    sevenScopeIndices.forEach((idx) => {
-      let p = wbsNodes[idx]?.parentIndex ?? -1;
-      while (p !== -1) {
-        ancestorOfSevenScope.add(p);
-        p = wbsNodes[p]?.parentIndex ?? -1;
-      }
-    });
-    const isAtOrUnderSevenScope = (idx) => {
-      const title = String(wbsNodes[idx]?.row?.[wbsNodes[idx]?.taskCol] || "").trim();
-      const isGroupHeader = /^1(?:\.(?:1|2|4))?\s+(?!\d)/i.test(title) && !sevenScopeIndices.has(idx);
-      if (isGroupHeader || ancestorOfSevenScope.has(idx)) return false;
-      let cur = idx;
-      while (cur !== -1) {
-        if (sevenScopeIndices.has(cur)) return true;
-        cur = wbsNodes[cur]?.parentIndex ?? -1;
-      }
-      return false;
-    };
-    wbsNodes.forEach((n) => {
-      if (!n.hasChildren) return;
-      const title = String(n.row?.[n.taskCol] || "").trim();
-      const isGroupHeader = /^1(?:\.(?:1|2|4))?\s+(?!\d)/i.test(title) && !sevenScopeIndices.has(n.index);
-      if (isGroupHeader || ancestorOfSevenScope.has(n.index)) {
-        state.collapsedNodes.delete(n.index);
-      } else if (sevenScopeIndices.size > 0) {
-        if (isAtOrUnderSevenScope(n.index)) {
-          state.collapsedNodes.add(n.index);
-        }
-      } else if (n.level >= 2) {
-        state.collapsedNodes.add(n.index);
-      }
+      if (n.hasChildren) state.collapsedNodes.add(n.index);
     });
     _defaultCollapsedSheets.add(state.activeSheet);
   }
   const editable = canCurrentUserEdit();
   const columns = rawRows.length > 0 ? Object.keys(rawRows[0]).filter((k) => !String(k).startsWith("_")) : [];
   const hasVarianceData = wbsNodes.some((n) => n.variance !== null);
+
   const durCol = columns.find((k) => /duration/i.test(k));
   const startCol = columns.find((k) => /^start/i.test(k));
   const finishCol = columns.find((k) => /^finish|^end/i.test(k));
   const sampleActualCol = wbsNodes[0]?.actualCol || null;
   const samplePlanCol = wbsNodes[0]?.planCol || null;
+
   gridHead.innerHTML = "";
   const headRow = document.createElement("tr");
   columns.forEach((col) => {
@@ -7974,6 +6736,7 @@ function renderActiveTable() {
     varTh.textContent = "Status";
     headRow.appendChild(varTh);
   }
+
   if (editable) {
     const actionTh = document.createElement("th");
     actionTh.textContent = "Actions";
@@ -7981,61 +6744,49 @@ function renderActiveTable() {
     headRow.appendChild(actionTh);
   }
   gridHead.appendChild(headRow);
+
   gridBody.innerHTML = "";
   const query = state.searchQuery.toLowerCase().trim();
   let visibleCount = 0;
+
   wbsNodes.forEach((node) => {
     const rowObj = node.row;
     const rowValues = Object.values(rowObj).map((v) => String(v).toLowerCase());
+
     if (query && !rowValues.some((val) => val.includes(query))) return;
     if (!query && state.viewFilter === "summary" && node.level > 2) return;
     if (!query && state.viewFilter === "delayed" && !(node.variance !== null && node.variance < 0)) return;
     if (!query && state.viewFilter === "all" && isAncestorCollapsed(node, wbsNodes)) return;
+
     visibleCount++;
     const tr = document.createElement("tr");
+
     if (node.hasChildren) {
       tr.classList.add("wbs-parent-row");
     } else if (node.variance !== null && node.variance < 0) {
       tr.classList.add("wbs-delayed-row");
     }
+
     columns.forEach((col) => {
       const td = document.createElement("td");
       const cellText = rowObj[col] ?? "";
+
       if (col === node.taskCol) {
         const wrapper = document.createElement("div");
         wrapper.className = "d-flex flex-wrap align-items-center justify-content-between gap-2";
         wrapper.style.paddingLeft = `${node.level * 16}px`;
+
         const leftGroup = document.createElement("div");
         leftGroup.className = "d-flex align-items-center gap-1";
+
         const isCollapsed = state.collapsedNodes.has(node.index);
         const childCount = node.hasChildren ? countDirectChildren(node.index, wbsNodes) : 0;
-        const toggleNodeExpansion = (e) => {
-          if (e) e.stopPropagation();
-          if (state.viewFilter !== "all") {
-            state.viewFilter = "all";
-            document.querySelectorAll("#wbsFilterGroup button").forEach((b) => {
-              b.classList.toggle("active", b.dataset.wbsFilter === "all");
-            });
-            state.collapsedNodes.delete(node.index);
-          } else if (isCollapsed) {
-            state.collapsedNodes.delete(node.index);
-          } else {
-            state.collapsedNodes.add(node.index);
-          }
-          renderActiveTable();
-        };
+
         if (node.hasChildren) {
           const arrowSpan = document.createElement("span");
-          arrowSpan.className = "cbe-purple-text fw-bold user-select-none";
-          arrowSpan.style.display = "inline-flex";
-          arrowSpan.style.alignItems = "center";
-          arrowSpan.style.justifyContent = "center";
-          arrowSpan.style.width = "22px";
-          arrowSpan.style.height = "22px";
-          arrowSpan.style.cursor = "pointer";
-          arrowSpan.title = isCollapsed || state.viewFilter === "summary" ? "Expand sub-items" : "Collapse sub-items";
+          arrowSpan.className = "cbe-purple-text fw-bold";
+          arrowSpan.style.width = "16px";
           arrowSpan.textContent = isCollapsed || state.viewFilter === "summary" ? "▸" : "▾";
-          arrowSpan.onclick = toggleNodeExpansion;
           leftGroup.appendChild(arrowSpan);
         } else {
           const spacer = document.createElement("span");
@@ -8045,8 +6796,10 @@ function renderActiveTable() {
           spacer.textContent = node.level > 0 ? "•" : "";
           leftGroup.appendChild(spacer);
         }
+
         const textSpan = document.createElement("span");
         textSpan.textContent = String(cellText).trim();
+      
   if (editable) {
           textSpan.contentEditable = "true";
           textSpan.addEventListener("blur", () => {
@@ -8060,6 +6813,37 @@ function renderActiveTable() {
         }
         leftGroup.appendChild(textSpan);
         wrapper.appendChild(leftGroup);
+
+        if (node.hasChildren && !query) {
+          const detailBtn = document.createElement("button");
+          detailBtn.type = "button";
+          const showingDetails = state.viewFilter === "all" && !isCollapsed;
+          detailBtn.className = `btn btn-sm py-0 px-2 ${
+            showingDetails ? "btn-outline-secondary" : "btn-cbe-primary"
+          }`;
+          detailBtn.style.fontSize = "0.75rem";
+          detailBtn.title = "Click here if you want to see child milestones and activities";
+          detailBtn.innerHTML = showingDetails
+            ? `<i class="bi bi-chevron-up"></i> Hide Details`
+            : `<i class="bi bi-eye"></i> Click to See Details (${childCount})`;
+
+          detailBtn.onclick = () => {
+            if (state.viewFilter !== "all") {
+              state.viewFilter = "all";
+              document.querySelectorAll("#wbsFilterGroup button").forEach((b) => {
+                b.classList.toggle("active", b.dataset.wbsFilter === "all");
+              });
+              state.collapsedNodes.delete(node.index);
+            } else if (isCollapsed) {
+              state.collapsedNodes.delete(node.index);
+            } else {
+              state.collapsedNodes.add(node.index);
+            }
+            renderActiveTable();
+          };
+          wrapper.appendChild(detailBtn);
+        }
+
         td.appendChild(wrapper);
       } else if (col === node.actualCol && !isNaN(node.actualNum)) {
         const barColor =
@@ -8068,14 +6852,16 @@ function renderActiveTable() {
             : node.variance !== null && node.variance < 0
             ? "bg-danger"
             : "bg-primary";
+
         const wrap = document.createElement("div");
         wrap.className = "d-flex align-items-center gap-2";
         wrap.style.minWidth = "105px";
+
         const pctSpan = document.createElement("span");
         pctSpan.className = `fw-semibold ${node.actualNum === 100 ? "text-success" : ""}`;
-        pctSpan.textContent = !node.hasChildren
-          ? formatNearestWholeNumber(node.actualNum)
-          : formatAtMostTwoDecimals(node.actualNum);
+        pctSpan.textContent = String(cellText).replace(/%$/, "");
+
+      
   if (editable) {
           pctSpan.contentEditable = "true";
           pctSpan.style.minWidth = "38px";
@@ -8084,6 +6870,7 @@ function renderActiveTable() {
             ? "Click to enter milestone % Actual (distributed by duration across child activities)"
             : "Click to edit completion %";
           attachZeroAutoClear(pctSpan);
+
           pctSpan.addEventListener("keydown", (e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -8099,22 +6886,21 @@ function renderActiveTable() {
               if (distributeValueToLeafSubActivities(node, wbsNodes, col, formatted)) {
                 markUnsaved(true);
                 renderWorkspace();
-                warnManagerIfSummaryMainMismatch(false);
               }
             } else if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
               state.sheets[state.activeSheet][node.index][col] = formatted;
               state.sheets[state.activeSheet][node.index]._actualChangedByEditor = true;
-              _lastMismatchSignature = "";
               markUnsaved(true);
               renderWorkspace();
-              warnManagerIfSummaryMainMismatch(true);
             }
           });
         }
+
         const progWrap = document.createElement("div");
         progWrap.className = "progress flex-grow-1";
         progWrap.style.height = "6px";
         progWrap.innerHTML = `<div class="progress-bar ${barColor}" style="width: ${Math.min(100, Math.max(0, node.actualNum))}%"></div>`;
+
         wrap.appendChild(pctSpan);
         wrap.appendChild(progWrap);
         td.appendChild(wrap);
@@ -8122,6 +6908,7 @@ function renderActiveTable() {
         const isoVal = parseMsProjectDateToIso(cellText);
         const dateWrap = document.createElement("div");
         dateWrap.className = "d-flex align-items-center gap-1";
+
         const dateInput = document.createElement("input");
         dateInput.type = "date";
         dateInput.value = isoVal;
@@ -8129,9 +6916,11 @@ function renderActiveTable() {
         dateInput.style.width = "128px";
         dateInput.style.fontSize = "0.78rem";
         dateInput.title = "Select date from calendar";
+
         dateInput.addEventListener("change", () => {
           const formattedDate = formatIsoToMsProjectDate(dateInput.value);
           state.sheets[state.activeSheet][node.index][col] = formattedDate;
+
           delete state.sheets[state.activeSheet][node.index]._manualDur;
           if (durCol && startCol && finishCol) {
             const sDt = parseMainExcelDate(state.sheets[state.activeSheet][node.index][startCol]);
@@ -8141,14 +6930,17 @@ function renderActiveTable() {
               state.sheets[state.activeSheet][node.index][durCol] = String(workDays);
             }
           }
+
           markUnsaved(true);
           renderWorkspace();
         });
+
         dateWrap.appendChild(dateInput);
         td.appendChild(dateWrap);
       } else if (col === durCol) {
         const cleanDays = formatDurationNumber(cellText);
         td.textContent = cleanDays;
+
         if (editable && !node.hasChildren) {
           td.contentEditable = "true";
           td.style.cursor = "text";
@@ -8172,17 +6964,13 @@ function renderActiveTable() {
           });
         }
       } else {
-        if (col === node.planCol && !isNaN(node.planNum)) {
-          td.textContent = !node.hasChildren
-            ? formatNearestWholeNumber(node.planNum)
-            : formatAtMostTwoDecimals(node.planNum);
-        } else {
-          td.textContent = String(cellText).replace(/%$/, "");
-        }
+        td.textContent = String(cellText).replace(/%$/, "");
         if (col === node.planCol) {
           td.classList.add("fw-semibold");
           if (node.variance !== null && node.variance < 0) td.classList.add("text-danger");
         }
+
+      
   if (editable && col !== node.planCol && col !== node.actualCol && !node.hasChildren) {
           td.contentEditable = "true";
           attachZeroAutoClear(td);
@@ -8208,62 +6996,29 @@ function renderActiveTable() {
           });
         }
       }
+
       tr.appendChild(td);
     });
+
     if (hasVarianceData) {
       const statusTd = document.createElement("td");
-      const hasLeafDesc = node.hasChildren && wbsNodes.some((d) => {
-        if (d.hasChildren) return false;
-        let p = d.parentIndex;
-        while (p !== -1) {
-          if (p === node.index) return true;
-          p = wbsNodes[p]?.parentIndex ?? -1;
-        }
-        return false;
-      });
-      const allLeavesDone = hasLeafDesc && wbsNodes.filter((d) => {
-        if (d.hasChildren) return false;
-        let p = d.parentIndex;
-        while (p !== -1) {
-          if (p === node.index) return true;
-          p = wbsNodes[p]?.parentIndex ?? -1;
-        }
-        return false;
-      }).every((lf) => Number(lf.actualNum) >= 99.99);
-      const finishDt = finishCol ? parseMainExcelDate(node.row?.[finishCol]) : null;
-      const [ry, rm, rd] = getEffectiveReportingCutoffIso().split("-").map(Number);
-      const cutoffDt = new Date(ry || 2026, (rm || 12) - 1, rd || 8);
-      const isPastAndOnTrack = Boolean(
-        finishDt && finishDt <= cutoffDt && node.planNum > 0 && node.actualNum >= node.planNum - 1e-6
-      );
-      if (
-        (node.actualNum === 100 && node.planNum === 100) ||
-        allLeavesDone ||
-        isPastAndOnTrack
-      ) {
+      if (node.actualNum === 100 && node.planNum === 100) {
         statusTd.innerHTML = `<span class="badge text-bg-success">Completed</span>`;
-      } else if (
-        node.variance !== null &&
-        node.variance < 0 &&
-        Math.abs(node.variance) >= 0.01 &&
-        formatAtMostTwoDecimals(Math.abs(node.variance)) !== "0"
-      ) {
-        statusTd.innerHTML = `<span class="badge text-bg-danger">Behind (-${formatAtMostTwoDecimals(Math.abs(node.variance))}%)</span>`;
-      } else if (
-        node.variance !== null &&
-        node.variance > 0 &&
-        Math.abs(node.variance) >= 0.01 &&
-        formatAtMostTwoDecimals(Math.abs(node.variance)) !== "0"
-      ) {
-        statusTd.innerHTML = `<span class="badge text-bg-info">Ahead (+${formatAtMostTwoDecimals(node.variance)}%)</span>`;
+      } else if (node.variance !== null && node.variance < 0) {
+        statusTd.innerHTML = `<span class="badge text-bg-danger">Behind (${node.variance}%)</span>`;
+      } else if (node.variance !== null && node.variance > 0) {
+        statusTd.innerHTML = `<span class="badge text-bg-info">Ahead (+${node.variance}%)</span>`;
       } else {
         statusTd.innerHTML = `<span class="badge text-bg-secondary">Scheduled</span>`;
       }
       tr.appendChild(statusTd);
     }
+
+  
   if (editable) {
       const actionTd = document.createElement("td");
       actionTd.className = "text-nowrap";
+
       const subBtn = document.createElement("button");
       subBtn.type = "button";
       subBtn.className = "btn btn-sm btn-outline-cbe py-0 px-1 me-1";
@@ -8271,24 +7026,48 @@ function renderActiveTable() {
       subBtn.title = "Add child sub-activity directly underneath this milestone";
       subBtn.innerHTML = '<i class="bi bi-node-plus"></i> Sub';
       subBtn.onclick = () => addSubActivityUnderNode(node, wbsNodes);
+
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn btn-sm btn-outline-danger py-0 px-1";
       delBtn.title = "Delete row";
       delBtn.innerHTML = '<i class="bi bi-trash"></i>';
       delBtn.onclick = () => {
-        const rowTitle = String(node.row?.[node.taskCol] || "this item").trim();
-        if (!confirm(`Warning: Delete "${rowTitle}" from ${state.activeSheet}?`)) return;
         state.sheets[state.activeSheet].splice(node.index, 1);
         markUnsaved(true);
         renderWorkspace();
       };
+
       actionTd.appendChild(subBtn);
       actionTd.appendChild(delBtn);
       tr.appendChild(actionTd);
     }
+
     gridBody.appendChild(tr);
+
+    // Show Sum of Activity Days under expanded parent rows/milestones that contain activities ONLY for Manager and Admin
+    if (editable && node.hasChildren && (node.totalActivityDays || 0) > 0 && !query && state.viewFilter === "all" && !state.collapsedNodes.has(node.index)) {
+      const sumTr = document.createElement("tr");
+      sumTr.style.backgroundColor = "#f8f4f9";
+      sumTr.className = "fw-semibold small";
+      columns.forEach((col) => {
+        const std = document.createElement("td");
+        if (col === node.taskCol) {
+          std.style.paddingLeft = `${(node.level + 1) * 16}px`;
+          std.innerHTML = `<span class="cbe-purple-text"><i class="bi bi-calculator me-1"></i>Sum of Activity Days</span>`;
+        } else if (col === durCol) {
+          std.innerHTML = `<span class="badge bg-dark">${node.totalActivityDays}</span>`;
+        } else {
+          std.textContent = "";
+        }
+        sumTr.appendChild(std);
+      });
+      if (hasVarianceData) sumTr.appendChild(document.createElement("td"));
+      if (editable) sumTr.appendChild(document.createElement("td"));
+      gridBody.appendChild(sumTr);
+    }
   });
+
   const metaEl = document.getElementById("activeSheetMeta");
   if (metaEl) {
     metaEl.textContent = `Showing ${visibleCount} of ${rawRows.length} WBS items`;
@@ -8299,14 +7078,18 @@ function renderActiveTable() {
   }
   window.scrollTo({ left: _winX, top: _winY, behavior: "instant" });
 }
+
 function updateKpiCards() {
   const sheetNames = Object.keys(state.sheets);
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
+
   const kpiSheets = document.getElementById("kpiSheets");
   if (kpiSheets) kpiSheets.textContent = sheetNames.length;
+
   const kpiNumericSum = document.getElementById("kpiNumericSum");
   const kpiLabel = kpiNumericSum?.previousElementSibling;
+
   const mainTasks = wbsNodes.filter((n) => n.level === 0 && !isNaN(n.actualNum));
   if (mainTasks.length > 0 && kpiNumericSum) {
     const durCol = Object.keys(rawRows[0] || {}).find((k) => /duration/i.test(k));
@@ -8314,22 +7097,27 @@ function updateKpiCards() {
     let weightedActual = 0;
     let weightedPlan = 0;
     let hasPlan = false;
+
     mainTasks.forEach((task) => {
       const w = durCol ? parseDurationDays(task.row[durCol]) : 1;
       weightedActual += task.actualNum * w;
       totalWeight += w;
+
       if (!isNaN(task.planNum)) {
         weightedPlan += task.planNum * w;
         hasPlan = true;
       }
     });
-    const overallActual = +(weightedActual / totalWeight).toFixed(2);
+
+    const overallActual = +(weightedActual / totalWeight).toFixed(1);
+
     if (kpiLabel) {
       kpiLabel.textContent = "Overall Progress";
     }
     kpiNumericSum.textContent = `${overallActual}%`;
     return;
   }
+
   let sum = 0;
   if (rawRows.length > 0) {
     const numericCol = Object.keys(rawRows[0]).find((k) => typeof rawRows[0][k] === "number");
@@ -8340,6 +7128,7 @@ function updateKpiCards() {
   }
   if (kpiNumericSum) kpiNumericSum.textContent = sum.toLocaleString();
 }
+
 function bindEvents() {
   document.querySelectorAll("[data-nav-target]").forEach((navEl) => {
     navEl.addEventListener("click", (e) => {
@@ -8347,6 +7136,7 @@ function bindEvents() {
       switchToPortalTab(navEl.getAttribute("data-nav-target"));
     });
   });
+
   document.getElementById("editBriefBtn")?.addEventListener("click", () => {
     const updated = prompt("Enter weekly executive summary / blocker note for VPs & Directors:", state.execBrief);
     if (updated && updated.trim()) {
@@ -8356,6 +7146,7 @@ function bindEvents() {
       markUnsaved(true);
     }
   });
+
   const loginForm = document.getElementById("loginForm");
   if (loginForm && !loginForm.dataset.bound) {
     loginForm.dataset.bound = "1";
@@ -8365,6 +7156,7 @@ function bindEvents() {
     const origBtnHtml = submitBtn?.innerHTML;
     const enteredName = document.getElementById("loginNameInput").value.trim();
     const enteredPass = document.getElementById("adminPinInput")?.value.trim() || "";
+
     if (submitBtn) {
       submitBtn.disabled = true;
       submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Syncing Cloud Credentials...';
@@ -8386,6 +7178,7 @@ function bindEvents() {
       alert("Access Denied: Your username has not been created by the Admin yet (or Admin has not clicked 'Publish to Cloud' on desktop).");
       return;
     }
+
     if (enteredPass !== matchedUser.password) {
       // Double-check backend / Firestore in case password was updated on another device just moments ago
       try {
@@ -8397,19 +7190,23 @@ function bindEvents() {
       } catch (_) {}
       matchedUser = findRegisteredUser(enteredName) || matchedUser;
     }
+
     if (enteredPass !== matchedUser.password) {
       alert(`Incorrect password for ${matchedUser.username}. Make sure the updated password was published to Cloud from the other device, or use default password: ${DEFAULT_TEMP_PASSWORD}`);
       return;
     }
+
     state.user = { name: matchedUser.username, role: matchedUser.role };
     localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
     localStorage.setItem("weeklysync_last_active", String(Date.now()));
     applySessionUI();
     });
   }
+
   document.getElementById("excelFileInput")?.addEventListener("change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+
     const isMppOrXml = /\.(mpp|xml)$/i.test(file.name);
     if (isMppOrXml) {
       setSyncStatus("Parsing MS Project (.mpp)...", "text-bg-warning");
@@ -8433,6 +7230,7 @@ function bindEvents() {
         if (newTabNames.length === 0) {
           throw new Error("No tasks were extracted from the MS Project file.");
         }
+
         const targetTab =
           newTabNames.find((name) => !state.sheets[name]) ||
           newTabNames[newTabNames.length - 1];
@@ -8440,6 +7238,7 @@ function bindEvents() {
         state.activeSheet = targetTab;
         state.collapsedNodes.clear();
         _defaultCollapsedSheets.delete(state.activeSheet);
+
         markUnsaved(true);
         renderWorkspace();
         setSyncStatus("Synced", "text-bg-success");
@@ -8452,6 +7251,7 @@ function bindEvents() {
       }
       return;
     }
+
     const uploadedSheets = await parseExcelFile(file);
     if (Array.isArray(state.deletedSheets)) {
       const uploadedLower = new Set(Object.keys(uploadedSheets).map((k) => k.toLowerCase()));
@@ -8464,6 +7264,7 @@ function bindEvents() {
     _defaultCollapsedSheets.delete(state.activeSheet);
     markUnsaved(true);
     renderWorkspace();
+
     try {
       const apiRes = await syncWorkbookToJavaBackend(file);
       if (apiRes && apiRes.sheets) {
@@ -8474,7 +7275,9 @@ function bindEvents() {
     }
     e.target.value = "";
   });
+
   document.getElementById("addRowBtn")?.addEventListener("click", addTopLevelTaskRow);
+
   document.getElementById("addSheetBtn")?.addEventListener("click", () => {
     const name = prompt("Enter new sheet tab name:");
     if (!name || !name.trim()) return;
@@ -8501,52 +7304,9 @@ function bindEvents() {
     markUnsaved(true);
     renderWorkspace();
   });
+
   document.getElementById("publishCloudBtn")?.addEventListener("click", async () => {
     const btn = document.getElementById("publishCloudBtn");
-    if (canCurrentUserEdit()) {
-      const gapReport = findSummaryVsMainDiscrepancies();
-      if (gapReport.hasGap) {
-        const proceed = await new Promise((resolve) => {
-          _lastMismatchSignature = "";
-          warnManagerIfSummaryMainMismatch(true);
-          const modalEl = document.getElementById("syncMismatchWarningModal");
-          const alignBtn = document.getElementById("autoAlignMainToSummaryBtn");
-          let decided = false;
-          const cleanupAndResolve = (val) => {
-            if (decided) return;
-            decided = true;
-            alignBtn?.removeEventListener("click", onAlignClick);
-            modalEl?.removeEventListener("hidden.bs.modal", onHidden);
-            resolve(val);
-          };
-          const onAlignClick = () => {
-            syncAllSummaryMilestonesToMainExcel();
-            markUnsaved(true);
-            renderWorkspace();
-            const recheck = findSummaryVsMainDiscrepancies();
-            if (recheck.hasGap) {
-              _lastMismatchSignature = "";
-              warnManagerIfSummaryMainMismatch(true);
-              return;
-            }
-            if (modalEl && window.bootstrap) {
-              bootstrap.Modal.getInstance(modalEl)?.hide();
-            }
-            cleanupAndResolve(true);
-          };
-          const onHidden = () => {
-            const recheck = findSummaryVsMainDiscrepancies();
-            cleanupAndResolve(!recheck.hasGap);
-          };
-          alignBtn?.addEventListener("click", onAlignClick);
-          modalEl?.addEventListener("hidden.bs.modal", onHidden);
-        });
-        const finalGapCheck = findSummaryVsMainDiscrepancies();
-        if (!proceed || finalGapCheck.hasGap) {
-          return;
-        }
-      }
-    }
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Publishing...';
     try {
@@ -8555,6 +7315,7 @@ function bindEvents() {
       let lastFbError = null;
       let lastApiError = null;
       const publisher = state.user?.name || "Sabona";
+
       try {
         const fbRes = await publishPortalStateToCloud(publisher);
         if (fbRes?.updatedAt) updatedAt = fbRes.updatedAt;
@@ -8563,6 +7324,7 @@ function bindEvents() {
         lastFbError = fbErr;
         console.warn("Firestore sync failed:", fbErr);
       }
+
       try {
         const apiRes = await syncWorkbookToJavaBackend();
         if (apiRes?.updatedAt) updatedAt = apiRes.updatedAt;
@@ -8571,13 +7333,8 @@ function bindEvents() {
         lastApiError = apiErr;
         console.warn("Java backend sync waking up:", apiErr);
       }
+
       if (synced) {
-        [...(state.draftProjectSlides || []), ...(state.publishedProjectSlides || [])].forEach((sl) => {
-          if (sl) {
-            delete sl._manualWeekPeriod;
-            applyOverallCumulativeToSlide(sl);
-          }
-        });
         commitPlannedOnSuccessfulPublish(toLocalIsoDate(new Date(updatedAt)));
         renderMilestoneTracker();
         renderWorkspace();
@@ -8593,11 +7350,14 @@ function bindEvents() {
       btn.innerHTML = '<i class="bi bi-cloud-arrow-up-fill"></i> Publish';
     }
   });
+
   document.getElementById("tableSearchInput")?.addEventListener("input", (e) => {
     state.searchQuery = e.target.value;
     renderActiveTable();
   });
+
   document.getElementById("exportExcelBtn")?.addEventListener("click", exportExactCbsWorkbookWithDropdowns);
+
   document.getElementById("switchUserBtn")?.addEventListener("click", () => {
     forceUnblockPageOverlay();
     state.user = null;
@@ -8615,22 +7375,27 @@ function bindEvents() {
       authModalInstance.show();
     }
   });
+
   document.getElementById("dismissApkBannerBtn")?.addEventListener("click", () => {
     sessionStorage.setItem("weeklysync_apk_dismissed", "1");
     document.getElementById("apkBanner")?.classList.add("d-none");
     document.getElementById("footerApkDownloadBox")?.classList.add("d-none");
   });
 }
+
 function evaluateApkBannerVisibility() {
   const isStandalone =
     window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+
   // Hide any floating popup banner so the screen stays clean and buttons are never covered
   const popupBanner = document.getElementById("apkBanner");
   if (popupBanner) {
     popupBanner.classList.add("d-none");
     popupBanner.style.display = "none";
   }
+
   if (isStandalone || document.getElementById("footerApkDownloadBox")) return;
+
   const box = document.createElement("div");
   box.id = "footerApkDownloadBox";
   box.className = "card my-3 border-0 shadow-sm";
@@ -8639,15 +7404,16 @@ function evaluateApkBannerVisibility() {
     <div class="card-body py-3 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div>
         <div class="fw-bold cbe-purple-text small">
-          <i class="bi bi-phone-fill me-1"></i> Install App
+          <i class="bi bi-phone-fill me-1"></i> Install WeeklySync App
         </div>
-        <div class="small text-muted">Install for instant full-screen access.</div>
+        <div class="small text-muted">Install on your phone or desktop home screen for instant full-screen access to WBS updates and slides.</div>
       </div>
       <button type="button" id="footerInstallAppBtn" class="btn btn-sm btn-cbe-primary fw-semibold">
-        <i class="bi bi-download me-1"></i> Install App
+        <i class="bi bi-download me-1"></i> Download / Install App
       </button>
     </div>
   `;
+
   const footerEl = document.querySelector("footer");
   const mainEl = document.querySelector("main");
   if (footerEl && footerEl.parentNode) {
@@ -8657,6 +7423,7 @@ function evaluateApkBannerVisibility() {
   } else {
     document.body.appendChild(box);
   }
+
   document.getElementById("footerInstallAppBtn")?.addEventListener("click", async () => {
     if (deferredInstallPrompt) {
       deferredInstallPrompt.prompt();
@@ -8667,6 +7434,7 @@ function evaluateApkBannerVisibility() {
       deferredInstallPrompt = null;
       return;
     }
+
     // Fallback: check if weeklysync.apk exists on the server before downloading
     try {
       const headRes = await fetch("./weeklysync.apk", { method: "HEAD" });
@@ -8678,6 +7446,7 @@ function evaluateApkBannerVisibility() {
         return;
       }
     } catch (_) {}
+
     alert(
       "To install WeeklySync on your device:\n\n" +
       "• Android (Chrome): Tap the 3-dot menu (⋮) at the top-right and select 'Add to Home screen' or 'Install app'.\n" +
@@ -8686,14 +7455,19 @@ function evaluateApkBannerVisibility() {
     );
   });
 }
+
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").then((reg) => reg.update()).catch(console.error);
   }
 }
+
+
 /* ==================== 9. EXACT CBS EXCEL EXPORT (OUTLINE GROUPING + DROPDOWNS) & CHARTS ==================== */
+
 let statusBarChartInstance = null;
 let statusPieChartInstance = null;
+
 function ensureExternalVisualLibraries() {
   if (!window.Chart && !document.getElementById("chartjsCdnScript")) {
     const c = document.createElement("script");
@@ -8718,6 +7492,7 @@ function ensureExternalVisualLibraries() {
     document.head.appendChild(e);
   }
 }
+
 function colIndexToExcelLetter(colIdxZeroBased) {
   let n = colIdxZeroBased + 1;
   let s = "";
@@ -8728,36 +7503,31 @@ function colIndexToExcelLetter(colIdxZeroBased) {
   }
   return s;
 }
+
 async function exportExactCbsWorkbookWithDropdowns() {
   const filename = `CBE_CBS_Upgrade_Report_${new Date().toISOString().slice(0, 10)}.xlsx`;
-  if (!window.ExcelJS && typeof ensureExternalVisualLibraries === "function") {
-    ensureExternalVisualLibraries();
-    await new Promise((r) => setTimeout(r, 800));
-  }
-  // Use ExcelJS so we get exact CBE purple/gold styling, WBS outline (+/-) collapse groups, AND native Excel Data Validation dropdowns
+
+  // Use ExcelJS if loaded so we get exact CBE purple/gold styling, WBS outline (+/-) collapse groups, AND native Excel Data Validation dropdowns
   if (window.ExcelJS) {
     try {
       const wb = new window.ExcelJS.Workbook();
       wb.creator = "Commercial Bank of Ethiopia - CBS Portal";
       wb.created = new Date();
+
       for (const [sheetName, rawRows] of Object.entries(state.sheets)) {
         const safeSheetName = sheetName.replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Sheet1";
         const ws = wb.addWorksheet(safeSheetName, {
           views: [{ state: "frozen", ySplit: 4 }],
           properties: { outlineLevelRow: 7 }
         });
+
         const wbsNodes = recalculateMainTaskRollups(rawRows);
-        const rawCols = rawRows.length > 0
-          ? Object.keys(rawRows[0]).filter((k) => !String(k).startsWith("_"))
-          : ["Task Name", "Duration", "Start", "Finish", "% Actual Complete", "%Plan complete"];
-        const durCol = rawCols.find((k) => /duration/i.test(k));
-        const finishCol = rawCols.find((k) => /^finish|^end/i.test(k));
-        const sampleActualCol = wbsNodes[0]?.actualCol || rawCols.find((k) => /%\s*compl|actual/i.test(k));
-        const samplePlanCol = wbsNodes[0]?.planCol || rawCols.find((k) => /%\s*plan/i.test(k));
-        const hasStatusCol = rawCols.some((c) => /status|variance/i.test(c));
-        const exportCols = hasStatusCol ? [...rawCols] : [...rawCols, "Status"];
+        const baseCols = rawRows.length > 0 ? Object.keys(rawRows[0]) : ["Task Name", "Duration", "Start", "Finish", "% Actual Complete", "%Plan complete"];
+        const hasStatusCol = baseCols.some((c) => /status|variance/i.test(c));
+        const exportCols = hasStatusCol ? [...baseCols] : [...baseCols, "Status / Variance"];
         const totalCols = exportCols.length;
         const lastColLetter = colIndexToExcelLetter(totalCols - 1);
+
         // Title Banner Row 1 & Row 2
         ws.mergeCells(`A1:${lastColLetter}1`);
         const r1 = ws.getCell("A1");
@@ -8766,6 +7536,7 @@ async function exportExactCbsWorkbookWithDropdowns() {
         r1.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF6F1D6C" } };
         r1.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
         ws.getRow(1).height = 26;
+
         ws.mergeCells(`A2:${lastColLetter}2`);
         const r2 = ws.getCell("A2");
         r2.value = `Sheet: ${sheetName}   |   Exported: ${new Date().toLocaleString()}   |   Use left outline (+/-) to expand/collapse WBS tasks`;
@@ -8773,16 +7544,15 @@ async function exportExactCbsWorkbookWithDropdowns() {
         r2.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF2C94C" } };
         r2.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
         ws.getRow(2).height = 20;
+
         ws.getRow(3).height = 8;
-        // Header Row 4 (matching Main Excel table labels: Days, % Planned, % Actual, Status)
+
+        // Header Row 4
         const headerRow = ws.getRow(4);
         headerRow.height = 24;
         exportCols.forEach((colName, cIdx) => {
           const cell = headerRow.getCell(cIdx + 1);
-          let headerLabel = colName === durCol ? "Days" : colName;
-          if (colName === samplePlanCol) headerLabel = "% Planned";
-          else if (colName === sampleActualCol) headerLabel = "% Actual";
-          cell.value = headerLabel;
+          cell.value = colName;
           cell.font = { name: "Calibri", size: 10.5, bold: true, color: { argb: "FFFFFFFF" } };
           cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF842580" } };
           cell.alignment = {
@@ -8797,12 +7567,15 @@ async function exportExactCbsWorkbookWithDropdowns() {
             right: { style: "thin", color: { argb: "FFD9C6D8" } }
           };
         });
+
         // AutoFilter on header row
         ws.autoFilter = `A4:${lastColLetter}4`;
+
         const statusColIdx = exportCols.findIndex((c) => /status|variance/i.test(c));
-        const actualColIdx = exportCols.findIndex((c) => c === sampleActualCol || /%\s*compl|actual/i.test(c));
-        const planColIdx = exportCols.findIndex((c) => c === samplePlanCol || /%\s*plan/i.test(c));
+        const actualColIdx = exportCols.findIndex((c) => /%\s*compl|actual/i.test(c));
+        const planColIdx = exportCols.findIndex((c) => /%\s*plan/i.test(c));
         const ownerColIdx = exportCols.findIndex((c) => /owner|responsible|assigned/i.test(c));
+
         const uniqueOwners = [
           ...new Set(
             rawRows
@@ -8810,8 +7583,10 @@ async function exportExactCbsWorkbookWithDropdowns() {
               .filter(Boolean)
           )
         ];
+
         // In Excel outline view, child rows under a parent have outlineLevel >= 1 and summaryBelow = false puts +/- on the parent row
         ws.properties.outlineProperties = { summaryBelow: false, summaryRight: false };
+
         // Data Rows starting at Row 5
         wbsNodes.forEach((node, rIdx) => {
           const excelRowNum = rIdx + 5;
@@ -8819,73 +7594,29 @@ async function exportExactCbsWorkbookWithDropdowns() {
           row.height = 21;
           const effectiveLevel = node.hasChildren ? Math.max(0, (node.level || 0)) : Math.max(1, (node.level || 0) + 1);
           row.outlineLevel = Math.min(7, effectiveLevel);
-          const hasExpLeaf = node.hasChildren && wbsNodes.some((d) => {
-            if (d.hasChildren) return false;
-            let p = d.parentIndex;
-            while (p !== -1) {
-              if (p === node.index) return true;
-              p = wbsNodes[p]?.parentIndex ?? -1;
-            }
-            return false;
-          });
-          const expLeavesDone = hasExpLeaf && wbsNodes.filter((d) => {
-            if (d.hasChildren) return false;
-            let p = d.parentIndex;
-            while (p !== -1) {
-              if (p === node.index) return true;
-              p = wbsNodes[p]?.parentIndex ?? -1;
-            }
-            return false;
-          }).every((lf) => Number(lf.actualNum) >= 99.99);
-          const expFinishDt = finishCol ? parseMainExcelDate(node.row?.[finishCol]) : null;
-          const [ery, erm, erd] = getEffectiveReportingCutoffIso().split("-").map(Number);
-          const expCutoffDt = new Date(ery || 2026, (erm || 12) - 1, erd || 8);
-          const expPastOnTrack = Boolean(
-            expFinishDt && expFinishDt <= expCutoffDt && node.planNum > 0 && node.actualNum >= node.planNum - 1e-6
-          );
-          let derivedStatus = "Scheduled";
-          if ((node.actualNum === 100 && (isNaN(node.planNum) || node.planNum === 100)) || expLeavesDone || expPastOnTrack) {
-            derivedStatus = "Completed";
-          } else if (
-            node.variance !== null &&
-            node.variance < 0 &&
-            Math.abs(node.variance) >= 0.01 &&
-            formatAtMostTwoDecimals(Math.abs(node.variance)) !== "0"
-          ) {
-            derivedStatus = `Behind (-${formatAtMostTwoDecimals(Math.abs(node.variance))}%)`;
-          } else if (
-            node.variance !== null &&
-            node.variance > 0 &&
-            Math.abs(node.variance) >= 0.01 &&
-            formatAtMostTwoDecimals(Math.abs(node.variance)) !== "0"
-          ) {
-            derivedStatus = `Ahead (+${formatAtMostTwoDecimals(node.variance)}%)`;
-          } else if (node.actualNum > 0) {
-            derivedStatus = "In Progress";
-          }
+
+          const derivedStatus =
+            node.actualNum === 100 && (isNaN(node.planNum) || node.planNum === 100)
+              ? "Completed"
+              : node.variance !== null && node.variance < 0
+              ? "Behind Plan"
+              : node.variance !== null && node.variance > 0
+              ? "Ahead of Plan"
+              : node.actualNum > 0
+              ? "In Progress"
+              : "Scheduled";
+
           exportCols.forEach((colName, cIdx) => {
             const cell = row.getCell(cIdx + 1);
-            let val = colName === "Status" && !hasStatusCol ? derivedStatus : (node.row[colName] ?? "");
+            let val = colName === "Status / Variance" && !hasStatusCol ? derivedStatus : (node.row[colName] ?? "");
+
             if (cIdx === 0) {
               val = `${"   ".repeat(node.level || 0)}${String(val).trim()}`;
               cell.alignment = { vertical: "middle", horizontal: "left" };
             } else {
               cell.alignment = { vertical: "middle", horizontal: "center" };
-              if (colName === durCol) {
-                const cleanDur = Number(formatDurationNumber(val));
-                val = !isNaN(cleanDur) ? cleanDur : val;
-              } else if (cIdx === actualColIdx && !isNaN(node.actualNum)) {
-                val = !node.hasChildren
-                  ? Math.round(node.actualNum)
-                  : Number(node.actualNum.toFixed(2));
-              } else if (cIdx === planColIdx && !isNaN(node.planNum)) {
-                val = !node.hasChildren
-                  ? Math.round(node.planNum)
-                  : Number(node.planNum.toFixed(2));
-              } else if (/status|variance/i.test(colName) && hasStatusCol) {
-                val = derivedStatus;
-              }
             }
+
             cell.value = val;
             cell.font = {
               name: "Calibri",
@@ -8893,11 +7624,13 @@ async function exportExactCbsWorkbookWithDropdowns() {
               bold: Boolean(node.hasChildren),
               color: { argb: node.hasChildren ? "FF4A1047" : "FF1F2937" }
             };
+
             if (node.hasChildren) {
               cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3E8F3" } };
-            } else if (derivedStatus.startsWith("Behind")) {
+            } else if (derivedStatus === "Behind Plan") {
               cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFDECEC" } };
             }
+
             cell.border = {
               top: { style: "thin", color: { argb: "FFE5E7EB" } },
               bottom: { style: "thin", color: { argb: "FFE5E7EB" } },
@@ -8905,65 +7638,42 @@ async function exportExactCbsWorkbookWithDropdowns() {
               right: { style: "thin", color: { argb: "FFE5E7EB" } }
             };
           });
+
           // Native Excel Dropdown on Status column
           if (statusColIdx !== -1) {
             const statusCell = row.getCell(statusColIdx + 1);
-            const curStatusText = String(statusCell.value || "").trim();
-            const statusOptions = [
-              "Completed",
-              "In Progress",
-              "Scheduled",
-              "Behind Plan",
-              "Ahead of Plan",
-              "Blocked"
-            ];
-            if (curStatusText && !statusOptions.includes(curStatusText)) {
-              statusOptions.unshift(curStatusText);
-            }
             statusCell.dataValidation = {
               type: "list",
               allowBlank: true,
-              showInputMessage: true,
-              promptTitle: "Status",
-              prompt: "Choose a status from the dropdown list.",
-              formulae: [`"${statusOptions.join(",")}"`],
-              showErrorMessage: false
+              formulae: ['"Completed,In Progress,Scheduled,Behind Plan,Ahead of Plan,Blocked"'],
+              showErrorMessage: true,
+              errorTitle: "Invalid Status",
+              error: "Select a valid status from the dropdown list."
             };
           }
-          // Native Excel Dropdown on % Actual and % Planned columns
+
+          // Native Excel Dropdown on % Actual Complete & %Plan complete columns
           [actualColIdx, planColIdx].forEach((pIdx) => {
             if (pIdx !== -1) {
               row.getCell(pIdx + 1).dataValidation = {
                 type: "list",
                 allowBlank: true,
-                showInputMessage: true,
-                promptTitle: "Progress %",
-                prompt: "Select or enter a percentage value (0–100).",
-                formulae: ['"0,10,20,25,30,40,50,60,70,75,80,90,100"'],
-                showErrorMessage: false
+                formulae: ['"0%,10%,20%,25%,30%,40%,50%,60%,70%,75%,80%,90%,100%"']
               };
             }
           });
+
           // Native Excel Dropdown on Owner / Responsible column if present
           if (ownerColIdx !== -1 && uniqueOwners.length > 0) {
-            const ownerList = uniqueOwners
-              .map((o) => String(o).replace(/,/g, " "))
-              .filter(Boolean)
-              .join(",")
-              .slice(0, 240);
-            if (ownerList) {
-              row.getCell(ownerColIdx + 1).dataValidation = {
-                type: "list",
-                allowBlank: true,
-                showInputMessage: true,
-                promptTitle: "Responsible Owner",
-                prompt: "Select an owner from the list.",
-                formulae: [`"${ownerList}"`],
-                showErrorMessage: false
-              };
-            }
+            const ownerList = uniqueOwners.join(",").slice(0, 240);
+            row.getCell(ownerColIdx + 1).dataValidation = {
+              type: "list",
+              allowBlank: true,
+              formulae: [`"${ownerList}"`]
+            };
           }
         });
+
         // Auto-fit column widths
         exportCols.forEach((colName, cIdx) => {
           const col = ws.getColumn(cIdx + 1);
@@ -8978,6 +7688,7 @@ async function exportExactCbsWorkbookWithDropdowns() {
           }
         });
       }
+
       // Also include Executive Project Status Slides summary tab with Status dropdown
       const slidesSheet = wb.addWorksheet("Executive Project Slides");
       const slideHeaders = ["Project Name", "Vendor / PM", "Period", "Status", "Cumulative Plan", "Cumulative Actual", "Deviation", "Contract Details"];
@@ -8990,6 +7701,7 @@ async function exportExactCbsWorkbookWithDropdowns() {
         c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF6F1D6C" } };
         c.alignment = { vertical: "middle", horizontal: i === 0 ? "left" : "center" };
       });
+
       getVisibleSlidesForCurrentUser().forEach((rawProj, idx) => {
         const p = normalizeProjectSlide(rawProj);
         const r = slidesSheet.getRow(idx + 2);
@@ -9012,6 +7724,7 @@ async function exportExactCbsWorkbookWithDropdowns() {
       slidesSheet.columns = [
         { width: 34 }, { width: 42 }, { width: 24 }, { width: 24 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 48 }
       ];
+
       const buffer = await wb.xlsx.writeBuffer();
       const blob = new Blob([buffer], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -9027,50 +7740,22 @@ async function exportExactCbsWorkbookWithDropdowns() {
       console.warn("ExcelJS formatted export fallback to SheetJS:", err);
     }
   }
-  // Fallback to SheetJS if ExcelJS hasn't finished loading (strip internal _ keys)
-  const cleanSheetsForFallback = {};
-  for (const [shName, rows] of Object.entries(state.sheets || {})) {
-    cleanSheetsForFallback[shName] = (rows || []).map((r) => {
-      const clean = {};
-      Object.keys(r || {}).forEach((k) => {
-        if (!String(k).startsWith("_")) clean[k] = r[k];
-      });
-      return clean;
-    });
-  }
-  exportWorkbookToXlsx(cleanSheetsForFallback, filename);
+
+  // Fallback to SheetJS if ExcelJS hasn't finished loading
+  exportWorkbookToXlsx(state.sheets, filename);
 }
+
 const MAIN_EXCEL_SEVEN_SCOPES = [
-  { code: "1.1.1", label: "1.1.1 Transact Main", shortLabel: "1.1.1 Transact Main", matchRegex: /^1\.1\.1\b|transact\s*main/i },
-  { code: "1.1.2", label: "1.1.2 Transact Subsidiaries", shortLabel: "1.1.2 Transact Subs", matchRegex: /^1\.1\.2\b|transact\s*sub/i },
-  { code: "1.2.1", label: "1.2.1 AC to AA Conversion & Migration", shortLabel: "1.2.1 AC to AA", matchRegex: /^1\.2\.1\b|ac\s*(?:to|->|-)\s*aa/i },
-  { code: "1.2.2", label: "1.2.2 MM to AD Data Migration & Extraction", shortLabel: "1.2.2 MM to AD", matchRegex: /^1\.2\.2\b|mm\s*(?:to|->|-)\s*ad/i },
-  { code: "1.3", label: "1.3 Temenos Payment Hub (TPH) Implementation", shortLabel: "1.3 TPH", matchRegex: /^1\.3\b|\btph\b|payment\s*hub/i },
-  { code: "1.4.1", label: "1.4.1 OCP Main", shortLabel: "1.4.1 OCP Main", matchRegex: /^1\.4\.1\b|ocp\s*main/i },
-  { code: "1.4.2", label: "1.4.2 OCP Subsidiaries", shortLabel: "1.4.2 OCP Subs", matchRegex: /^1\.4\.2\b|ocp\s*sub/i }
+  { code: "1.1.1", label: "1.1.1 Transact Main", matchRegex: /^1\.1\.1 |transact\s*main/i },
+  { code: "1.1.2", label: "1.1.2 Transact Subsidiaries", matchRegex: /^1\.1\.2 |transact\s*sub/i },
+  { code: "1.2.1", label: "1.2.1 AC to AA Conversion & Migration", matchRegex: /^1\.2\.1 |ac\s*(?:to|->|-)\s*aa/i },
+  { code: "1.2.2", label: "1.2.2 MM to AD Data Migration & Extraction", matchRegex: /^1\.2\.2 |mm\s*(?:to|->|-)\s*ad/i },
+  { code: "1.3", label: "1.3 Temenos Payment Hub (TPH) Implementation", matchRegex: /^1\.3 | tph |payment\s*hub/i },
+  { code: "1.4.1", label: "1.4.1 OCP Main", matchRegex: /^1\.4\.1 |ocp\s*main/i },
+  { code: "1.4.2", label: "1.4.2 OCP Subsidiaries", matchRegex: /^1\.4\.2 |ocp\s*sub/i }
 ];
+
 function computeSevenScopesPlannedVsActual(wbsNodes) {
-  const customTitles = getSelectedMainExcelScopeTitles();
-  if (customTitles.length > 0) {
-    return customTitles.map((rawTitle, idx) => {
-      const cleanRaw = String(rawTitle || "").trim();
-      const cleanShort = cleanRaw.replace(/^\d+(?:\.\d+)*\s+/, "").trim() || cleanRaw;
-      const matched = (wbsNodes || []).find((n) => {
-        const nTitle = String(n.row?.[n.taskCol] || "").trim();
-        const nClean = nTitle.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
-        return nTitle.toLowerCase() === cleanRaw.toLowerCase() || nClean.toLowerCase() === cleanShort.toLowerCase();
-      });
-      const plannedPct = matched && !isNaN(matched.planNum) ? Number(Number(matched.planNum).toFixed(2)) : 0;
-      const actualPct = matched && !isNaN(matched.actualNum) ? Number(Number(matched.actualNum).toFixed(2)) : 0;
-      return {
-        code: String(idx + 1),
-        label: cleanRaw,
-        shortLabel: cleanRaw,
-        plannedPct,
-        actualPct
-      };
-    });
-  }
   return MAIN_EXCEL_SEVEN_SCOPES.map((sc) => {
     const matched = (wbsNodes || []).find((n) => {
       const title = String(n.row?.[n.taskCol] || "").trim();
@@ -9081,23 +7766,25 @@ function computeSevenScopesPlannedVsActual(wbsNodes) {
     return {
       code: sc.code,
       label: sc.label,
-      shortLabel: sc.shortLabel,
+      shortLabel: sc.label.length > 26 ? `${sc.label.slice(0, 25)}…` : sc.label,
       plannedPct,
       actualPct
     };
   });
 }
+
 function injectDashboardStatusCharts() {
   const homeSec = document.getElementById("homeSection");
   const kpiRow = document.getElementById("kpiRow");
   if (!homeSec || document.getElementById("wbsVisualChartsCard")) return;
+
   const card = document.createElement("div");
   card.id = "wbsVisualChartsCard";
   card.className = "card ws-pc-phone-card mt-3 bg-white";
   card.innerHTML = `
     <div class="card-header ws-pc-phone-header text-white py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div class="fw-bold text-white" style="color: #ffffff !important;">
-        <i class="bi bi-bar-chart-line-fill me-2" style="color: #f2c94c;"></i>Project Status Analytics
+        <i class="bi bi-bar-chart-line-fill me-2" style="color: #f2c94c;"></i>Project &amp; WBS Status Analytics
       </div>
       <span class="small text-white" style="opacity: 0.9;">%Planned vs. %Actual across all 7 main scopes</span>
     </div>
@@ -9116,28 +7803,34 @@ function injectDashboardStatusCharts() {
       </div>
     </div>
   `;
+
   if (kpiRow && kpiRow.nextSibling) {
     homeSec.insertBefore(card, kpiRow.nextSibling);
   } else {
     homeSec.prepend(card);
   }
 }
+
 function renderDashboardStatusCharts() {
   if (!window.Chart) return;
   const barCanvas = document.getElementById("wbsBarChartCanvas");
   const pieCanvas = document.getElementById("wbsPieChartCanvas");
   if (!barCanvas || !pieCanvas) return;
+
   const rawRows = state.sheets[state.activeSheet] || [];
   const wbsNodes = recalculateMainTaskRollups(rawRows);
   const scopeMetrics = computeSevenScopesPlannedVsActual(wbsNodes);
+
   const scopeLabels = scopeMetrics.map((m) => m.shortLabel);
   const scopePlannedVals = scopeMetrics.map((m) => m.plannedPct);
   const scopeActualVals = scopeMetrics.map((m) => m.actualPct);
+
   const rootNode = wbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum)) || wbsNodes.find((n) => n.level === 0);
   const actualPct = rootNode && !isNaN(rootNode.actualNum) ? Number(rootNode.actualNum.toFixed(2)) : 0;
   const planPct = rootNode && !isNaN(rootNode.planNum) ? Number(rootNode.planNum.toFixed(2)) : 0;
   const deviationPct = Number((actualPct - planPct).toFixed(2));
   const remainingPct = Math.max(0, Number((100 - actualPct).toFixed(2)));
+
   if (statusBarChartInstance) statusBarChartInstance.destroy();
   statusBarChartInstance = new window.Chart(barCanvas, {
     plugins: [wsDecimalValueLabelsPlugin],
@@ -9205,19 +7898,22 @@ function renderDashboardStatusCharts() {
       }
     }
   });
+
+  const posDevPct = Number(Math.abs(planPct - actualPct).toFixed(2));
   if (statusPieChartInstance) statusPieChartInstance.destroy();
   statusPieChartInstance = new window.Chart(pieCanvas, {
     plugins: [wsDecimalValueLabelsPlugin],
     type: "doughnut",
     data: {
       labels: [
-        `%Actual Completed (${actualPct.toFixed(2)}%)`,
-        `Remaining (${remainingPct.toFixed(2)}%)`
+        `%Actual Completed (${actualPct}%)`,
+        `Deviation (${posDevPct}%)`,
+        `Remaining (${remainingPct}%)`
       ],
       datasets: [
         {
-          data: [actualPct, remainingPct],
-          backgroundColor: ["#10b981", "#6f1d6c"],
+          data: [actualPct, posDevPct, remainingPct],
+          backgroundColor: ["#6f1d6c", "#dc3545", "#d97706"],
           borderWidth: 2,
           borderColor: "#ffffff"
         }
@@ -9278,6 +7974,7 @@ function openCalcPlannedCalendarModal() {
       </div>
     `;
     document.body.appendChild(modal);
+
     document.getElementById("calcPlannedDateForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const chosenIso = document.getElementById("calcPlannedCalendarInput")?.value || "";
@@ -9286,6 +7983,7 @@ function openCalcPlannedCalendarModal() {
       bootstrap.Modal.getInstance(modal)?.hide();
     });
   }
+
   const calInp = document.getElementById("calcPlannedCalendarInput");
   if (calInp) {
     calInp.value =
@@ -9295,9 +7993,12 @@ function openCalcPlannedCalendarModal() {
   }
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
+
 document.addEventListener("click", (e) => {
   if (e.target.closest("#calcSummaryPlanBtn")) {
     openCalcPlannedCalendarModal();
   }
 });
+
+
 init();
