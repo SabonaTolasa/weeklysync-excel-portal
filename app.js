@@ -7475,7 +7475,7 @@ function findSummaryVsMainDiscrepancies() {
   const mainTotalAct = Number((rootNode?.actualNum || 0).toFixed(2));
   const sumTotalPlan = Number(sumPlanned.toFixed(2));
   const sumTotalAct = Number(sumActual.toFixed(2));
-  const overallGap = (Math.abs(sumTotalPlan - mainTotalPlan) > 0.25 && discrepancies.length > 0) || Math.abs(sumTotalAct - mainTotalAct) > 0.05;
+  const overallGap = Math.abs(sumTotalAct - mainTotalAct) > 0.05 || (discrepancies.length > 0 && Math.abs(sumTotalPlan - mainTotalPlan) > 0.05);
   const unimportedAlerts = findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows);
   const combinedItems = [...unimportedAlerts, ...discrepancies];
   return {
