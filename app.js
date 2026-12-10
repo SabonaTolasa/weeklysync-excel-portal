@@ -33,7 +33,7 @@ function getDefaultProjectSlides() {
       statusBanner: "FORMAL PROJECT KICK-OFF HELD",
       contractDetails: "Contract Period: 20 months (Oct 16, 2026 to July 15, 2028) | Value: USD 3,260,316.00",
       weeklyActivities: [
-        "Environment preparation for subsidiaries and Transact Main",
+        "Environment preparation for subsidiaries and main bank",
         "Validate the prepared environment by INLAKS team"
       ],
       plannedActivities: [
@@ -42,12 +42,12 @@ function getDefaultProjectSlides() {
         { activity: "Environment Refresh Subsidiaries", weight: "0.57", actual: "0.57", remark: "COMPLETED" }
       ],
       issueLog: [
-        { issue: "Database resource availability challenges for Transact Main, LIVEDB and RODB", date: "Nov 16, 2026", owner: "CBE DBA / Infra", status: "In progress" }
+        { issue: "Database resource availability challenges for main bank, LIVEDB and RODB", date: "Nov 16, 2026", owner: "CBE DBA / Infra", status: "In progress" }
       ],
-      nextWeekPlan: ["Transact Main Environment preparation (Schedule variance: 12 days behind plan)"],
-      reasonForDeviation: ["Database resource availability challenges for Transact Main, LIVEDB and RODB"],
+      nextWeekPlan: ["Main bank Environment preparation (Schedule variance: 12 days behind plan)"],
+      reasonForDeviation: ["Database resource availability challenges for main bank, LIVEDB and RODB"],
       escalations: ["Database resource provisioning for LIVEDB and RODB"],
-      keyBlockers: ["Database resource availability challenges for Transact Main, LIVEDB and RODB"],
+      keyBlockers: ["Database resource availability challenges for main bank, LIVEDB and RODB"],
       kpis: {
         cumPlan: "5 %",
         cumActual: "4 %",
@@ -867,7 +867,7 @@ function getDefaultMilestoneTrackerData() {
     scopes: [
       {
         id: "scope-main-bank",
-        title: "Transact Main",
+        title: "Main Bank",
         milestones: [
           { sno: 1, name: "Project Initiation", durationDays: 5, activities: 9, start: "2026-10-16", finish: "2026-10-22", finishSoFar: "2026-10-22", today: "2026-10-22" },
           { sno: 2, name: "Familiarization Training", durationDays: 12, activities: 4, start: "2026-10-23", finish: "2026-11-09", finishSoFar: "2026-11-09", today: "2026-11-09" },
@@ -878,7 +878,7 @@ function getDefaultMilestoneTrackerData() {
       },
       {
         id: "scope-subsidiary-bank",
-        title: "Transact Subsidiaries",
+        title: "Subsidiary Bank",
         milestones: [
           { sno: 1, name: "Project Initiation", durationDays: 10, activities: 9, start: "2026-10-16", finish: "2026-10-29", finishSoFar: "2026-10-29", today: "2026-10-29" },
           { sno: 2, name: "Monthly Program Management", durationDays: 100, activities: 6, start: "2026-10-30", finish: "2027-03-18", finishSoFar: "2026-11-27", today: "2026-11-27" },
@@ -1299,8 +1299,8 @@ function getMainExcelScopesAndMilestones(options = {}) {
     });
   } else if (mode === "seven") {
     const strictCodePrefixes = [
-      { code: "1.1.1", prefixRx: /^1\.1\.1\b/i, defaultTitle: "Transact Main" },
-      { code: "1.1.2", prefixRx: /^1\.1\.2\b/i, defaultTitle: "Transact Subsidiaries" },
+      { code: "1.1.1", prefixRx: /^1\.1\.1\b/i, defaultTitle: "Main Bank" },
+      { code: "1.1.2", prefixRx: /^1\.1\.2\b/i, defaultTitle: "Subsidiary Bank" },
       { code: "1.2.1", prefixRx: /^1\.2\.1\b/i, defaultTitle: "AC to AA Conversion & Migration" },
       { code: "1.2.2", prefixRx: /^1\.2\.2\b/i, defaultTitle: "MM to AD Data Migration & Extraction" },
       { code: "1.3", prefixRx: /^1\.3\b/i, defaultTitle: "Temenos Payment Hub (TPH) Implementation" },
@@ -1377,7 +1377,7 @@ function openImportScopeFromMainExcelModal() {
     modal.id = "importScopeMainExcelModal";
     modal.className = "modal fade";
     modal.tabIndex = -1;
-    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div><label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label><select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select></div><div><label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label><input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Transact Subsidiaries" required /></div><button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-check2-circle me-1"></i>Create Scope in Summary</button></div></div></div>`;
+    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div><label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label><select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select></div><div><label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label><input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Subsidiary Bank" required /></div><button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-check2-circle me-1"></i>Create Scope in Summary</button></div></div></div>`;
     document.body.appendChild(modal);
   }
   const sel = document.getElementById("mainExcelScopePickSelect");
@@ -1797,7 +1797,7 @@ function renderMilestoneTracker() {
   const chartPlannedSeries = [];
   const chartActualSeries = [];
   (state.milestoneTracker?.scopes || []).forEach((scope, sIdx) => {
-    // Scope Header Row (e.g., Transact Main, Transact Subsidiaries)
+    // Scope Header Row (e.g., Main Bank, Subsidiary Bank)
     const scopeTr = document.createElement("tr");
     scopeTr.className = "ws-mt-scope-row";
     if (editable) {
@@ -3173,7 +3173,7 @@ function injectProjectStatusSlideSection() {
       const defaultImpScope =
         state.activeSlideScope && state.activeSlideScope !== "__ALL__"
           ? state.activeSlideScope
-          : file.name.replace(/\.pptx$/i, "").trim() || existingScopes[0] || "Transact Main";
+          : file.name.replace(/\.pptx$/i, "").trim() || existingScopes[0] || "Main Bank";
       const chosenScope = prompt(
         `Extracted ${importedSlides.length} page(s) from "${file.name}".\n\nEnter Scope Name for these slides (existing scopes: ${existingScopes.join(", ")}):`,
         defaultImpScope
@@ -5530,8 +5530,8 @@ function injectCommentsSection() {
   homeSec.appendChild(card);
   document.getElementById("postCommentForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const authorName = state.user?.name || "Team";
-    const authorRole = state.user?.role || "Team";
+    const authorName = state.user?.name || "Team Member";
+    const authorRole = state.user?.role || "Team Member";
     const text = document.getElementById("commentTextInput").value.trim();
     const wbsRef = document.getElementById("commentWbsRefSelect").value;
     if (!text) return;
@@ -5585,7 +5585,7 @@ function renderCommentsList() {
     return;
   }
   const currentUserName = state.user?.name || "Member";
-  const currentUserRole = state.user?.role || "Team";
+  const currentUserRole = state.user?.role || "Team Member";
   const reactionEmojis = ["👍", "👏", "✅", "⚠️"];
   listEl.innerHTML = "";
   state.comments.forEach((c, idx) => {
@@ -5863,9 +5863,9 @@ function openUserManagementModal() {
               <div class="col-8 col-md-4">
                 <label class="form-label small text-muted fw-semibold mb-1">Assigned Role</label>
                 <select id="newUserRoleSelect" class="form-select form-select-sm">
-                  <option value="Team" selected>Team (View Only)</option>
                   <option value="Manager">Manager (Modify & Approve)</option>
                   <option value="VP">VP / Director (View Only)</option>
+                  <option value="Team Member">Team Member (View Only)</option>
                   <option value="Developer">Developer (Full Admin)</option>
                 </select>
               </div>
@@ -5928,19 +5928,16 @@ function renderUsersRegistryTable() {
   const tbody = document.getElementById("usersRegistryTableBody");
   if (!tbody) return;
   tbody.innerHTML = "";
-  const formatRoleDisplay = (r) => (String(r || "").trim() === "Team Member" ? "Team" : (r || "Team"));
   state.usersRegistry.forEach((u, idx) => {
     const tr = document.createElement("tr");
     const statusBadge = u.mustChangePassword
       ? `<span class="badge text-bg-warning">Default (${DEFAULT_TEMP_PASSWORD})</span>`
       : `<span class="badge text-bg-success">Custom Password Set</span>`;
-    const displayRole = formatRoleDisplay(u.role);
     tr.innerHTML = `
       <td class="fw-semibold">${u.username}</td>
-      <td>${displayRole}</td>
+      <td>${u.role}</td>
       <td>${statusBadge}</td>
-      <td class="d-flex gap-1 text-nowrap">
-        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-role-idx="${idx}" title="Change role without resetting password">Role</button>
+      <td class="d-flex gap-1">
         <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-reset-idx="${idx}" title="Reset to ${DEFAULT_TEMP_PASSWORD}">Reset</button>
         ${
           u.username.toLowerCase() !== "sabona"
@@ -5949,41 +5946,6 @@ function renderUsersRegistryTable() {
         }
       </td>
     `;
-    tr.querySelector("[data-role-idx]")?.addEventListener("click", async () => {
-      const currentRole = formatRoleDisplay(state.usersRegistry[idx].role);
-      const entered = prompt(
-        `Change role for "${u.username}" (existing password will NOT be reset):
-Enter one of: Team, Manager, VP, Developer`,
-        currentRole
-      );
-      if (!entered || !entered.trim()) return;
-      const clean = entered.trim().toLowerCase();
-      let nextRole = null;
-      if (clean === "team" || clean === "team member") nextRole = "Team";
-      else if (clean === "manager") nextRole = "Manager";
-      else if (clean === "vp" || clean === "director" || clean === "vp / director") nextRole = "VP";
-      else if (clean === "developer" || clean === "admin") nextRole = "Developer";
-      if (!nextRole) {
-        alert('Invalid role. Please enter "Team", "Manager", "VP", or "Developer".');
-        return;
-      }
-      if (nextRole === currentRole) return;
-      // Preserve password, mustChangePassword, and passwordUpdatedAt untouched
-      state.usersRegistry[idx].role = nextRole;
-      saveUsersRegistryLocal();
-      if (state.user && state.user.name.trim().toLowerCase() === u.username.trim().toLowerCase()) {
-        state.user.role = nextRole;
-        localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
-        applySessionUI();
-      }
-      markUnsaved(true);
-      renderUsersRegistryTable();
-      try {
-        await publishPortalStateToCloud(state.user?.name || "Sabona");
-        await syncWorkbookToJavaBackend();
-        markUnsaved(false);
-      } catch (_) {}
-    });
     tr.querySelector("[data-reset-idx]")?.addEventListener("click", async () => {
       state.usersRegistry[idx].password = DEFAULT_TEMP_PASSWORD;
       state.usersRegistry[idx].mustChangePassword = true;
@@ -6998,10 +6960,10 @@ function syncAllSummaryMilestonesToMainExcel() {
   recalculateMainTaskRollups(rawRows);
 }
 function resolveSpecificSummaryScopeForMainNode(node, wbsNodes) {
-  if (!node) return "Transact Main";
+  if (!node) return "Main Bank";
   const scopeCodes = [
-    { code: "1.1.1", rx: /^1\.1\.1\b/i, scope: "Transact Main" },
-    { code: "1.1.2", rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
+    { code: "1.1.1", rx: /^1\.1\.1\b/i, scope: "Main Bank" },
+    { code: "1.1.2", rx: /^1\.1\.2\b/i, scope: "Subsidiary Bank" },
     { code: "1.2.1", rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
     { code: "1.2.2", rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
     { code: "1.3", rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
@@ -7032,7 +6994,7 @@ function resolveSpecificSummaryScopeForMainNode(node, wbsNodes) {
       }
     }
   }
-  return existingScopes[0]?.title || "Transact Main";
+  return existingScopes[0]?.title || "Main Bank";
 }
 function isMainNodeAlreadyImportedToSummary(node, scopeTitle) {
   if (!node) return false;
@@ -7084,8 +7046,8 @@ function getDefinedMainExcelScopeRoots(wbsNodes) {
     return roots;
   }
   const defaultScopeDefs = [
-    { rx: /^1\.1\.1\b/i, scope: "Transact Main" },
-    { rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
+    { rx: /^1\.1\.1\b/i, scope: "Main Bank" },
+    { rx: /^1\.1\.2\b/i, scope: "Subsidiary Bank" },
     { rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
     { rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
     { rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
@@ -7197,8 +7159,8 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
   const cutoffDt = new Date(ry || 2026, (rm || 12) - 1, rd || 9);
   const selectedScopes = getDefinedMainExcelScopeRoots(wbsNodes);
   const defaultScopeDefs = [
-    { rx: /^1\.1\.1\b/i, scope: "Transact Main" },
-    { rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
+    { rx: /^1\.1\.1\b/i, scope: "Main Bank" },
+    { rx: /^1\.1\.2\b/i, scope: "Subsidiary Bank" },
     { rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
     { rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
     { rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
