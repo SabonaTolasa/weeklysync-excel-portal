@@ -6992,7 +6992,9 @@ function distributePlannedToLeafSubActivities(parentNode, allNodes, targetPlanPc
   const parsedTarget = parseFloat(String(targetPlanPct ?? "").replace(/[^0-9.-]/g, ""));
   const targetPct = !isNaN(parsedTarget) ? Math.max(0, parsedTarget) : 0;
   const programTotalDays = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const totalPlanDaysNeeded = (targetPct / 100) * programTotalDays;
+  const liveOverallActDays = Number(state.overallProjectActivityDays);
+  const activeDenom = (!isNaN(liveOverallActDays) && liveOverallActDays > 0) ? liveOverallActDays : programTotalDays;
+  const totalPlanDaysNeeded = (targetPct / 100) * activeDenom;
   const durations = leafDescendants.map((leaf) => {
     const dVal = durCol ? parseFloat(String(leaf.row[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
     return !isNaN(dVal) && dVal > 0 ? dVal : 1;
@@ -7473,7 +7475,7 @@ function findSummaryVsMainDiscrepancies() {
   const mainTotalAct = Number((rootNode?.actualNum || 0).toFixed(2));
   const sumTotalPlan = Number(sumPlanned.toFixed(2));
   const sumTotalAct = Number(sumActual.toFixed(2));
-  const overallGap = Math.abs(sumTotalPlan - mainTotalPlan) > 0.05 || Math.abs(sumTotalAct - mainTotalAct) > 0.05;
+  const overallGap = (Math.abs(sumTotalPlan - mainTotalPlan) > 0.25 && discrepancies.length > 0) || Math.abs(sumTotalAct - mainTotalAct) > 0.05;
   const unimportedAlerts = findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows);
   const combinedItems = [...unimportedAlerts, ...discrepancies];
   return {
