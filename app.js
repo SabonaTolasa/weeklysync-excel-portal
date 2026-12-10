@@ -1084,8 +1084,8 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
   if (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct)) {
     m._draftPlannedPct = plannedCompletedRaw;
   }
-  const plannedCompleted = planDay <= 0 ? 0 : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
-  const actualCompleted = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
+  const plannedCompleted = plannedCompletedRaw;
+  const actualCompleted = actualCompletedRaw;
   const deviationRaw = plannedCompleted - actualCompleted;
   return {
     effectiveCutoffIso,
@@ -1846,10 +1846,10 @@ function renderMilestoneTracker() {
     (scope.milestones || []).forEach((m, mIdx) => {
       reconcileMilestoneEffortFromMainExcel(scope.title, m);
       const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
-      const rowPlanRounded = Number(calc.plannedCompleted.toFixed(2));
-      const rowActRounded = Number(calc.actualCompleted.toFixed(2));
-      grandPlannedRaw += rowPlanRounded;
-      grandActualRaw += rowActRounded;
+      const exactPlanPct = denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
+      const exactActPct = denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
+      grandPlannedRaw += exactPlanPct;
+      grandActualRaw += exactActPct;
       const shortScope = scope.title.replace(/\s*Bank\s*/i, "").trim();
       const shortName = m.name.length > 22 ? m.name.slice(0, 22) + "…" : m.name;
       chartLabels.push(`${shortScope}: ${shortName}`);
@@ -6965,11 +6965,12 @@ function calcMainExcelPlannedPct(startVal, finishVal, todayDate = new Date()) {
   const sDt = parseMainExcelDate(startVal);
   const fDt = parseMainExcelDate(finishVal);
   if (!sDt || !fDt || fDt < sDt) return null;
+  const totalDays = Math.max(1, countMainExcelWorkDays(sDt, fDt));
   const tDt = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
   if (tDt < sDt) return 0;
-  if (tDt >= fDt) return 100;
-  const totalDays = Math.max(1, countMainExcelWorkDays(sDt, fDt));
-  const elapsedDays = countMainExcelWorkDays(sDt, tDt);
+  const effFinishDt = fDt <= tDt ? fDt : tDt;
+  if (!effFinishDt || effFinishDt < sDt) return 0;
+  const elapsedDays = countMainExcelWorkDays(sDt, effFinishDt);
   return Number(((elapsedDays / totalDays) * 100).toFixed(2));
 }
 function distributePlannedToLeafSubActivities(parentNode, allNodes, targetPlanPct) {
@@ -7431,8 +7432,8 @@ function findSummaryVsMainDiscrepancies() {
     (sc.milestones || []).forEach((ms) => {
       reconcileMilestoneEffortFromMainExcel(sc.title, ms, wbsNodes);
       const calc = computeMilestoneRowMetrics(ms, denom, wbsNodes, sc.title);
-      sumPlanned += Number(calc.plannedCompleted.toFixed(2));
-      sumActual += Number(calc.actualCompleted.toFixed(2));
+      sumPlanned += calc.plannedCompleted;
+      sumActual += calc.actualCompleted;
       const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
       if (!mainNode) {
         discrepancies.push({
@@ -7445,12 +7446,10 @@ function findSummaryVsMainDiscrepancies() {
           mainAct: "N/A"
         });
       } else {
-        const sumPlanNum = Number(calc.plannedCompleted.toFixed(2));
-        const sumActNum = Number(calc.actualCompleted.toFixed(2));
         const mainPlan = Number((mainNode.planNum || 0).toFixed(2));
         const mainAct = Number((mainNode.actualNum || 0).toFixed(2));
-        const planDiff = Math.abs(sumPlanNum - mainPlan);
-        const actDiff = Math.abs(sumActNum - mainAct);
+        const planDiff = Math.abs(calc.plannedCompleted - mainPlan);
+        const actDiff = Math.abs(calc.actualCompleted - mainAct);
         if (planDiff > 0.05 || actDiff > 0.05) {
           discrepancies.push({
             scope: sc.title,
@@ -7460,9 +7459,9 @@ function findSummaryVsMainDiscrepancies() {
               : planDiff > 0.05
               ? "% Planned differs"
               : "% Actual differs",
-            sumPlan: sumPlanNum.toFixed(2),
+            sumPlan: calc.plannedCompleted.toFixed(2),
             mainPlan: mainPlan.toFixed(2),
-            sumAct: sumActNum.toFixed(2),
+            sumAct: calc.actualCompleted.toFixed(2),
             mainAct: mainAct.toFixed(2)
           });
         }
