@@ -33,7 +33,7 @@ function getDefaultProjectSlides() {
       statusBanner: "FORMAL PROJECT KICK-OFF HELD",
       contractDetails: "Contract Period: 20 months (Oct 16, 2026 to July 15, 2028) | Value: USD 3,260,316.00",
       weeklyActivities: [
-        "Environment preparation for subsidiaries and main bank",
+        "Environment preparation for subsidiaries and Transact Main",
         "Validate the prepared environment by INLAKS team"
       ],
       plannedActivities: [
@@ -42,12 +42,12 @@ function getDefaultProjectSlides() {
         { activity: "Environment Refresh Subsidiaries", weight: "0.57", actual: "0.57", remark: "COMPLETED" }
       ],
       issueLog: [
-        { issue: "Database resource availability challenges for main bank, LIVEDB and RODB", date: "Nov 16, 2026", owner: "CBE DBA / Infra", status: "In progress" }
+        { issue: "Database resource availability challenges for Transact Main, LIVEDB and RODB", date: "Nov 16, 2026", owner: "CBE DBA / Infra", status: "In progress" }
       ],
-      nextWeekPlan: ["Main bank Environment preparation (Schedule variance: 12 days behind plan)"],
-      reasonForDeviation: ["Database resource availability challenges for main bank, LIVEDB and RODB"],
+      nextWeekPlan: ["Transact Main Environment preparation (Schedule variance: 12 days behind plan)"],
+      reasonForDeviation: ["Database resource availability challenges for Transact Main, LIVEDB and RODB"],
       escalations: ["Database resource provisioning for LIVEDB and RODB"],
-      keyBlockers: ["Database resource availability challenges for main bank, LIVEDB and RODB"],
+      keyBlockers: ["Database resource availability challenges for Transact Main, LIVEDB and RODB"],
       kpis: {
         cumPlan: "5 %",
         cumActual: "4 %",
@@ -520,6 +520,13 @@ function normalizeProjectSlide(p) {
       }
     ];
   }
+  applyOverallCumulativeToSlide(p);
+  p.kpiRows.forEach((row) => {
+    if (row && parseSlideNumberOrNull(row.planVal) !== null && parseSlideNumberOrNull(row.actualVal) !== null) {
+      recomputeSlideRowDeviation(row);
+    }
+  });
+  syncSlideKpisSummaryFromRows(p);
   return p;
 }
 const cloneData = (obj) => JSON.parse(JSON.stringify(obj));
@@ -850,7 +857,7 @@ function startTenMinuteInactivityWatcher() {
   }, 15000);
 }
 /* ==================== 10. EXECUTIVE MILESTONE PROGRESS TRACKER (BEFORE WBS REPORT) ==================== */
-const MILESTONE_TOTAL_PROJECT_DAYS = 14342;
+const MILESTONE_TOTAL_PROJECT_DAYS = 14512;
 const MILESTONE_TRACKER_KEY = "__WEEKLYSYNC_MILESTONE_TRACKER__";
 let milestoneBarChartInstance = null;
 let milestonePieChartInstance = null;
@@ -860,7 +867,7 @@ function getDefaultMilestoneTrackerData() {
     scopes: [
       {
         id: "scope-main-bank",
-        title: "Main Bank",
+        title: "Transact Main",
         milestones: [
           { sno: 1, name: "Project Initiation", durationDays: 5, activities: 9, start: "2026-10-16", finish: "2026-10-22", finishSoFar: "2026-10-22", today: "2026-10-22" },
           { sno: 2, name: "Familiarization Training", durationDays: 12, activities: 4, start: "2026-10-23", finish: "2026-11-09", finishSoFar: "2026-11-09", today: "2026-11-09" },
@@ -871,7 +878,7 @@ function getDefaultMilestoneTrackerData() {
       },
       {
         id: "scope-subsidiary-bank",
-        title: "Subsidiary Bank",
+        title: "Transact Subsidiaries",
         milestones: [
           { sno: 1, name: "Project Initiation", durationDays: 10, activities: 9, start: "2026-10-16", finish: "2026-10-29", finishSoFar: "2026-10-29", today: "2026-10-29" },
           { sno: 2, name: "Monthly Program Management", durationDays: 100, activities: 6, start: "2026-10-30", finish: "2027-03-18", finishSoFar: "2026-11-27", today: "2026-11-27" },
@@ -1057,26 +1064,20 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
   let actualCompletedRaw;
   if (isImportedFromMain) {
     const fullSpanDays = Math.max(1, Number(m.durationDays) || effortPerActivity || 1);
-    const planSpanRatio = Math.max(0, Math.min(1, planDay / fullSpanDays));
+    const planSpanRatio = Math.max(0, planDay / fullSpanDays);
     const actualSpanRatio = Math.max(0, actualDay / fullSpanDays);
     const cleanPlanEffort = totalEffortDays * planSpanRatio;
     const actualEffortDays = totalEffortDays * actualSpanRatio;
     totalPlannedDate = planDay >= fullSpanDays ? totalEffortDays : cleanPlanEffort;
     totalActualDate = actualEffortDays;
-    const denomPlanRaw = activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0;
+    const denomPlanRaw = planDay <= 0 ? 0 : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
     const denomActRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
-    if (actualDay >= planDay || Math.abs(totalActualDate - totalPlannedDate) < 1e-9) {
-      const alignedPct = matchedMainPlanPctRaw !== null ? matchedMainPlanPctRaw : denomPlanRaw;
-      plannedCompletedRaw = alignedPct;
-      actualCompletedRaw = alignedPct;
-    } else {
-      plannedCompletedRaw = matchedMainPlanPctRaw !== null ? matchedMainPlanPctRaw : denomPlanRaw;
-      actualCompletedRaw = denomActRaw;
-    }
+    plannedCompletedRaw = planDay <= 0 ? 0 : denomPlanRaw;
+    actualCompletedRaw = denomActRaw;
   } else {
     totalPlannedDate = planDay * activities;
     totalActualDate = actualDay * activities;
-    plannedCompletedRaw = activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0;
+    plannedCompletedRaw = planDay <= 0 ? 0 : (activeDenom > 0 ? (totalPlannedDate / activeDenom) * 100 : 0);
     actualCompletedRaw = activeDenom > 0 ? (totalActualDate / activeDenom) * 100 : 0;
   }
   m._committedPlannedPct = plannedCompletedRaw;
@@ -1284,7 +1285,7 @@ function getMainExcelScopesAndMilestones(options = {}) {
   const scopeCandidates = [];
   const seenScopeIdx = new Set();
   const customSelectedTitles = getSelectedMainExcelScopeTitles();
-  if (mode === "selected" || (mode === "seven" && customSelectedTitles.length > 0)) {
+  if (customSelectedTitles.length > 0) {
     const selectedLower = new Set(customSelectedTitles.map((t) => t.toLowerCase()));
     allItems.forEach((it) => {
       if (selectedLower.has(it.rawTitle.toLowerCase()) || selectedLower.has(it.cleanName.toLowerCase())) {
@@ -1298,8 +1299,8 @@ function getMainExcelScopesAndMilestones(options = {}) {
     });
   } else if (mode === "seven") {
     const strictCodePrefixes = [
-      { code: "1.1.1", prefixRx: /^1\.1\.1\b/i, defaultTitle: "Main Bank" },
-      { code: "1.1.2", prefixRx: /^1\.1\.2\b/i, defaultTitle: "Subsidiary Bank" },
+      { code: "1.1.1", prefixRx: /^1\.1\.1\b/i, defaultTitle: "Transact Main" },
+      { code: "1.1.2", prefixRx: /^1\.1\.2\b/i, defaultTitle: "Transact Subsidiaries" },
       { code: "1.2.1", prefixRx: /^1\.2\.1\b/i, defaultTitle: "AC to AA Conversion & Migration" },
       { code: "1.2.2", prefixRx: /^1\.2\.2\b/i, defaultTitle: "MM to AD Data Migration & Extraction" },
       { code: "1.3", prefixRx: /^1\.3\b/i, defaultTitle: "Temenos Payment Hub (TPH) Implementation" },
@@ -1376,7 +1377,7 @@ function openImportScopeFromMainExcelModal() {
     modal.id = "importScopeMainExcelModal";
     modal.className = "modal fade";
     modal.tabIndex = -1;
-    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div><label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label><select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select></div><div><label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label><input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Subsidiary Bank" required /></div><button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-check2-circle me-1"></i>Create Scope in Summary</button></div></div></div>`;
+    modal.innerHTML = `<div class="modal-dialog modal-dialog-centered" style="max-width: 480px;"><div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden"><div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;"><h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-down me-2" style="color: #f2c94c;"></i>Import Scope from Main Excel</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-3 vstack gap-3"><div><label class="form-label small fw-semibold mb-1">Select Scope from Main Excel</label><select id="mainExcelScopePickSelect" class="form-select form-select-sm"></select></div><div><label class="form-label small fw-semibold mb-1">Summary Scope Header Name</label><input type="text" id="mainExcelScopeCustomNameInput" class="form-control form-control-sm fw-semibold" placeholder="e.g. Transact Subsidiaries" required /></div><button type="button" id="confirmImportScopeMainExcelBtn" class="btn btn-sm btn-cbe-primary w-100 fw-semibold rounded-pill py-2"><i class="bi bi-check2-circle me-1"></i>Create Scope in Summary</button></div></div></div>`;
     document.body.appendChild(modal);
   }
   const sel = document.getElementById("mainExcelScopePickSelect");
@@ -1796,7 +1797,7 @@ function renderMilestoneTracker() {
   const chartPlannedSeries = [];
   const chartActualSeries = [];
   (state.milestoneTracker?.scopes || []).forEach((scope, sIdx) => {
-    // Scope Header Row (e.g., Main Bank, Subsidiary Bank)
+    // Scope Header Row (e.g., Transact Main, Transact Subsidiaries)
     const scopeTr = document.createElement("tr");
     scopeTr.className = "ws-mt-scope-row";
     if (editable) {
@@ -1882,12 +1883,8 @@ function renderMilestoneTracker() {
       bodyEl.appendChild(tr);
     });
   });
-  const mainRawRows = state.sheets?.[state.activeSheet] || [];
-  const mainWbsNodes = Array.isArray(mainRawRows) && mainRawRows.length > 0 ? recalculateMainTaskRollups(mainRawRows) : [];
-  const mainRootNode = mainWbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum)) || mainWbsNodes.find((n) => n.level === 0);
-  const hasMainOverall = Boolean(mainRootNode && !isNaN(mainRootNode.planNum) && !isNaN(mainRootNode.actualNum));
-  const overallPlanNum = hasMainOverall ? Number(Number(mainRootNode.planNum).toFixed(2)) : Number(grandPlannedRaw.toFixed(2));
-  const overallActNum = hasMainOverall ? Number(Number(mainRootNode.actualNum).toFixed(2)) : Number(grandActualRaw.toFixed(2));
+  const overallPlanNum = Number(grandPlannedRaw.toFixed(2));
+  const overallActNum = Number(grandActualRaw.toFixed(2));
   const totalPlannedPct = overallPlanNum;
   const totalActualPct = overallActNum;
   const totalDeviationPct = Number((overallPlanNum - overallActNum).toFixed(2));
@@ -2094,11 +2091,14 @@ function renderMilestoneTracker() {
         const sIdx = Number(btn.dataset.delMsS);
         const mIdx = Number(btn.dataset.delMsM);
         const scope = state.milestoneTracker.scopes[sIdx];
-        if (!scope) return;
+        const targetMs = scope?.milestones?.[mIdx];
+        if (!scope || !targetMs) return;
+        if (!confirm(`Warning: Delete milestone "${targetMs.name}" from "${scope.title}"?`)) return;
         scope.milestones.splice(mIdx, 1);
         scope.milestones.forEach((item, idx) => {
           item.sno = idx + 1;
         });
+        _lastMismatchSignature = "";
         saveMilestoneTrackerLocal();
         markUnsaved(true);
         renderMilestoneTracker();
@@ -3173,7 +3173,7 @@ function injectProjectStatusSlideSection() {
       const defaultImpScope =
         state.activeSlideScope && state.activeSlideScope !== "__ALL__"
           ? state.activeSlideScope
-          : file.name.replace(/\.pptx$/i, "").trim() || existingScopes[0] || "Main Bank";
+          : file.name.replace(/\.pptx$/i, "").trim() || existingScopes[0] || "Transact Main";
       const chosenScope = prompt(
         `Extracted ${importedSlides.length} page(s) from "${file.name}".\n\nEnter Scope Name for these slides (existing scopes: ${existingScopes.join(", ")}):`,
         defaultImpScope
@@ -4104,20 +4104,47 @@ function renderProjectSlideDeck() {
     });
     canvasEl.querySelectorAll("[data-krow-idx]").forEach((el) => {
       el.contentEditable = "true";
+      const key = el.dataset.krowKey;
+      const isPctValField = key === "planVal" || key === "actualVal" || key === "devVal";
+      if (isPctValField) {
+        el.addEventListener("focus", () => {
+          const stripped = el.textContent.replace(/%/g, "").trim();
+          const num = parseFloat(stripped);
+          if (stripped === "" || (!isNaN(num) && num === 0)) {
+            el.textContent = "";
+          } else {
+            el.textContent = stripped;
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        });
+      }
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          el.blur();
+        }
+      });
       el.addEventListener("blur", () => {
         const idx = Number(el.dataset.krowIdx);
-        const key = el.dataset.krowKey;
-        if (p.kpiRows[idx] && p.kpiRows[idx][key] !== el.textContent.trim()) {
-          p.kpiRows[idx][key] = el.textContent.trim();
-          p.kpis = {
-            cumPlan: p.kpiRows[0]?.planVal || "0%",
-            cumActual: p.kpiRows[0]?.actualVal || "0%",
-            cumDeviation: p.kpiRows[0]?.devVal || "0%",
-            weeklyPlan: p.kpiRows[p.kpiRows.length - 1]?.planVal || "0%",
-            weeklyActual: p.kpiRows[p.kpiRows.length - 1]?.actualVal || "0%",
-            weeklyDeviation: p.kpiRows[p.kpiRows.length - 1]?.devVal || "0%"
-          };
-          markDraftModified();
+        const targetRow = p.kpiRows[idx];
+        if (!targetRow) return;
+        let nextVal = el.textContent.trim();
+        if (isPctValField && nextVal !== "") {
+          nextVal = formatSlidePctValue(nextVal);
+        }
+        const prevVal = targetRow[key];
+        targetRow[key] = nextVal;
+        if (key === "planVal" || key === "actualVal") {
+          recomputeSlideRowDeviation(targetRow);
+        }
+        syncSlideKpisSummaryFromRows(p);
+        if (prevVal !== nextVal || key === "planVal" || key === "actualVal") {
+          saveSlideDraftLocally(true);
+          renderProjectSlideDeck();
         }
       });
     });
@@ -4639,6 +4666,72 @@ function injectPreparePowerPointButton() {
   updateRolePowerPointButtons();
 }
 /* ==================== 3. DATE PICKER, DURATION & AUTO-CLEAR HELPERS ==================== */
+function formatSlidePctValue(rawVal) {
+  const cleanedStr = String(rawVal ?? "").replace(/%/g, "").trim();
+  if (!cleanedStr) return "";
+  const num = parseFloat(cleanedStr);
+  if (isNaN(num)) return String(rawVal ?? "").trim();
+  return `${formatAtMostTwoDecimals(num)}%`;
+}
+function parseSlideNumberOrNull(rawVal) {
+  const cleanedStr = String(rawVal ?? "").replace(/%/g, "").trim();
+  if (!cleanedStr) return null;
+  const num = parseFloat(cleanedStr);
+  return isNaN(num) ? null : num;
+}
+function recomputeSlideRowDeviation(rowObj) {
+  if (!rowObj || typeof rowObj !== "object") return;
+  const pNum = parseSlideNumberOrNull(rowObj.planVal);
+  const aNum = parseSlideNumberOrNull(rowObj.actualVal);
+  if (pNum !== null && aNum !== null) {
+    const devNum = Number((pNum - aNum).toFixed(2));
+    rowObj.devVal = `${formatAtMostTwoDecimals(devNum)}%`;
+    if (!rowObj.devLabel) rowObj.devLabel = "DEVIATION";
+  }
+}
+function syncSlideKpisSummaryFromRows(slideObj) {
+  if (!slideObj || !Array.isArray(slideObj.kpiRows) || slideObj.kpiRows.length === 0) return;
+  const firstRow = slideObj.kpiRows[0];
+  const lastRow = slideObj.kpiRows[slideObj.kpiRows.length - 1];
+  slideObj.kpis = {
+    cumPlan: firstRow?.planVal || "0%",
+    cumActual: firstRow?.actualVal || "0%",
+    cumDeviation: firstRow?.devVal || "0%",
+    weeklyPlan: lastRow?.planVal || "0%",
+    weeklyActual: lastRow?.actualVal || "0%",
+    weeklyDeviation: lastRow?.devVal || "0%"
+  };
+}
+function getOverallProgramPlanActualForSlides() {
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  let grandPlannedRaw = 0;
+  let grandActualRaw = 0;
+  (state.milestoneTracker?.scopes || []).forEach((scope) => {
+    (scope.milestones || []).forEach((m) => {
+      reconcileMilestoneEffortFromMainExcel(scope.title, m);
+      const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
+      grandPlannedRaw += denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
+      grandActualRaw += denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
+    });
+  });
+  const mainRawRows = state.sheets?.[state.activeSheet] || [];
+  const mainWbsNodes = Array.isArray(mainRawRows) && mainRawRows.length > 0 ? recalculateMainTaskRollups(mainRawRows) : [];
+  const mainRootNode = mainWbsNodes.find((n) => n.level === 0 && !isNaN(n.actualNum)) || mainWbsNodes.find((n) => n.level === 0);
+  const hasMainOverall = Boolean(mainRootNode && !isNaN(mainRootNode.planNum) && !isNaN(mainRootNode.actualNum));
+  const overallPlanNum = hasMainOverall ? Number(Number(mainRootNode.planNum).toFixed(2)) : Number(grandPlannedRaw.toFixed(2));
+  const overallActNum = hasMainOverall ? Number(Number(mainRootNode.actualNum).toFixed(2)) : Number(grandActualRaw.toFixed(2));
+  return { overallPlanNum, overallActNum };
+}
+function applyOverallCumulativeToSlide(slideObj) {
+  if (!slideObj || !Array.isArray(slideObj.kpiRows) || slideObj.kpiRows.length === 0) return;
+  const { overallPlanNum, overallActNum } = getOverallProgramPlanActualForSlides();
+  const cumRow = slideObj.kpiRows.find((r) => /cum/i.test(String(r?.planLabel || ""))) || slideObj.kpiRows[0];
+  if (!cumRow) return;
+  cumRow.planVal = `${formatAtMostTwoDecimals(overallPlanNum)}%`;
+  cumRow.actualVal = `${formatAtMostTwoDecimals(overallActNum)}%`;
+  recomputeSlideRowDeviation(cumRow);
+  syncSlideKpisSummaryFromRows(slideObj);
+}
 function formatAtMostTwoDecimals(val) {
   const num = Number(val);
   if (isNaN(num)) return String(val ?? "");
@@ -4682,7 +4775,8 @@ function formatIsoToMsProjectDate(isoStr) {
 function attachZeroAutoClear(el) {
   el.addEventListener("focus", () => {
     const raw = el.textContent.trim();
-    if (raw === "0" || raw === "0%" || raw === "0.0%") {
+    const num = parseFloat(raw.replace(/%/g, "").trim());
+    if (raw === "" || (!isNaN(num) && num === 0)) {
       el.textContent = "";
     } else {
       const range = document.createRange();
@@ -5436,8 +5530,8 @@ function injectCommentsSection() {
   homeSec.appendChild(card);
   document.getElementById("postCommentForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const authorName = state.user?.name || "Team Member";
-    const authorRole = state.user?.role || "Team Member";
+    const authorName = state.user?.name || "Team";
+    const authorRole = state.user?.role || "Team";
     const text = document.getElementById("commentTextInput").value.trim();
     const wbsRef = document.getElementById("commentWbsRefSelect").value;
     if (!text) return;
@@ -5491,7 +5585,7 @@ function renderCommentsList() {
     return;
   }
   const currentUserName = state.user?.name || "Member";
-  const currentUserRole = state.user?.role || "Team Member";
+  const currentUserRole = state.user?.role || "Team";
   const reactionEmojis = ["👍", "👏", "✅", "⚠️"];
   listEl.innerHTML = "";
   state.comments.forEach((c, idx) => {
@@ -5769,9 +5863,9 @@ function openUserManagementModal() {
               <div class="col-8 col-md-4">
                 <label class="form-label small text-muted fw-semibold mb-1">Assigned Role</label>
                 <select id="newUserRoleSelect" class="form-select form-select-sm">
+                  <option value="Team" selected>Team (View Only)</option>
                   <option value="Manager">Manager (Modify & Approve)</option>
                   <option value="VP">VP / Director (View Only)</option>
-                  <option value="Team Member">Team Member (View Only)</option>
                   <option value="Developer">Developer (Full Admin)</option>
                 </select>
               </div>
@@ -5834,16 +5928,19 @@ function renderUsersRegistryTable() {
   const tbody = document.getElementById("usersRegistryTableBody");
   if (!tbody) return;
   tbody.innerHTML = "";
+  const formatRoleDisplay = (r) => (String(r || "").trim() === "Team Member" ? "Team" : (r || "Team"));
   state.usersRegistry.forEach((u, idx) => {
     const tr = document.createElement("tr");
     const statusBadge = u.mustChangePassword
       ? `<span class="badge text-bg-warning">Default (${DEFAULT_TEMP_PASSWORD})</span>`
       : `<span class="badge text-bg-success">Custom Password Set</span>`;
+    const displayRole = formatRoleDisplay(u.role);
     tr.innerHTML = `
       <td class="fw-semibold">${u.username}</td>
-      <td>${u.role}</td>
+      <td>${displayRole}</td>
       <td>${statusBadge}</td>
-      <td class="d-flex gap-1">
+      <td class="d-flex gap-1 text-nowrap">
+        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-role-idx="${idx}" title="Change role without resetting password">Role</button>
         <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-reset-idx="${idx}" title="Reset to ${DEFAULT_TEMP_PASSWORD}">Reset</button>
         ${
           u.username.toLowerCase() !== "sabona"
@@ -5852,6 +5949,41 @@ function renderUsersRegistryTable() {
         }
       </td>
     `;
+    tr.querySelector("[data-role-idx]")?.addEventListener("click", async () => {
+      const currentRole = formatRoleDisplay(state.usersRegistry[idx].role);
+      const entered = prompt(
+        `Change role for "${u.username}" (existing password will NOT be reset):
+Enter one of: Team, Manager, VP, Developer`,
+        currentRole
+      );
+      if (!entered || !entered.trim()) return;
+      const clean = entered.trim().toLowerCase();
+      let nextRole = null;
+      if (clean === "team" || clean === "team member") nextRole = "Team";
+      else if (clean === "manager") nextRole = "Manager";
+      else if (clean === "vp" || clean === "director" || clean === "vp / director") nextRole = "VP";
+      else if (clean === "developer" || clean === "admin") nextRole = "Developer";
+      if (!nextRole) {
+        alert('Invalid role. Please enter "Team", "Manager", "VP", or "Developer".');
+        return;
+      }
+      if (nextRole === currentRole) return;
+      // Preserve password, mustChangePassword, and passwordUpdatedAt untouched
+      state.usersRegistry[idx].role = nextRole;
+      saveUsersRegistryLocal();
+      if (state.user && state.user.name.trim().toLowerCase() === u.username.trim().toLowerCase()) {
+        state.user.role = nextRole;
+        localStorage.setItem("weeklysync_session", JSON.stringify(state.user));
+        applySessionUI();
+      }
+      markUnsaved(true);
+      renderUsersRegistryTable();
+      try {
+        await publishPortalStateToCloud(state.user?.name || "Sabona");
+        await syncWorkbookToJavaBackend();
+        markUnsaved(false);
+      } catch (_) {}
+    });
     tr.querySelector("[data-reset-idx]")?.addEventListener("click", async () => {
       state.usersRegistry[idx].password = DEFAULT_TEMP_PASSWORD;
       state.usersRegistry[idx].mustChangePassword = true;
@@ -6844,11 +6976,313 @@ function syncAllSummaryMilestonesToMainExcel() {
       const actDiff = Math.abs(calc.actualCompleted - mainAct);
       const sameRoundedPlan = formatAtMostTwoDecimals(calc.plannedCompleted) === formatAtMostTwoDecimals(mainPlan);
       const sameRoundedAct = formatAtMostTwoDecimals(calc.actualCompleted) === formatAtMostTwoDecimals(mainAct);
-      if ((planDiff > 0.05 && !sameRoundedPlan) || (actDiff > 0.05 && !sameRoundedAct)) {
+      if ((planDiff > 0.01 && !sameRoundedPlan) || (actDiff > 0.01 && !sameRoundedAct) || (calc.actualCompleted === 0 && mainAct > 0)) {
         syncSummaryMilestoneToMainExcel(sc.title, ms);
       }
     });
   });
+  // Clear unimported manual % Actual edits on Main Excel leaf rows when syncing to Summary
+  const refreshedNodes = recalculateMainTaskRollups(rawRows);
+  refreshedNodes.forEach((node) => {
+    if (!node || node.hasChildren || !node.row?._actualChangedByEditor) return;
+    const scopeTitle = resolveSpecificSummaryScopeForMainNode(node, refreshedNodes);
+    const matchedMs = (state.milestoneTracker?.scopes || [])
+      .filter((sc) => sc.title.trim().toLowerCase() === scopeTitle.trim().toLowerCase())
+      .flatMap((sc) => sc.milestones || [])
+      .some((ms) => findMatchingMainExcelMilestoneNode(refreshedNodes, scopeTitle, ms.name)?.index === node.parentIndex);
+    if (!matchedMs && node.actualCol) {
+      node.row[node.actualCol] = "0";
+      delete node.row._actualChangedByEditor;
+    }
+  });
+  recalculateMainTaskRollups(rawRows);
+}
+function resolveSpecificSummaryScopeForMainNode(node, wbsNodes) {
+  if (!node) return "Transact Main";
+  const scopeCodes = [
+    { code: "1.1.1", rx: /^1\.1\.1\b/i, scope: "Transact Main" },
+    { code: "1.1.2", rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
+    { code: "1.2.1", rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
+    { code: "1.2.2", rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
+    { code: "1.3", rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
+    { code: "1.4.1", rx: /^1\.4\.1\b/i, scope: "OCP Main" },
+    { code: "1.4.2", rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
+  ];
+  let curIdx = node.index;
+  while (typeof curIdx === "number" && curIdx >= 0 && wbsNodes[curIdx]) {
+    const title = String(wbsNodes[curIdx]?.row?.[wbsNodes[curIdx]?.taskCol] || "").trim();
+    const hit = scopeCodes.find((sc) => sc.rx.test(title));
+    if (hit) {
+      const existingScope = (state.milestoneTracker?.scopes || []).find(
+        (s) => s.title.trim().toLowerCase() === hit.scope.toLowerCase()
+      );
+      return existingScope ? existingScope.title : hit.scope;
+    }
+    curIdx = wbsNodes[curIdx]?.parentIndex ?? -1;
+  }
+  const existingScopes = state.milestoneTracker?.scopes || [];
+  for (const sc of existingScopes) {
+    const scRx = matchSummaryScopeToMainExcelRegex(sc.title);
+    if (scRx) {
+      let pIdx = node.index;
+      while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
+        const t = String(wbsNodes[pIdx]?.row?.[wbsNodes[pIdx]?.taskCol] || "").trim();
+        if (scRx.test(t)) return sc.title;
+        pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
+      }
+    }
+  }
+  return existingScopes[0]?.title || "Transact Main";
+}
+function isMainNodeAlreadyImportedToSummary(node, scopeTitle) {
+  if (!node) return false;
+  const rawTitle = String(node.row?.[node.taskCol] || "").trim();
+  const normNode = normalizeMilestoneLabelForMatch(rawTitle);
+  if (!normNode) return false;
+  const scopes = state.milestoneTracker?.scopes || [];
+  if (!scopeTitle) return false;
+  const cleanScopeLow = String(scopeTitle).trim().toLowerCase();
+  const matchingScopes = scopes.filter((sc) => {
+    const scLow = sc.title.trim().toLowerCase();
+    if (scLow === cleanScopeLow) return true;
+    const scNormA = normalizeMilestoneLabelForMatch(sc.title);
+    const scNormB = normalizeMilestoneLabelForMatch(scopeTitle);
+    return Boolean(scNormA && scNormB && scNormA === scNormB);
+  });
+  if (matchingScopes.length === 0) return false;
+  return matchingScopes.some((sc) =>
+    (sc.milestones || []).some((ms) => {
+      const normMs = normalizeMilestoneLabelForMatch(ms.name);
+      if (!normMs) return false;
+      return normMs === normNode;
+    })
+  );
+}
+function getDefinedMainExcelScopeRoots(wbsNodes) {
+  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
+  const customTitles = getSelectedMainExcelScopeTitles();
+  const roots = [];
+  const seenIdx = new Set();
+  if (customTitles.length > 0) {
+    const lowerSet = new Set(customTitles.map((t) => t.toLowerCase()));
+    wbsNodes.forEach((n) => {
+      const rawT = String(n.row?.[n.taskCol] || "").trim();
+      const cleanT = rawT.replace(/^\d+(?:\.\d+)*\s+/, "").trim();
+      if ((lowerSet.has(rawT.toLowerCase()) || lowerSet.has(cleanT.toLowerCase())) && !seenIdx.has(n.index)) {
+        seenIdx.add(n.index);
+        const matchedExisting = (state.milestoneTracker?.scopes || []).find((sc) => {
+          const a = normalizeMilestoneLabelForMatch(sc.title);
+          const b = normalizeMilestoneLabelForMatch(cleanT || rawT);
+          return sc.title.trim().toLowerCase() === cleanT.toLowerCase() || (a && b && a === b);
+        });
+        roots.push({
+          node: n,
+          scopeTitle: matchedExisting ? matchedExisting.title : (cleanT || rawT)
+        });
+      }
+    });
+    return roots;
+  }
+  const defaultScopeDefs = [
+    { rx: /^1\.1\.1\b/i, scope: "Transact Main" },
+    { rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
+    { rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
+    { rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
+    { rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
+    { rx: /^1\.4\.1\b/i, scope: "OCP Main" },
+    { rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
+  ];
+  defaultScopeDefs.forEach((def) => {
+    const hit = wbsNodes.find((n) => def.rx.test(String(n.row?.[n.taskCol] || "").trim()));
+    if (hit && !seenIdx.has(hit.index)) {
+      seenIdx.add(hit.index);
+      const existingSc = (state.milestoneTracker?.scopes || []).find(
+        (s) => s.title.trim().toLowerCase() === def.scope.toLowerCase()
+      );
+      roots.push({ node: hit, scopeTitle: existingSc ? existingSc.title : def.scope });
+    }
+  });
+  return roots;
+}
+function importMainNodeDirectlyToSummary(mainNodeIndex, targetScopeTitle) {
+  const rawRows = state.sheets?.[state.activeSheet] || [];
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return false;
+  const wbsNodes = recalculateMainTaskRollups(rawRows);
+  let node = wbsNodes[mainNodeIndex];
+  if (!node) return false;
+  // If a deeper descendant under a defined scope was targeted, walk up to the direct child of that scope
+  const scopeRoots = getDefinedMainExcelScopeRoots(wbsNodes);
+  const scopeIndices = new Set(scopeRoots.map((r) => r.node.index));
+  let cur = node;
+  while (typeof cur.parentIndex === "number" && cur.parentIndex >= 0 && wbsNodes[cur.parentIndex]) {
+    if (scopeIndices.has(cur.parentIndex)) {
+      node = cur;
+      break;
+    }
+    cur = wbsNodes[cur.parentIndex];
+  }
+  const cols = Object.keys(rawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
+  const durCol = cols.find((k) => /duration/i.test(k));
+  const startCol = cols.find((k) => /^start/i.test(k));
+  const finishCol = cols.find((k) => /^finish|^end/i.test(k));
+  const scopeTitle = String(targetScopeTitle || "").trim() || resolveSpecificSummaryScopeForMainNode(node, wbsNodes);
+  let scopeObj = (state.milestoneTracker?.scopes || []).find(
+    (s) => s.title.trim().toLowerCase() === scopeTitle.toLowerCase()
+  );
+  if (!scopeObj) {
+    scopeObj = { id: `scope-${Date.now()}`, title: scopeTitle, milestones: [] };
+    state.milestoneTracker.scopes.push(scopeObj);
+  }
+  const rawTitle = String(node.row?.[node.taskCol] || "").trim();
+  const cleanName = rawTitle.replace(/^\d+(?:\.\d+)*\s+/, "").trim() || rawTitle;
+  const normTarget = normalizeMilestoneLabelForMatch(cleanName);
+  const alreadyInScope = (scopeObj.milestones || []).some((m) => {
+    const nm = normalizeMilestoneLabelForMatch(m.name);
+    return nm && normTarget && (nm === normTarget || nm.includes(normTarget) || normTarget.includes(nm));
+  });
+  if (alreadyInScope) return true;
+  const descendants = [];
+  const queue = wbsNodes.filter((c) => c.parentIndex === node.index);
+  while (queue.length > 0) {
+    const curr = queue.shift();
+    descendants.push(curr);
+    wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
+  }
+  const leaves = descendants.filter((d) => !d.hasChildren);
+  const actsCount = leaves.length > 0 ? leaves.length : 1;
+  const startIso = parseMsProjectDateToIso(node.row?.[startCol]) || "2026-10-16";
+  const finishIso = parseMsProjectDateToIso(node.row?.[finishCol]) || startIso;
+  const spanDays = Math.max(1, countWorkingDaysMonToFri(startIso, finishIso)) || Number(node.durDays) || 10;
+  const cutoffIso = resolveFinishSoFarIso(finishIso, finishIso);
+  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const liveOv = Number(state.overallProjectActivityDays);
+  const activeDenom = !isNaN(liveOv) && liveOv > 0 ? liveOv : denom;
+  let actualDayOverride;
+  const effDur = Number(node.durDays) || spanDays;
+  if (Number(node.actualNum || 0) > 0 && activeDenom > 0 && effDur > 0 && actsCount > 0) {
+    const earnedActDays = (Number(node.actualNum) / 100) * activeDenom;
+    const perActDays = earnedActDays / actsCount;
+    const fracOfSpan = Math.min(1, Math.max(0, perActDays / effDur));
+    actualDayOverride = Number((fracOfSpan * spanDays).toFixed(2));
+  }
+  const newMs = {
+    sno: (scopeObj.milestones || []).length + 1,
+    name: cleanName,
+    durationDays: spanDays,
+    activities: actsCount,
+    start: startIso,
+    finish: finishIso,
+    finishSoFar: cutoffIso,
+    today: typeof actualDayOverride === "number" ? addWorkingDaysMonToFri(startIso, Math.round(actualDayOverride)) : cutoffIso
+  };
+  if (typeof actualDayOverride === "number") {
+    newMs.actualDayOverride = actualDayOverride;
+  }
+  reconcileMilestoneEffortFromMainExcel(scopeObj.title, newMs, wbsNodes);
+  scopeObj.milestones.push(newMs);
+  delete node.row._actualChangedByEditor;
+  descendants.forEach((d) => {
+    if (d.row) delete d.row._actualChangedByEditor;
+  });
+  saveMilestoneTrackerLocal();
+  markUnsaved(true);
+  return true;
+}
+function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
+  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
+  const cols = rawRows?.[0] ? Object.keys(rawRows[0]).filter((k) => !String(k).startsWith("_")) : [];
+  const startCol = cols.find((k) => /^start/i.test(k));
+  const cutoffIso = state.milestoneTracker?.pendingPlannedCutoffDate || getEffectiveReportingCutoffIso();
+  const [ry, rm, rd] = cutoffIso.split("-").map(Number);
+  const cutoffDt = new Date(ry || 2026, (rm || 12) - 1, rd || 9);
+  const selectedScopes = getDefinedMainExcelScopeRoots(wbsNodes);
+  const defaultScopeDefs = [
+    { rx: /^1\.1\.1\b/i, scope: "Transact Main" },
+    { rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
+    { rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
+    { rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
+    { rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
+    { rx: /^1\.4\.1\b/i, scope: "OCP Main" },
+    { rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
+  ];
+  const candidateScopes = [...selectedScopes];
+  const seenScopeIdx = new Set(candidateScopes.map((s) => s.node.index));
+  defaultScopeDefs.forEach((def) => {
+    const hit = wbsNodes.find((n) => def.rx.test(String(n.row?.[n.taskCol] || "").trim()));
+    if (hit && !seenScopeIdx.has(hit.index)) {
+      seenScopeIdx.add(hit.index);
+      const matchedExisting = (state.milestoneTracker?.scopes || []).find((sc) => {
+        const a = normalizeMilestoneLabelForMatch(sc.title);
+        const b = normalizeMilestoneLabelForMatch(def.scope);
+        return sc.title.trim().toLowerCase() === def.scope.toLowerCase() || (a && b && a === b);
+      });
+      candidateScopes.push({ node: hit, scopeTitle: matchedExisting ? matchedExisting.title : def.scope });
+    }
+  });
+  const results = [];
+  const seenEntries = new Set();
+  candidateScopes.forEach(({ node: scopeNode, scopeTitle }) => {
+    const firstLevelChildren = wbsNodes.filter((c) => c.parentIndex === scopeNode.index);
+    const hasEditedDescendant = (parentIdx) => {
+      const q = wbsNodes.filter((c) => c.parentIndex === parentIdx);
+      while (q.length > 0) {
+        const cur = q.shift();
+        if (cur.row?._actualChangedByEditor) return true;
+        wbsNodes.filter((c) => c.parentIndex === cur.index).forEach((gc) => q.push(gc));
+      }
+      return false;
+    };
+    if (firstLevelChildren.length === 0) {
+      const entryKey = `${scopeTitle.toLowerCase()}::${scopeNode.index}`;
+      if (seenEntries.has(entryKey)) return;
+      if (isMainNodeAlreadyImportedToSummary(scopeNode, scopeTitle)) return;
+      const rawTitle = String(scopeNode.row?.[scopeNode.taskCol] || "").trim();
+      const manualEdited = Boolean(scopeNode.row?._actualChangedByEditor);
+      const startDt = startCol ? parseMainExcelDate(scopeNode.row?.[startCol]) : null;
+      const startBegunByCalc = Boolean(startDt && startDt <= cutoffDt && Number(scopeNode.planNum || 0) > 0);
+      if (manualEdited || startBegunByCalc) {
+        seenEntries.add(entryKey);
+        results.push({
+          scope: scopeTitle,
+          milestone: rawTitle,
+          mainNodeIndex: scopeNode.index,
+          canDirectImport: true,
+          reason: manualEdited
+            ? `Import to Summary under "${scopeTitle}" (% Actual manually changed in Main Excel)`
+            : `Import to Summary under "${scopeTitle}" (Start reached by Calc % Plan date ${formatUsShortDate(cutoffIso)})`
+        });
+      }
+      return;
+    }
+    firstLevelChildren.forEach((childNode) => {
+      const entryKey = `${scopeTitle.toLowerCase()}::${childNode.index}`;
+      if (seenEntries.has(entryKey)) return;
+      const rawTitle = String(childNode.row?.[childNode.taskCol] || "").trim();
+      if (!rawTitle) return;
+      if (isMainNodeAlreadyImportedToSummary(childNode, scopeTitle)) return;
+      const manualEdited = Boolean(childNode.row?._actualChangedByEditor) || hasEditedDescendant(childNode.index);
+      const hasNonZeroAct = Number(childNode.actualNum || 0) > 0;
+      const grandChildren = wbsNodes.filter((gc) => gc.parentIndex === childNode.index);
+      const firstSub = grandChildren.length > 0 ? grandChildren[0] : childNode;
+      const startDt = startCol
+        ? (parseMainExcelDate(firstSub?.row?.[startCol]) || parseMainExcelDate(childNode.row?.[startCol]))
+        : null;
+      const startBegunByCalc = Boolean(startDt && startDt <= cutoffDt && Number(childNode.planNum || 0) > 0);
+      if (manualEdited || hasNonZeroAct || startBegunByCalc) {
+        seenEntries.add(entryKey);
+        results.push({
+          scope: scopeTitle,
+          milestone: rawTitle,
+          mainNodeIndex: childNode.index,
+          canDirectImport: true,
+          reason: (manualEdited || hasNonZeroAct)
+            ? `Import milestone to Summary under "${scopeTitle}" (% Actual changed)`
+            : `Import to Summary under "${scopeTitle}" (Start reached by Calc % Plan date ${formatUsShortDate(cutoffIso)})`
+        });
+      }
+    });
+  });
+  return results;
 }
 function findSummaryVsMainDiscrepancies() {
   const rawRows = state.sheets[state.activeSheet] || [];
@@ -6904,13 +7338,15 @@ function findSummaryVsMainDiscrepancies() {
   const sumTotalPlan = Number(sumPlanned.toFixed(2));
   const sumTotalAct = Number(sumActual.toFixed(2));
   const overallGap = Math.abs(sumTotalPlan - mainTotalPlan) > 0.05 || Math.abs(sumTotalAct - mainTotalAct) > 0.05;
+  const unimportedAlerts = findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows);
+  const combinedItems = [...unimportedAlerts, ...discrepancies];
   return {
-    hasGap: overallGap || discrepancies.length > 0,
+    hasGap: unimportedAlerts.length > 0 || overallGap || discrepancies.length > 0,
     sumTotalPlan: sumTotalPlan.toFixed(2),
     sumTotalAct: sumTotalAct.toFixed(2),
     mainTotalPlan: mainTotalPlan.toFixed(2),
     mainTotalAct: mainTotalAct.toFixed(2),
-    items: discrepancies
+    items: combinedItems
   };
 }
 let _lastMismatchSignature = "";
@@ -7000,14 +7436,37 @@ function warnManagerIfSummaryMainMismatch(forceShow = false) {
     } else {
       report.items.forEach((it) => {
         const tr = document.createElement("tr");
-        tr.innerHTML = `
-          <td class="fw-semibold text-nowrap">${it.scope}</td>
-          <td>${it.milestone}</td>
-          <td class="text-end fw-bold">${it.sumPlan}%</td>
-          <td class="text-end fw-bold text-danger">${it.mainPlan}%</td>
-          <td class="text-end fw-bold text-success">${it.sumAct}%</td>
-          <td class="text-end fw-bold text-danger">${it.mainAct}%</td>
-        `;
+        if (it.reason) {
+          tr.innerHTML = `
+            <td class="fw-semibold text-nowrap">${it.scope}</td>
+            <td colspan="4" class="text-danger fw-semibold">${it.milestone} — ${it.reason}</td>
+            <td class="text-center text-nowrap">
+              ${it.canDirectImport ? `<button type="button" class="btn btn-sm btn-cbe-primary py-0 px-2 rounded-pill fw-semibold" data-import-main-idx="${it.mainNodeIndex}" data-import-scope="${it.scope}"><i class="bi bi-box-arrow-in-up me-1"></i>Import</button>` : ""}
+            </td>
+          `;
+          const impBtn = tr.querySelector("[data-import-main-idx]");
+          if (impBtn) {
+            impBtn.addEventListener("click", () => {
+              const mIdx = Number(impBtn.dataset.importMainIdx);
+              const targetSc = impBtn.dataset.importScope;
+              if (importMainNodeDirectlyToSummary(mIdx, targetSc)) {
+                _lastMismatchSignature = "";
+                bootstrap.Modal.getInstance(modal)?.hide();
+                renderWorkspace();
+                setTimeout(() => warnManagerIfSummaryMainMismatch(true), 120);
+              }
+            });
+          }
+        } else {
+          tr.innerHTML = `
+            <td class="fw-semibold text-nowrap">${it.scope}</td>
+            <td>${it.milestone}</td>
+            <td class="text-end fw-bold">${it.sumPlan}%</td>
+            <td class="text-end fw-bold text-danger">${it.mainPlan}%</td>
+            <td class="text-end fw-bold text-success">${it.sumAct}%</td>
+            <td class="text-end fw-bold text-danger">${it.mainAct}%</td>
+          `;
+        }
         tbody.appendChild(tr);
       });
     }
@@ -7121,17 +7580,16 @@ function recalculateMainTaskRollups(rawRows) {
     } else if (!isNaN(existingDur) && existingDur > 0) {
       durDays = existingDur;
     }
-    if (typeof node.row._committedPlanPct !== "number" || isNaN(node.row._committedPlanPct)) {
-      const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
-      node.row._committedPlanPct = autoPlan !== null ? autoPlan : (!isNaN(node.planNum) ? Number(node.planNum) : 0);
+    const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
+    if (autoPlan !== null) {
+      node.row._committedPlanPct = autoPlan;
+    } else if (typeof node.row._committedPlanPct !== "number" || isNaN(node.row._committedPlanPct)) {
+      node.row._committedPlanPct = !isNaN(node.planNum) ? Number(node.planNum) : 0;
     }
     const planPct = (typeof node.row._draftPlanPct === "number" && !isNaN(node.row._draftPlanPct))
       ? Number(node.row._draftPlanPct)
       : Number(node.row._committedPlanPct);
     let actualPct = !isNaN(node.actualNum) ? Math.min(100, Math.max(0, node.actualNum)) : 0;
-    if (actualPct >= 90 && planPct >= 99.9) {
-      actualPct = 100;
-    }
     node.durDays = durDays;
     node.planNum = planPct;
     node.actualNum = actualPct;
@@ -7465,9 +7923,10 @@ function renderActiveTable() {
             } else if (state.sheets[state.activeSheet][node.index][col] !== formatted) {
               state.sheets[state.activeSheet][node.index][col] = formatted;
               state.sheets[state.activeSheet][node.index]._actualChangedByEditor = true;
+              _lastMismatchSignature = "";
               markUnsaved(true);
               renderWorkspace();
-              warnManagerIfSummaryMainMismatch(false);
+              warnManagerIfSummaryMainMismatch(true);
             }
           });
         }
@@ -7637,6 +8096,8 @@ function renderActiveTable() {
       delBtn.title = "Delete row";
       delBtn.innerHTML = '<i class="bi bi-trash"></i>';
       delBtn.onclick = () => {
+        const rowTitle = String(node.row?.[node.taskCol] || "this item").trim();
+        if (!confirm(`Warning: Delete "${rowTitle}" from ${state.activeSheet}?`)) return;
         state.sheets[state.activeSheet].splice(node.index, 1);
         markUnsaved(true);
         renderWorkspace();
@@ -8193,10 +8654,16 @@ async function exportExactCbsWorkbookWithDropdowns() {
                 val = !node.hasChildren
                   ? Math.round(node.actualNum)
                   : Number(node.actualNum.toFixed(2));
+                if (/%/.test(String(colName))) {
+                  val = Number(val);
+                }
               } else if (cIdx === planColIdx && !isNaN(node.planNum)) {
                 val = !node.hasChildren
                   ? Math.round(node.planNum)
                   : Number(node.planNum.toFixed(2));
+                if (/%/.test(String(colName))) {
+                  val = Number(val);
+                }
               } else if (/status|variance/i.test(colName) && node.variance !== null && !isNaN(node.variance)) {
                 const absVar = formatAtMostTwoDecimals(Math.abs(node.variance));
                 if (Math.abs(node.variance) >= 0.01 && absVar !== "0") {
