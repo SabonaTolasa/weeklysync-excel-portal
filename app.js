@@ -8331,6 +8331,7 @@ function bindEvents() {
       const gapReport = findSummaryVsMainDiscrepancies();
       if (gapReport.hasGap) {
         const proceed = await new Promise((resolve) => {
+          _lastMismatchSignature = "";
           warnManagerIfSummaryMainMismatch(true);
           const modalEl = document.getElementById("syncMismatchWarningModal");
           const alignBtn = document.getElementById("autoAlignMainToSummaryBtn");
@@ -8346,18 +8347,28 @@ function bindEvents() {
             syncAllSummaryMilestonesToMainExcel();
             markUnsaved(true);
             renderWorkspace();
+            const recheck = findSummaryVsMainDiscrepancies();
+            if (recheck.hasGap) {
+              _lastMismatchSignature = "";
+              warnManagerIfSummaryMainMismatch(true);
+              return;
+            }
             if (modalEl && window.bootstrap) {
               bootstrap.Modal.getInstance(modalEl)?.hide();
             }
             cleanupAndResolve(true);
           };
           const onHidden = () => {
-            cleanupAndResolve(true);
+            const recheck = findSummaryVsMainDiscrepancies();
+            cleanupAndResolve(!recheck.hasGap);
           };
           alignBtn?.addEventListener("click", onAlignClick);
           modalEl?.addEventListener("hidden.bs.modal", onHidden);
         });
-        if (!proceed) return;
+        const finalGapCheck = findSummaryVsMainDiscrepancies();
+        if (!proceed || finalGapCheck.hasGap) {
+          return;
+        }
       }
     }
     btn.disabled = true;
