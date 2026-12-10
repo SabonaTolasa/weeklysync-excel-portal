@@ -1141,9 +1141,6 @@ function applyCalcPlannedDraftForDate(chosenIso) {
   if (state.milestoneTracker) {
     state.milestoneTracker.pendingPlannedCutoffDate = cleanChosen;
   }
-  (state.draftProjectSlides || []).forEach((sl) => {
-    if (sl) delete sl._manualWeekPeriod;
-  });
   // 1) Summary milestones
   (state.milestoneTracker?.scopes || []).forEach((sc) => {
     (sc.milestones || []).forEach((m) => {
@@ -1197,14 +1194,6 @@ function commitPlannedOnSuccessfulPublish(cutoffIso = "") {
   if (state.milestoneTracker) {
     state.milestoneTracker.reportingCutoffDate = preservedCutoff;
   }
-  [...(state.draftProjectSlides || []), ...(state.publishedProjectSlides || [])].forEach((sl) => {
-    if (sl) {
-      delete sl._manualWeekPeriod;
-      applyOverallCumulativeToSlide(sl);
-    }
-  });
-  localStorage.setItem("weeklysync_draft_slides", JSON.stringify(state.draftProjectSlides));
-  localStorage.setItem("weeklysync_published_slides", JSON.stringify(state.publishedProjectSlides));
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const anchorIso = preservedCutoff;
   const [ry, rm, rd] = anchorIso.split("-").map(Number);
@@ -2486,12 +2475,6 @@ async function approveAndPublishSlides() {
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Approving...';
   }
   try {
-    [...(state.draftProjectSlides || [])].forEach((sl) => {
-      if (sl) {
-        delete sl._manualWeekPeriod;
-        applyOverallCumulativeToSlide(sl);
-      }
-    });
     state.publishedProjectSlides = cloneData(state.draftProjectSlides);
     savePublishedSlideScopesList(getDraftSlideScopesList());
     savePublishedScopeStatusesMap(getSevenScopeStatuses(state.draftProjectSlides));
@@ -4070,9 +4053,6 @@ function renderProjectSlideDeck() {
         }
         if (p[field] !== val) {
           p[field] = val;
-          if (field === "weekPeriod") {
-            p._manualWeekPeriod = true;
-          }
           if (field === "statusBanner" || field === "scopeName") {
             if (field === "scopeName") {
               registerCustomSlideScope(val);
@@ -4722,104 +4702,6 @@ function syncSlideKpisSummaryFromRows(slideObj) {
     weeklyDeviation: lastRow?.devVal || "0%"
   };
 }
-function getActiveSlideReportingWindow() {
-  const chosenIso =
-    (state.milestoneTracker?.pendingPlannedCutoffDate && /^\d{4}-\d{2}-\d{2}$/.test(state.milestoneTracker.pendingPlannedCutoffDate))
-      ? state.milestoneTracker.pendingPlannedCutoffDate
-      : getEffectiveReportingCutoffIso();
-  const [ey, em, ed] = chosenIso.split("-").map(Number);
-  const selectedEndDt = new Date(ey || 2026, (em || 12) - 1, ed || 1);
-  // End date for plan calculation steps back to Friday if selected on Sat (6) or Sun (0)
-  const effectiveEndDt = new Date(selectedEndDt);
-  if (effectiveEndDt.getDay() === 6) {
-    effectiveEndDt.setDate(effectiveEndDt.getDate() - 1);
-  } else if (effectiveEndDt.getDay() === 0) {
-    effectiveEndDt.setDate(effectiveEndDt.getDate() - 2);
-  }
-  // Baseline cutoff is 5 Mon–Fri working days earlier than effectiveEndDt
-  const baselineDt = new Date(effectiveEndDt);
-  let remainingWorkDays = 5;
-  while (remainingWorkDays > 0) {
-    baselineDt.setDate(baselineDt.getDate() - 1);
-    const dow = baselineDt.getDay();
-    if (dow >= 1 && dow <= 5) {
-      remainingWorkDays--;
-    }
-  }
-  // Label start date: if the selected date is a weekend (Sat/Sun), step back 7 calendar days so the
-  // literal selected weekend date appears at the end of the label; otherwise use baselineDt (excluded in calc)
-  const isWeekendSelected = selectedEndDt.getDay() === 0 || selectedEndDt.getDay() === 6;
-  const labelStartDt = isWeekendSelected
-    ? new Date(selectedEndDt.getFullYear(), selectedEndDt.getMonth(), selectedEndDt.getDate() - 7)
-    : baselineDt;
-  const labelEndDt = selectedEndDt;
-  const baselineIso = toLocalIsoDate(baselineDt);
-  const effectiveEndIso = toLocalIsoDate(effectiveEndDt);
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const startLabel = `${months[labelStartDt.getMonth()]} ${labelStartDt.getDate()}`;
-  const endLabel = `${months[labelEndDt.getMonth()]} ${labelEndDt.getDate()}, ${labelEndDt.getFullYear()}`;
-  return {
-    startIso: baselineIso,
-    endIso: effectiveEndIso,
-    endDateObj: effectiveEndDt,
-    startDateObj: labelStartDt,
-    periodText: `Weekly ${startLabel} to ${endLabel}`
-  };
-}
-function computeCumulativePlanAtIsoDate(targetIso) {
-  const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const liveOverallActDays = Number(state.overallProjectActivityDays);
-  const activeDenom = !isNaN(liveOverallActDays) && liveOverallActDays > 0 ? liveOverallActDays : denom;
-  const [ty, tm, td] = String(targetIso || "").split("-").map(Number);
-  const targetDt = new Date(ty || 2026, (tm || 12) - 1, td || 1);
-  const mainRawRows = state.sheets?.[state.activeSheet] || [];
-  if (Array.isArray(mainRawRows) && mainRawRows.length > 0) {
-    const wbsNodes = analyzeWbsRows(mainRawRows);
-    const cols = Object.keys(mainRawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
-    const durCol = cols.find((k) => /duration/i.test(k));
-    const startCol = cols.find((k) => /^start/i.test(k));
-    const finishCol = cols.find((k) => /^finish|^end/i.test(k));
-    let totalLeafDur = 0;
-    let totalPlannedAtTarget = 0;
-    wbsNodes.forEach((node) => {
-      if (node.hasChildren) return;
-      const sDt = startCol ? parseMainExcelDate(node.row?.[startCol]) : null;
-      const fDt = finishCol ? parseMainExcelDate(node.row?.[finishCol]) : null;
-      const rawDur = durCol ? parseFloat(String(node.row?.[durCol] || "").replace(/[^0-9.]/g, "")) : NaN;
-      const durDays = (sDt && fDt && fDt >= sDt)
-        ? Math.max(1, countMainExcelWorkDays(sDt, fDt))
-        : (!isNaN(rawDur) && rawDur > 0 ? rawDur : (Number(node.durDays) || 0));
-      const pctAtTarget = calcMainExcelPlannedPct(startCol && node.row?.[startCol], finishCol && node.row?.[finishCol], targetDt);
-      const safePct = pctAtTarget !== null ? pctAtTarget : 0;
-      totalLeafDur += durDays;
-      totalPlannedAtTarget += (durDays * safePct) / 100;
-    });
-    const denomToUse = totalLeafDur > 0 ? totalLeafDur : activeDenom;
-    if (denomToUse > 0) {
-      return Number(((totalPlannedAtTarget / denomToUse) * 100).toFixed(2));
-    }
-  }
-  let grandPlannedRaw = 0;
-  (state.milestoneTracker?.scopes || []).forEach((scope) => {
-    (scope.milestones || []).forEach((m) => {
-      reconcileMilestoneEffortFromMainExcel(scope.title, m);
-      const effFinish = resolveFinishSoFarIso(m.finish, m.finishSoFar, targetIso);
-      const planDay = countWorkingDaysMonToFri(m.start, effFinish);
-      const acts = Number(m.activities) || 0;
-      const isImp = Number(m.effortDaysOverride) > 0;
-      let totPlan;
-      if (isImp) {
-        const fullSpan = Math.max(1, Number(m.durationDays) || Number(m.effortDaysOverride) || 1);
-        const totEff = Number(m.effortDaysOverride) * acts;
-        totPlan = planDay >= fullSpan ? totEff : totEff * Math.max(0, planDay / fullSpan);
-      } else {
-        totPlan = planDay * acts;
-      }
-      grandPlannedRaw += activeDenom > 0 ? (totPlan / activeDenom) * 100 : 0;
-    });
-  });
-  return Number(grandPlannedRaw.toFixed(2));
-}
 function getOverallProgramPlanActualForSlides() {
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   let grandPlannedRaw = 0;
@@ -4828,8 +4710,8 @@ function getOverallProgramPlanActualForSlides() {
     (scope.milestones || []).forEach((m) => {
       reconcileMilestoneEffortFromMainExcel(scope.title, m);
       const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
-      grandPlannedRaw += Number(calc.plannedCompleted.toFixed(2));
-      grandActualRaw += Number(calc.actualCompleted.toFixed(2));
+      grandPlannedRaw += denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
+      grandActualRaw += denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
     });
   });
   const mainRawRows = state.sheets?.[state.activeSheet] || [];
@@ -4838,34 +4720,16 @@ function getOverallProgramPlanActualForSlides() {
   const hasMainOverall = Boolean(mainRootNode && !isNaN(mainRootNode.planNum) && !isNaN(mainRootNode.actualNum));
   const overallPlanNum = hasMainOverall ? Number(Number(mainRootNode.planNum).toFixed(2)) : Number(grandPlannedRaw.toFixed(2));
   const overallActNum = hasMainOverall ? Number(Number(mainRootNode.actualNum).toFixed(2)) : Number(grandActualRaw.toFixed(2));
-  const win = getActiveSlideReportingWindow();
-  const prevWeekCumPlan = computeCumulativePlanAtIsoDate(win.startIso);
-  const weeklyPlanNum = Math.max(0, Number((overallPlanNum - prevWeekCumPlan).toFixed(2)));
-  return {
-    overallPlanNum,
-    overallActNum,
-    prevWeekCumPlan,
-    weeklyPlanNum,
-    periodText: win.periodText
-  };
+  return { overallPlanNum, overallActNum };
 }
 function applyOverallCumulativeToSlide(slideObj) {
   if (!slideObj || !Array.isArray(slideObj.kpiRows) || slideObj.kpiRows.length === 0) return;
-  const { overallPlanNum, overallActNum, weeklyPlanNum, periodText } = getOverallProgramPlanActualForSlides();
-  if (!slideObj._manualWeekPeriod && periodText) {
-    slideObj.weekPeriod = periodText;
-  }
+  const { overallPlanNum, overallActNum } = getOverallProgramPlanActualForSlides();
   const cumRow = slideObj.kpiRows.find((r) => /cum/i.test(String(r?.planLabel || ""))) || slideObj.kpiRows[0];
-  if (cumRow) {
-    cumRow.planVal = `${formatAtMostTwoDecimals(overallPlanNum)}%`;
-    cumRow.actualVal = `${formatAtMostTwoDecimals(overallActNum)}%`;
-    recomputeSlideRowDeviation(cumRow);
-  }
-  const weeklyRow = slideObj.kpiRows.find((r) => /week/i.test(String(r?.planLabel || ""))) || (slideObj.kpiRows.length > 1 ? slideObj.kpiRows[slideObj.kpiRows.length - 1] : null);
-  if (weeklyRow && weeklyRow !== cumRow) {
-    weeklyRow.planVal = `${formatAtMostTwoDecimals(weeklyPlanNum)}%`;
-    recomputeSlideRowDeviation(weeklyRow);
-  }
+  if (!cumRow) return;
+  cumRow.planVal = `${formatAtMostTwoDecimals(overallPlanNum)}%`;
+  cumRow.actualVal = `${formatAtMostTwoDecimals(overallActNum)}%`;
+  recomputeSlideRowDeviation(cumRow);
   syncSlideKpisSummaryFromRows(slideObj);
 }
 function formatAtMostTwoDecimals(val) {
@@ -7572,12 +7436,12 @@ function warnManagerIfSummaryMainMismatch(forceShow = false) {
     } else {
       report.items.forEach((it) => {
         const tr = document.createElement("tr");
-        if (it.canDirectImport) {
+        if (it.reason) {
           tr.innerHTML = `
             <td class="fw-semibold text-nowrap">${it.scope}</td>
             <td colspan="4" class="text-danger fw-semibold">${it.milestone} — ${it.reason}</td>
             <td class="text-center text-nowrap">
-              <button type="button" class="btn btn-sm btn-cbe-primary py-0 px-2 rounded-pill fw-semibold" data-import-main-idx="${it.mainNodeIndex}" data-import-scope="${it.scope}"><i class="bi bi-box-arrow-in-up me-1"></i>Import</button>
+              ${it.canDirectImport ? `<button type="button" class="btn btn-sm btn-cbe-primary py-0 px-2 rounded-pill fw-semibold" data-import-main-idx="${it.mainNodeIndex}" data-import-scope="${it.scope}"><i class="bi bi-box-arrow-in-up me-1"></i>Import</button>` : ""}
             </td>
           `;
           const impBtn = tr.querySelector("[data-import-main-idx]");
@@ -7793,59 +7657,17 @@ function recalculateMainTaskRollups(rawRows) {
     }
     const fallbackDenom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
     const activeRollupDenom = overallActivityDays > 0 ? overallActivityDays : fallbackDenom;
-    let planShare = activeRollupDenom > 0 ? (sumPlannedDays / activeRollupDenom) * 100 : 0;
+    const planShare = activeRollupDenom > 0 ? (sumPlannedDays / activeRollupDenom) * 100 : 0;
     const actualShare = activeRollupDenom > 0 ? (sumActualDays / activeRollupDenom) * 100 : 0;
-    // If this parent node corresponds to a Summary milestone, use the milestone-level % Planned calculation
-    const matchedSummaryEntry = (() => {
-      for (const sc of (state.milestoneTracker?.scopes || [])) {
-        for (const ms of (sc.milestones || [])) {
-          const mNorm = normalizeMilestoneLabelForMatch(ms.name);
-          const nNorm = normalizeMilestoneLabelForMatch(node.row?.[node.taskCol]);
-          if (mNorm && nNorm && (mNorm === nNorm || nNorm.includes(mNorm) || mNorm.includes(nNorm))) {
-            const scRx = matchSummaryScopeToMainExcelRegex(sc.title);
-            if (!scRx) return { sc, ms };
-            let pIdx = node.parentIndex;
-            while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
-              if (scRx.test(String(wbsNodes[pIdx]?.row?.[wbsNodes[pIdx]?.taskCol] || "").trim())) {
-                return { sc, ms };
-              }
-              pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
-            }
-          }
-        }
-      }
-      return null;
-    })();
-    if (matchedSummaryEntry) {
-      const { sc, ms } = matchedSummaryEntry;
-      const anchorIso = getEffectiveReportingCutoffIso();
-      const effFinish = ms._draftFinishSoFar || resolveFinishSoFarIso(ms.finish, ms.finishSoFar, anchorIso);
-      const pDay = countWorkingDaysMonToFri(ms.start, effFinish);
-      const acts = Number(ms.activities) || leafDescendants.length || 1;
-      const effPerAct = Number(ms.effortDaysOverride) > 0 ? Number(ms.effortDaysOverride) : (totalActDaysUnderParent > 0 ? totalActDaysUnderParent / acts : (Number(ms.durationDays) || 0));
-      const totEff = effPerAct * acts;
-      const spanDays = Math.max(1, Number(ms.durationDays) || effPerAct || 1);
-      const totPlan = Number(ms.effortDaysOverride) > 0
-        ? (pDay >= spanDays ? totEff : totEff * Math.max(0, pDay / spanDays))
-        : (pDay * acts);
-      planShare = activeRollupDenom > 0 ? (totPlan / activeRollupDenom) * 100 : 0;
-    }
     node.planNum = planShare;
     node.actualNum = actualShare;
     node.variance = actualShare - planShare;
     if (node.planCol) node.row[node.planCol] = String(planShare);
     if (node.actualCol) node.row[node.actualCol] = String(actualShare);
   }
-  // Ensure leaf nodes that are completed/past finish with cutoff >= finish reflect 100%
+  // Ensure leaf nodes that are 100% planned and >= 90% actual reflect 100% leaf completion
   wbsNodes.forEach((node) => {
-    if (node.hasChildren) return;
-    const fDt = finishCol ? parseMainExcelDate(node.row[finishCol]) : null;
-    if (node.actualNum >= 99.99 && fDt && today >= fDt) {
-      node.planNum = 100;
-      node.plannedActDays = node.durDays;
-      if (node.planCol) node.row[node.planCol] = "100";
-    }
-    if (node.planNum >= 99.9 && node.actualNum >= 90) {
+    if (!node.hasChildren && node.planNum >= 99.9 && node.actualNum >= 90) {
       node.actualNum = 100;
       node.actualActDays = node.durDays;
       node.variance = Number((100 - node.planNum).toFixed(2));
@@ -8509,7 +8331,6 @@ function bindEvents() {
       const gapReport = findSummaryVsMainDiscrepancies();
       if (gapReport.hasGap) {
         const proceed = await new Promise((resolve) => {
-          _lastMismatchSignature = "";
           warnManagerIfSummaryMainMismatch(true);
           const modalEl = document.getElementById("syncMismatchWarningModal");
           const alignBtn = document.getElementById("autoAlignMainToSummaryBtn");
@@ -8525,28 +8346,18 @@ function bindEvents() {
             syncAllSummaryMilestonesToMainExcel();
             markUnsaved(true);
             renderWorkspace();
-            const recheck = findSummaryVsMainDiscrepancies();
-            if (recheck.hasGap) {
-              _lastMismatchSignature = "";
-              warnManagerIfSummaryMainMismatch(true);
-              return;
-            }
             if (modalEl && window.bootstrap) {
               bootstrap.Modal.getInstance(modalEl)?.hide();
             }
             cleanupAndResolve(true);
           };
           const onHidden = () => {
-            const recheck = findSummaryVsMainDiscrepancies();
-            cleanupAndResolve(!recheck.hasGap);
+            cleanupAndResolve(true);
           };
           alignBtn?.addEventListener("click", onAlignClick);
           modalEl?.addEventListener("hidden.bs.modal", onHidden);
         });
-        const finalGapCheck = findSummaryVsMainDiscrepancies();
-        if (!proceed || finalGapCheck.hasGap) {
-          return;
-        }
+        if (!proceed) return;
       }
     }
     btn.disabled = true;
@@ -8574,12 +8385,6 @@ function bindEvents() {
         console.warn("Java backend sync waking up:", apiErr);
       }
       if (synced) {
-        [...(state.draftProjectSlides || []), ...(state.publishedProjectSlides || [])].forEach((sl) => {
-          if (sl) {
-            delete sl._manualWeekPeriod;
-            applyOverallCumulativeToSlide(sl);
-          }
-        });
         commitPlannedOnSuccessfulPublish(toLocalIsoDate(new Date(updatedAt)));
         renderMilestoneTracker();
         renderWorkspace();
