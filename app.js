@@ -2103,9 +2103,30 @@ function renderMilestoneTracker() {
             const num = parseFloat(raw.replace(/[^0-9.]/g, ""));
             if (!isNaN(num)) {
               const cleanDays = Math.max(0, num);
+              const acts = Math.max(1, Number(ms.activities) || 1);
+              const isImp = Number(ms.effortDaysOverride) > 0;
+              const effPerAct = isImp ? Number(ms.effortDaysOverride) : (Number(ms.durationDays) || 0);
+              const maxEffort = effPerAct * acts;
+              let proposedTotActual;
+              if (isImp) {
+                const spanDays = Math.max(1, Number(ms.durationDays) || effPerAct || 1);
+                proposedTotActual = maxEffort * Math.max(0, cleanDays / spanDays);
+              } else {
+                proposedTotActual = cleanDays * acts;
+              }
+              if (proposedTotActual > maxEffort + 1e-6) {
+                const maxAllowedDays = isImp
+                  ? Math.max(1, Number(ms.durationDays) || effPerAct || 1)
+                  : (effPerAct || 0);
+                alert(
+                  `Rejected: Actual Day (${cleanDays}) would make Total Actual (${Number(proposedTotActual.toFixed(2))}) greater than Effort (${Number(maxEffort.toFixed(2))}). Max Actual Day is ${maxAllowedDays}.`
+                );
+                renderMilestoneTracker();
+                return;
+              }
               ms[key] = cleanDays;
               if (ms.start) {
-                ms.today = addWorkingDaysMonToFri(ms.start, cleanDays);
+                ms.today = addWorkingDaysMonToFri(ms.start, Math.round(cleanDays));
               }
             }
           }
@@ -2121,14 +2142,28 @@ function renderMilestoneTracker() {
             const effPerAct = isImp ? Number(ms.effortDaysOverride) : (Number(ms.durationDays) || 1);
             const actDenom = (isImp && !isNaN(liveOv) && liveOv > 0) ? liveOv : denom;
             if (!isNaN(pctNum) && acts > 0) {
+              const maxEffort = effPerAct * acts;
               let nextActualDays;
+              let proposedTotActual;
               if (isImp) {
                 const spanDays = Math.max(1, Number(ms.durationDays) || effPerAct || 1);
                 const totEff = Math.max(1, effPerAct * acts);
                 const targetActEffort = (pctNum / 100) * actDenom;
                 nextActualDays = Number(Math.max(0, (targetActEffort / totEff) * spanDays).toFixed(2));
+                proposedTotActual = maxEffort * Math.max(0, nextActualDays / spanDays);
               } else {
                 nextActualDays = Number(Math.max(0, (pctNum / 100) * actDenom / acts).toFixed(2));
+                proposedTotActual = nextActualDays * acts;
+              }
+              if (proposedTotActual > maxEffort + 1e-6) {
+                const maxAllowedDays = isImp
+                  ? Math.max(1, Number(ms.durationDays) || effPerAct || 1)
+                  : (effPerAct || 0);
+                alert(
+                  `Rejected: % Actual (${pctNum}%) would make Total Actual (${Number(proposedTotActual.toFixed(2))}) greater than Effort (${Number(maxEffort.toFixed(2))}). Max Actual Day is ${maxAllowedDays}.`
+                );
+                renderMilestoneTracker();
+                return;
               }
               ms.actualDayOverride = nextActualDays;
               if (ms.start) {
