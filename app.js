@@ -6799,6 +6799,7 @@ function capturePublishedSnapshot() {
   };
 }
 function markUnsaved(flag) {
+  invalidateRollupCache();
   state.hasUnsavedChanges = flag;
   const discardBtn = document.getElementById("discardWorkspaceChangesBtn");
   if (discardBtn) {
@@ -7790,7 +7791,18 @@ function distributeValueToLeafSubActivities(parentNode, allNodes, colName, targe
   });
   return true;
 }
+let _rollupCache = { rowsRef: null, sig: "", nodes: null };
+function invalidateRollupCache() {
+  _rollupCache = { rowsRef: null, sig: "", nodes: null };
+}
 function recalculateMainTaskRollups(rawRows) {
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return analyzeWbsRows(rawRows);
+  const trackerSig = `${getEffectiveReportingCutoffIso()}|${state.milestoneTracker?.pendingPlannedCutoffDate || ""}|${(state.milestoneTracker?.scopes || []).map((s) => `${s.title}:${(s.milestones || []).map((m) => `${m.name}:${m.start}:${m.finish}:${m.finishSoFar}:${m.today}:${m.actualDayOverride ?? ""}:${m.durationDays}:${m.activities}:${m.effortDaysOverride ?? ""}`).join(";")}`).join("|")}`;
+  const rowEditSig = rawRows.map((r) => `${r?._draftPlanPct ?? ""}:${r?._committedPlanPct ?? ""}:${r?._actualChangedByEditor ? 1 : 0}:${Object.values(r || {}).join("")}`).join("");
+  const fullSig = `${trackerSig}##${rowEditSig}`;
+  if (_rollupCache.rowsRef === rawRows && _rollupCache.sig === fullSig && Array.isArray(_rollupCache.nodes)) {
+    return _rollupCache.nodes;
+  }
   const wbsNodes = analyzeWbsRows(rawRows);
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return wbsNodes;
   const cols = Object.keys(rawRows[0] || {}).filter((k) => !String(k).startsWith("_"));
@@ -7834,17 +7846,28 @@ function recalculateMainTaskRollups(rawRows) {
     overallActivityDays += durDays;
   });
   state.overallProjectActivityDays = overallActivityDays;
+  const childrenMap = new Map();
+  wbsNodes.forEach((n) => {
+    const pIdx = typeof n.parentIndex === "number" ? n.parentIndex : -1;
+    if (!childrenMap.has(pIdx)) childrenMap.set(pIdx, []);
+    childrenMap.get(pIdx).push(n);
+  });
+  const resolvedSummaryScopes = (state.milestoneTracker?.scopes || []).map((sc) => ({
+    sc,
+    scRoot: resolveMainExcelScopeRootNode(wbsNodes, sc)
+  }));
   // Step 2: Bottom-up parent & activity-with-subactivities rollups
   for (let i = wbsNodes.length - 1; i >= 0; i--) {
     const node = wbsNodes[i];
     if (!node.hasChildren) continue;
-    const directChildren = wbsNodes.filter((c) => c.parentIndex === i);
+    const directChildren = childrenMap.get(i) || [];
     const descendants = [];
     const queue = [...directChildren];
     while (queue.length > 0) {
       const curr = queue.shift();
       descendants.push(curr);
-      wbsNodes.filter((c) => c.parentIndex === curr.index).forEach((gc) => queue.push(gc));
+      const gcs = childrenMap.get(curr.index);
+      if (gcs && gcs.length > 0) queue.push(...gcs);
     }
     const leafDescendants = descendants.filter((d) => !d.hasChildren);
     const hasSubActivities = leafDescendants.length > 0;
@@ -7894,8 +7917,7 @@ function recalculateMainTaskRollups(rawRows) {
     const actualShare = activeRollupDenom > 0 ? (sumActualDays / activeRollupDenom) * 100 : 0;
     // Align matched Summary milestone planned share so Summary and Main Excel show the same % Planned
     const matchedSummaryEntry = (() => {
-      for (const sc of (state.milestoneTracker?.scopes || [])) {
-        const scRoot = resolveMainExcelScopeRootNode(wbsNodes, sc);
+      for (const { sc, scRoot } of resolvedSummaryScopes) {
         if (!scRoot) continue;
         let underScope = false;
         let pIdx = node.parentIndex;
@@ -7952,6 +7974,7 @@ function recalculateMainTaskRollups(rawRows) {
       if (node.actualCol) node.row[node.actualCol] = "100";
     }
   });
+  _rollupCache = { rowsRef: rawRows, sig: fullSig, nodes: wbsNodes };
   return wbsNodes;
 }
 let _defaultCollapsedSheets = new Set();
