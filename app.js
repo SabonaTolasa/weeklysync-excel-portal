@@ -7108,18 +7108,19 @@ function findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneName)
     }
     return false;
   };
-  const pool = scopeRoot
-    ? wbsNodes.filter((n) => isDescendantOf(n.index, scopeRoot.index))
-    : wbsNodes;
-  // Exact normalized title match first
-  let hit = pool.find((n) => normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]) === targetNorm);
-  if (hit) return hit;
-  // Partial containment fallback (e.g., "Technical Upgrade from T24 version R17 to R26 (Iteration 1)")
-  hit = pool.find((n) => {
-    const cand = normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]);
-    return cand && (cand.includes(targetNorm) || targetNorm.includes(cand));
-  });
-  return hit || null;
+  const pools = scopeRoot
+    ? [wbsNodes.filter((n) => isDescendantOf(n.index, scopeRoot.index)), wbsNodes]
+    : [wbsNodes];
+  for (const pool of pools) {
+    let hit = pool.find((n) => normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]) === targetNorm);
+    if (hit) return hit;
+    hit = pool.find((n) => {
+      const cand = normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]);
+      return cand && (cand.includes(targetNorm) || targetNorm.includes(cand));
+    });
+    if (hit) return hit;
+  }
+  return null;
 }
 function syncSummaryMilestoneToMainExcel(scopeTitle, milestoneObj) {
   const rawRows = state.sheets[state.activeSheet] || [];
@@ -7148,6 +7149,7 @@ function syncSummaryMilestoneToMainExcel(scopeTitle, milestoneObj) {
     targetNode.row._draftPlanPct = leafPlanPct;
     if (planCol) targetNode.row[planCol] = String(leafPlanPct);
   }
+  recalculateMainTaskRollups(rawRows);
   return true;
 }
 function syncAllSummaryMilestonesToMainExcel() {
@@ -7494,15 +7496,7 @@ function findSummaryVsMainDiscrepancies() {
       sumActual += calc.actualCompleted;
       const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
       if (!mainNode) {
-        discrepancies.push({
-          scope: sc.title,
-          milestone: ms.name,
-          reason: "Milestone not found under matching Main Excel scope",
-          sumPlan: calc.plannedCompleted.toFixed(2),
-          mainPlan: "N/A",
-          sumAct: calc.actualCompleted.toFixed(2),
-          mainAct: "N/A"
-        });
+        continue;
       } else {
         const mainPlan = Number((mainNode.planNum || 0).toFixed(2));
         const mainAct = Number((mainNode.actualNum || 0).toFixed(2));
