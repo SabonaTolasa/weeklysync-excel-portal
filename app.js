@@ -7211,16 +7211,28 @@ function syncAllSummaryMilestonesToMainExcel() {
       }
     });
   });
-  // Clear unimported manual % Actual edits on Main Excel leaf rows when syncing to Summary
+  // Clear % Actual on any Main Excel leaf rows not covered by a milestone in Summary
   const refreshedNodes = recalculateMainTaskRollups(rawRows);
+  const coveredLeafIndices = new Set();
+  (state.milestoneTracker?.scopes || []).forEach((sc) => {
+    (sc.milestones || []).forEach((ms) => {
+      const mNode = findMatchingMainExcelMilestoneNode(refreshedNodes, sc.title, ms.name);
+      if (!mNode) return;
+      if (!mNode.hasChildren) {
+        coveredLeafIndices.add(mNode.index);
+        return;
+      }
+      const q = refreshedNodes.filter((c) => c.parentIndex === mNode.index);
+      while (q.length > 0) {
+        const cur = q.shift();
+        if (!cur.hasChildren) coveredLeafIndices.add(cur.index);
+        refreshedNodes.filter((c) => c.parentIndex === cur.index).forEach((gc) => q.push(gc));
+      }
+    });
+  });
   refreshedNodes.forEach((node) => {
-    if (!node || node.hasChildren || !node.row?._actualChangedByEditor) return;
-    const scopeTitle = resolveSpecificSummaryScopeForMainNode(node, refreshedNodes);
-    const matchedMs = (state.milestoneTracker?.scopes || [])
-      .filter((sc) => sc.title.trim().toLowerCase() === scopeTitle.trim().toLowerCase())
-      .flatMap((sc) => sc.milestones || [])
-      .some((ms) => findMatchingMainExcelMilestoneNode(refreshedNodes, scopeTitle, ms.name)?.index === node.parentIndex);
-    if (!matchedMs && node.actualCol) {
+    if (!node || node.hasChildren) return;
+    if (!coveredLeafIndices.has(node.index) && node.actualCol) {
       node.row[node.actualCol] = "0";
       delete node.row._actualChangedByEditor;
     }
@@ -7522,7 +7534,44 @@ function findSummaryVsMainDiscrepancies() {
   const sumTotalAct = Number(sumActual.toFixed(2));
   const overallGap = Math.abs(sumTotalAct - mainTotalAct) > 0.05 || (discrepancies.length > 0 && Math.abs(sumTotalPlan - mainTotalPlan) > 0.05);
   const unimportedAlerts = findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows);
-  const combinedItems = [...unimportedAlerts, ...discrepancies];
+  const coveredLeafSet = new Set();
+  (state.milestoneTracker?.scopes || []).forEach((sc) => {
+    (sc.milestones || []).forEach((ms) => {
+      const mNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
+      if (!mNode) return;
+      if (!mNode.hasChildren) {
+        coveredLeafSet.add(mNode.index);
+        return;
+      }
+      const q = wbsNodes.filter((c) => c.parentIndex === mNode.index);
+      while (q.length > 0) {
+        const cur = q.shift();
+        if (!cur.hasChildren) coveredLeafSet.add(cur.index);
+        wbsNodes.filter((c) => c.parentIndex === cur.index).forEach((gc) => q.push(gc));
+      }
+    });
+  });
+  const orphanMilestones = new Map();
+  wbsNodes.forEach((node) => {
+    if (!node || node.hasChildren || coveredLeafSet.has(node.index)) return;
+    if (Number(node.actualNum || 0) <= 0) return;
+    const msNode = (typeof node.parentIndex === "number" && node.parentIndex >= 0 && wbsNodes[node.parentIndex])
+      ? wbsNodes[node.parentIndex]
+      : node;
+    if (orphanMilestones.has(msNode.index)) return;
+    const scTitle = resolveSpecificSummaryScopeForMainNode(msNode, wbsNodes) || "Unassigned Scope";
+    const msTitle = String(msNode.row?.[msNode.taskCol] || "").trim();
+    if (!msTitle) return;
+    if (unimportedAlerts.some((u) => u.mainNodeIndex === msNode.index)) return;
+    orphanMilestones.set(msNode.index, {
+      scope: scTitle,
+      milestone: msTitle,
+      mainNodeIndex: msNode.index,
+      canDirectImport: true,
+      reason: `Has ${Number(msNode.actualNum || 0).toFixed(2)}% Actual in Main Excel but is not in Summary`
+    });
+  });
+  const combinedItems = [...unimportedAlerts, ...Array.from(orphanMilestones.values()), ...discrepancies];
   return {
     hasGap: unimportedAlerts.length > 0 || overallGap || discrepancies.length > 0,
     sumTotalPlan: sumTotalPlan.toFixed(2),
