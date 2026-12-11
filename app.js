@@ -3904,8 +3904,9 @@ function renderProjectSlideDeck() {
         </div>
         ${(() => {
           const allExt = p.extraTables || [];
-          const firstExt = allExt[0] || null;
-          const remainingExt = allExt.slice(1);
+          const showWeekly = !p._weeklyActivitiesDeleted;
+          const totalTablesCount = (showWeekly ? 1 : 0) + allExt.length;
+          const canDeleteAnyTable = totalTablesCount > 1;
           const renderExtCard = (tblObj, tIdx) => `
             <div class="p-2 px-3 rounded border bg-light" data-ext-table-box="${tIdx}">
               <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
@@ -3915,7 +3916,7 @@ function renderProjectSlideDeck() {
                     ? `<div class="d-flex flex-wrap align-items-center gap-1">
                         <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-ext-add-row="${tIdx}">+ Row</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-ext-add-col="${tIdx}">+ Col</button>
-                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-ext-del-tbl="${tIdx}" title="Delete table"><i class="bi bi-trash"></i></button>
+                        ${canDeleteAnyTable ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-ext-del-tbl="${tIdx}" title="Delete table"><i class="bi bi-trash"></i></button>` : ""}
                       </div>`
                     : ""
                 }
@@ -3950,71 +3951,88 @@ function renderProjectSlideDeck() {
               </div>
             </div>
           `;
-          const rightSideHtml = firstExt
-            ? renderExtCard(firstExt, 0)
-            : (editable
-                ? `<div class="p-3 rounded border bg-light d-flex flex-column align-items-center justify-content-center text-center" style="min-height: 170px;">
-                    <div class="small text-muted mb-2">Add a table beside Weekly Activities</div>
-                    <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" id="addExtraSlideTableBtn">
-                      <i class="bi bi-table"></i> + Add Table
-                    </button>
-                  </div>`
-                : "");
-          const moreTablesHtml = remainingExt.length > 0
-            ? `<div id="slideExtraTablesWrap" class="mb-3 vstack gap-3">
-                ${remainingExt.map((tblObj, idx) => renderExtCard(tblObj, idx + 1)).join("")}
+          const renderWeeklyCard = () => `
+            <div>
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <h6 class="fw-bold mb-0" style="color: #d96b00;" data-slide-field="weeklyActivitiesHeading">${p.weeklyActivitiesHeading || "WEEKLY ACTIVITIES"}</h6>
+                <div class="d-flex align-items-center gap-1">
+                  ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addExtraSlideTableBtn"><i class="bi bi-table"></i> + Add Table</button>` : ""}
+                  ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addPlannedActBtn">+ Add Row</button>` : ""}
+                  ${editable && canDeleteAnyTable ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" id="deleteWeeklyActivitiesBtn" title="Delete Weekly Activities table"><i class="bi bi-trash"></i></button>` : ""}
+                </div>
+              </div>
+              <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
+                <thead style="background-color: #6f1d6c; color: #ffffff;">
+                  <tr>
+                    <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActivity">${p.planColActivity || "PLANNED ACTIVITIES"}</th>
+                    <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColWeight">${p.planColWeight || "WEIGHT"}</th>
+                    <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActual">${p.planColActual || "ACTUAL"}</th>
+                    <th class="py-2" style="width: 108px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColRemark">${p.planColRemark || "REMARK"}</th>
+                    ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${paddedPlanned
+                    .map(
+                      (row, i) => `
+                    <tr style="height: 36px;">
+                      <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
+                      <td class="text-center" data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
+                      <td class="text-center" data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
+                      <td data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
+                      ${
+                        editable
+                          ? `<td class="text-center">${
+                              i < p.plannedActivities.length
+                                ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-plan="${i}"><i class="bi bi-trash"></i></button>`
+                                : ""
+                            }</td>`
+                          : ""
+                      }
+                    </tr>`
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+          const topSlots = [];
+          if (showWeekly) {
+            topSlots.push(renderWeeklyCard());
+          }
+          if (allExt[0]) {
+            topSlots.push(`<div>${renderExtCard(allExt[0], 0)}</div>`);
+          } else if (editable) {
+            topSlots.push(`
+              <div class="p-3 rounded border bg-light d-flex flex-column align-items-center justify-content-center text-center" style="min-height: 170px;">
+                <div class="small text-muted mb-2">Add a table beside Weekly Activities</div>
+                <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" id="addExtraSlideTableBtn">
+                  <i class="bi bi-table"></i> + Add Table
+                </button>
+              </div>
+            `);
+          }
+          const remainingExt = allExt.slice(1);
+          const pairedExtraRows = [];
+          for (let k = 0; k < remainingExt.length; k += 2) {
+            const pair = remainingExt.slice(k, k + 2);
+            pairedExtraRows.push(`
+              <div style="display: grid; grid-template-columns: repeat(${pair.length}, minmax(0, 1fr)); gap: 0.9rem; align-items: start;">
+                ${pair.map((tblObj, pIdx) => renderExtCard(tblObj, k + 1 + pIdx)).join("")}
+              </div>
+            `);
+          }
+          const topGridHtml = topSlots.length > 0
+            ? `<div class="mb-3" style="display: grid; grid-template-columns: repeat(${topSlots.length}, minmax(0, 1fr)); gap: 0.9rem; align-items: start;">
+                ${topSlots.join("")}
               </div>`
             : "";
-          return `
-            <div class="ws-slide-tables-grid mb-3">
-              <div>
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <h6 class="fw-bold mb-0" style="color: #d96b00;">WEEKLY ACTIVITIES</h6>
-                  <div class="d-flex align-items-center gap-1">
-                    ${editable && firstExt ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addExtraSlideTableBtn"><i class="bi bi-table"></i> + Add Table</button>` : ""}
-                    ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addPlannedActBtn">+ Add Row</button>` : ""}
-                  </div>
-                </div>
-                <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
-                  <thead style="background-color: #6f1d6c; color: #ffffff;">
-                    <tr>
-                      <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActivity">${p.planColActivity || "PLANNED ACTIVITIES"}</th>
-                      <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColWeight">${p.planColWeight || "WEIGHT"}</th>
-                      <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActual">${p.planColActual || "ACTUAL"}</th>
-                      <th class="py-2" style="width: 108px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColRemark">${p.planColRemark || "REMARK"}</th>
-                      ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${paddedPlanned
-                      .map(
-                        (row, i) => `
-                      <tr style="height: 36px;">
-                        <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
-                        <td class="text-center" data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
-                        <td class="text-center" data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
-                        <td data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
-                        ${
-                          editable
-                            ? `<td class="text-center">${
-                                i < p.plannedActivities.length
-                                  ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-plan="${i}"><i class="bi bi-trash"></i></button>`
-                                  : ""
-                              }</td>`
-                            : ""
-                        }
-                      </tr>`
-                      )
-                      .join("")}
-                  </tbody>
-                </table>
-              </div>
-              <div>
-                ${rightSideHtml}
-              </div>
-            </div>
-            ${moreTablesHtml}
-          `;
+          const moreTablesHtml = pairedExtraRows.length > 0
+            ? `<div id="slideExtraTablesWrap" class="mb-3 vstack gap-3">
+                ${pairedExtraRows.join("")}
+              </div>`
+            : "";
+          return `${topGridHtml}${moreTablesHtml}`;
         })()}
         ${(() => {
           const baseCards = [
@@ -4502,6 +4520,17 @@ function renderProjectSlideDeck() {
         saveSlideDraftLocally(true);
         renderProjectSlideDeck();
       });
+    });
+    document.getElementById("deleteWeeklyActivitiesBtn")?.addEventListener("click", () => {
+      const totalTables = (p._weeklyActivitiesDeleted ? 0 : 1) + (p.extraTables?.length || 0);
+      if (totalTables <= 1) {
+        alert("At least one table must remain on the slide.");
+        return;
+      }
+      if (!confirm(`Delete "${p.weeklyActivitiesHeading || "WEEKLY ACTIVITIES"}" table?`)) return;
+      p._weeklyActivitiesDeleted = true;
+      saveSlideDraftLocally(true);
+      renderProjectSlideDeck();
     });
     canvasEl.querySelectorAll("[data-ext-del-tbl]").forEach((btn) => {
       btn.addEventListener("click", () => {
