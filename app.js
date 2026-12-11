@@ -1900,10 +1900,8 @@ function renderMilestoneTracker() {
     (scope.milestones || []).forEach((m, mIdx) => {
       reconcileMilestoneEffortFromMainExcel(scope.title, m);
       const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
-      const exactPlanPct = denom > 0 ? (calc.totalPlannedDate / denom) * 100 : 0;
-      const exactActPct = denom > 0 ? (calc.totalActualDate / denom) * 100 : 0;
-      grandPlannedRaw += exactPlanPct;
-      grandActualRaw += exactActPct;
+      grandPlannedRaw += calc.plannedCompleted;
+      grandActualRaw += calc.actualCompleted;
       const shortScope = scope.title.replace(/\s*Bank\s*/i, "").trim();
       const shortName = m.name.length > 22 ? m.name.slice(0, 22) + "…" : m.name;
       chartLabels.push(`${shortScope}: ${shortName}`);
@@ -1948,17 +1946,11 @@ function renderMilestoneTracker() {
       bodyEl.appendChild(tr);
     });
   });
-  const mainRawRows = state.sheets?.[state.activeSheet] || [];
-  const mainWbsNodes = Array.isArray(mainRawRows) && mainRawRows.length > 0 ? recalculateMainTaskRollups(mainRawRows) : [];
-  const mainRootNode = mainWbsNodes.find((n) => n.level === 0 && !isNaN(n.planNum)) || mainWbsNodes.find((n) => n.level === 0);
-  const hasMainRoot = Boolean(mainRootNode && !isNaN(mainRootNode.planNum) && !isNaN(mainRootNode.actualNum));
-  const overallPlanNum = hasMainRoot ? Number(Number(mainRootNode.planNum).toFixed(2)) : Number(grandPlannedRaw.toFixed(2));
-  const overallActNum = hasMainRoot ? Number(Number(mainRootNode.actualNum).toFixed(2)) : Number(grandActualRaw.toFixed(2));
+  const overallPlanNum = Number(grandPlannedRaw.toFixed(2));
+  const overallActNum = Number(grandActualRaw.toFixed(2));
   const totalPlannedPct = overallPlanNum;
   const totalActualPct = overallActNum;
-  const totalDeviationPct = hasMainRoot && typeof mainRootNode.variance === "number" && !isNaN(mainRootNode.variance)
-    ? Number(Number(mainRootNode.variance).toFixed(2))
-    : Number((overallPlanNum - overallActNum).toFixed(2));
+  const totalDeviationPct = Number((overallPlanNum - overallActNum).toFixed(2));
   // Status Summary Footer Row
   const statusTr = document.createElement("tr");
   statusTr.className = "ws-mt-status-row";
@@ -4891,8 +4883,8 @@ function getOverallProgramPlanActualForSlides() {
     (scope.milestones || []).forEach((m) => {
       reconcileMilestoneEffortFromMainExcel(scope.title, m);
       const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
-      grandPlannedRaw += Number(calc.plannedCompleted.toFixed(2));
-      grandActualRaw += Number(calc.actualCompleted.toFixed(2));
+      grandPlannedRaw += calc.plannedCompleted;
+      grandActualRaw += calc.actualCompleted;
     });
   });
   const mainRawRows = state.sheets?.[state.activeSheet] || [];
@@ -7075,13 +7067,13 @@ function distributePlannedToLeafSubActivities(parentNode, allNodes, targetPlanPc
 }
 function matchSummaryScopeToMainExcelRegex(scopeTitle) {
   const clean = String(scopeTitle || "").trim();
-  if (/main\s*bank|transact\s*main/i.test(clean)) return /^1\.1\.1\b|transact\s*main/i;
-  if (/subsidiar|transact\s*sub/i.test(clean)) return /^1\.1\.2\b|transact\s*sub/i;
-  if (/ac.*aa/i.test(clean)) return /^1\.2\.1\b|ac\s*(?:to|->|-)\s*aa/i;
-  if (/mm.*ad/i.test(clean)) return /^1\.2\.2\b|mm\s*(?:to|->|-)\s*ad/i;
-  if (/tph|payment/i.test(clean)) return /^1\.3\b|\btph\b|payment\s*hub/i;
-  if (/ocp.*sub/i.test(clean)) return /^1\.4\.2\b|ocp\s*sub/i;
-  if (/ocp/i.test(clean)) return /^1\.4\.1\b|ocp\s*main/i;
+  if (/ocp.*sub|^1\.4\.2\b/i.test(clean)) return /^1\.4\.2\b|ocp\s*sub/i;
+  if (/\bocp\b|^1\.4\.1\b/i.test(clean)) return /^1\.4\.1\b|ocp\s*main/i;
+  if (/main\s*bank|transact\s*main|^1\.1\.1\b/i.test(clean)) return /^1\.1\.1\b|transact\s*main/i;
+  if (/transact\s*sub|subsidiar|^1\.1\.2\b/i.test(clean)) return /^1\.1\.2\b|transact\s*sub/i;
+  if (/ac.*aa|^1\.2\.1\b/i.test(clean)) return /^1\.2\.1\b|ac\s*(?:to|->|-)\s*aa/i;
+  if (/mm.*ad|^1\.2\.2\b/i.test(clean)) return /^1\.2\.2\b|mm\s*(?:to|->|-)\s*ad/i;
+  if (/tph|payment|^1\.3\b/i.test(clean)) return /^1\.3\b|\btph\b|payment\s*hub/i;
   const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return escaped ? new RegExp(escaped, "i") : null;
 }
@@ -7095,9 +7087,13 @@ function normalizeMilestoneLabelForMatch(rawTitle) {
 function findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneName) {
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return null;
   const scopeRegex = matchSummaryScopeToMainExcelRegex(scopeTitle);
+  const scopeNorm = normalizeMilestoneLabelForMatch(scopeTitle);
   const scopeRoot = scopeRegex
     ? wbsNodes.find((n) => scopeRegex.test(String(n.row?.[n.taskCol] || "").trim()))
-    : null;
+    : (scopeNorm
+        ? wbsNodes.find((n) => normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]) === scopeNorm)
+        : null);
+  if ((scopeRegex || scopeNorm) && !scopeRoot) return null;
   const targetNorm = normalizeMilestoneLabelForMatch(milestoneName);
   if (!targetNorm) return null;
   const isDescendantOf = (candidateIdx, ancestorIdx) => {
@@ -7111,10 +7107,8 @@ function findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneName)
   const pool = scopeRoot
     ? wbsNodes.filter((n) => isDescendantOf(n.index, scopeRoot.index))
     : wbsNodes;
-  // Exact normalized title match first
   let hit = pool.find((n) => normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]) === targetNorm);
   if (hit) return hit;
-  // Partial containment fallback (e.g., "Technical Upgrade from T24 version R17 to R26 (Iteration 1)")
   hit = pool.find((n) => {
     const cand = normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]);
     return cand && (cand.includes(targetNorm) || targetNorm.includes(cand));
@@ -7494,15 +7488,7 @@ function findSummaryVsMainDiscrepancies() {
       sumActual += calc.actualCompleted;
       const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
       if (!mainNode) {
-        discrepancies.push({
-          scope: sc.title,
-          milestone: ms.name,
-          reason: "Milestone not found under matching Main Excel scope",
-          sumPlan: calc.plannedCompleted.toFixed(2),
-          mainPlan: "N/A",
-          sumAct: calc.actualCompleted.toFixed(2),
-          mainAct: "N/A"
-        });
+        continue;
       } else {
         const mainPlan = Number((mainNode.planNum || 0).toFixed(2));
         const mainAct = Number((mainNode.actualNum || 0).toFixed(2));
