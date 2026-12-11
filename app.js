@@ -1353,23 +1353,10 @@ function getMainExcelScopesAndMilestones(options = {}) {
 function getMainExcelMilestonesForScopeTitle(scopeTitle, explicitNodeIndex = null) {
   const { wbsNodes, allItems } = getMainExcelScopesAndMilestones({ mode: "all" });
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return [];
-  let scopeRoot = null;
-  if (typeof explicitNodeIndex === "number" && wbsNodes[explicitNodeIndex]) {
-    scopeRoot = wbsNodes[explicitNodeIndex];
-  } else {
-    const cleanScope = String(scopeTitle || "").trim();
-    let scopeRegex = null;
-    if (/main\s*bank|transact\s*main|^1\.1\.1\b/i.test(cleanScope)) scopeRegex = /^1\.1\.1\b/i;
-    else if (/subsidiar|transact\s*sub|^1\.1\.2\b/i.test(cleanScope)) scopeRegex = /^1\.1\.2\b/i;
-    else if (/ac.*aa|^1\.2\.1\b/i.test(cleanScope)) scopeRegex = /^1\.2\.1\b/i;
-    else if (/mm.*ad|^1\.2\.2\b/i.test(cleanScope)) scopeRegex = /^1\.2\.2\b/i;
-    else if (/tph|payment|^1\.3\b/i.test(cleanScope)) scopeRegex = /^1\.3\b/i;
-    else if (/ocp.*sub|^1\.4\.2\b/i.test(cleanScope)) scopeRegex = /^1\.4\.2\b/i;
-    else if (/ocp|^1\.4\.1\b/i.test(cleanScope)) scopeRegex = /^1\.4\.1\b/i;
-    else scopeRegex = matchSummaryScopeToMainExcelRegex(cleanScope);
-    scopeRoot = scopeRegex ? wbsNodes.find((n) => scopeRegex.test(String(n.row?.[n.taskCol] || "").trim())) : null;
-  }
-  if (!scopeRoot) return allItems.filter((it) => it.level >= 1);
+  const scopeRoot = (typeof explicitNodeIndex === "number" && wbsNodes[explicitNodeIndex])
+    ? wbsNodes[explicitNodeIndex]
+    : resolveMainExcelScopeRootNode(wbsNodes, scopeTitle);
+  if (!scopeRoot) return [];
   const isDescendant = (idx) => {
     if (idx === scopeRoot.index) return false;
     let p = wbsNodes[idx]?.parentIndex ?? -1;
@@ -1428,7 +1415,14 @@ function openImportScopeFromMainExcelModal() {
     }
     const childMs = chosen ? getMainExcelMilestonesForScopeTitle(chosen.rawTitle, chosen.index) : [];
     const initialMilestones = childMs.map((mItem, mIdx) => ({ sno: mIdx + 1, name: mItem.cleanName, durationDays: mItem.durationDays, activities: mItem.activities, start: mItem.start, finish: mItem.finish, finishSoFar: mItem.finishSoFar, today: mItem.today }));
-    state.milestoneTracker.scopes.push({ id: `scope-${Date.now()}`, title: finalTitle, milestones: initialMilestones });
+    const codeMatch = chosen?.rawTitle ? String(chosen.rawTitle).trim().match(/^(\d+(?:\.\d+)*)\b/) : null;
+    state.milestoneTracker.scopes.push({
+      id: `scope-${Date.now()}`,
+      title: finalTitle,
+      mainRawTitle: chosen?.rawTitle || "",
+      mainWbsCode: codeMatch ? codeMatch[1] : "",
+      milestones: initialMilestones
+    });
     saveMilestoneTrackerLocal();
     markUnsaved(true);
     bootstrap.Modal.getInstance(modal)?.hide();
@@ -7065,18 +7059,6 @@ function distributePlannedToLeafSubActivities(parentNode, allNodes, targetPlanPc
   });
   return true;
 }
-function matchSummaryScopeToMainExcelRegex(scopeTitle) {
-  const clean = String(scopeTitle || "").trim();
-  if (/ocp.*sub|^1\.4\.2\b/i.test(clean)) return /^1\.4\.2\b|ocp\s*sub/i;
-  if (/\bocp\b|^1\.4\.1\b/i.test(clean)) return /^1\.4\.1\b|ocp\s*main/i;
-  if (/main\s*bank|transact\s*main|^1\.1\.1\b/i.test(clean)) return /^1\.1\.1\b|transact\s*main/i;
-  if (/transact\s*sub|subsidiar|^1\.1\.2\b/i.test(clean)) return /^1\.1\.2\b|transact\s*sub/i;
-  if (/ac.*aa|^1\.2\.1\b/i.test(clean)) return /^1\.2\.1\b|ac\s*(?:to|->|-)\s*aa/i;
-  if (/mm.*ad|^1\.2\.2\b/i.test(clean)) return /^1\.2\.2\b|mm\s*(?:to|->|-)\s*ad/i;
-  if (/tph|payment|^1\.3\b/i.test(clean)) return /^1\.3\b|\btph\b|payment\s*hub/i;
-  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return escaped ? new RegExp(escaped, "i") : null;
-}
 function normalizeMilestoneLabelForMatch(rawTitle) {
   return String(rawTitle || "")
     .replace(/^\d+(?:\.\d+)*\s+/, "")
@@ -7084,16 +7066,75 @@ function normalizeMilestoneLabelForMatch(rawTitle) {
     .trim()
     .toLowerCase();
 }
+function resolveMainExcelScopeRootNode(wbsNodes, scopeTitleOrObj) {
+  if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return null;
+  const scopeObj = (scopeTitleOrObj && typeof scopeTitleOrObj === "object")
+    ? scopeTitleOrObj
+    : (state.milestoneTracker?.scopes || []).find(
+        (s) => String(s.title || "").trim().toLowerCase() === String(scopeTitleOrObj || "").trim().toLowerCase()
+      );
+  const rawTitle = typeof scopeTitleOrObj === "string"
+    ? scopeTitleOrObj.trim()
+    : String(scopeObj?.title || "").trim();
+  if (!rawTitle && !scopeObj) return null;
+
+  // 1) If this scope has a stored link (`mainRawTitle` or `mainWbsCode`) from when the Manager imported it, match that first
+  if (scopeObj?.mainRawTitle) {
+    const linkedRawLow = String(scopeObj.mainRawTitle).trim().toLowerCase();
+    const byLinkedRaw = wbsNodes.find((n) => String(n.row?.[n.taskCol] || "").trim().toLowerCase() === linkedRawLow);
+    if (byLinkedRaw) return byLinkedRaw;
+  }
+  if (scopeObj?.mainWbsCode) {
+    const codeRx = new RegExp(`^${String(scopeObj.mainWbsCode).replace(/\./g, "\\.")}\\b`);
+    const byCode = wbsNodes.find((n) => codeRx.test(String(n.row?.[n.taskCol] || "").trim()));
+    if (byCode) return byCode;
+  }
+
+  // 2) Exact raw title match or exact normalized label match (with WBS prefix stripped)
+  const rawLow = rawTitle.toLowerCase();
+  const normTarget = normalizeMilestoneLabelForMatch(rawTitle);
+  const selectedTitles = getSelectedMainExcelScopeTitles();
+  const selectedNodes = selectedTitles.length > 0
+    ? wbsNodes.filter((n) => {
+        const nRaw = String(n.row?.[n.taskCol] || "").trim().toLowerCase();
+        const nNorm = normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]);
+        return selectedTitles.some((st) => {
+          const stLow = st.trim().toLowerCase();
+          return nRaw === stLow || (nNorm && nNorm === normalizeMilestoneLabelForMatch(st));
+        });
+      })
+    : [];
+
+  const searchPools = selectedNodes.length > 0 ? [selectedNodes, wbsNodes] : [wbsNodes];
+  for (const pool of searchPools) {
+    const exactRaw = pool.find((n) => String(n.row?.[n.taskCol] || "").trim().toLowerCase() === rawLow);
+    if (exactRaw) return exactRaw;
+    if (normTarget) {
+      const exactNorm = pool.find((n) => normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]) === normTarget);
+      if (exactNorm) return exactNorm;
+    }
+  }
+
+  // 3) If the Manager typed a leading WBS code (e.g. "1.4.2 OCP Subsidiaries"), match by that exact WBS code
+  const leadingCode = rawTitle.match(/^(\d+(?:\.\d+)*)\b/);
+  if (leadingCode) {
+    const codeRx = new RegExp(`^${leadingCode[1].replace(/\./g, "\\.")}\\b`);
+    const byTypedCode = wbsNodes.find((n) => codeRx.test(String(n.row?.[n.taskCol] || "").trim()));
+    if (byTypedCode) return byTypedCode;
+  }
+
+  return null;
+}
+function matchSummaryScopeToMainExcelRegex(scopeTitle) {
+  const clean = String(scopeTitle || "").trim();
+  if (!clean) return null;
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|\\s)${escaped}$`, "i");
+}
 function findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneName) {
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return null;
-  const scopeRegex = matchSummaryScopeToMainExcelRegex(scopeTitle);
-  const scopeNorm = normalizeMilestoneLabelForMatch(scopeTitle);
-  const scopeRoot = scopeRegex
-    ? wbsNodes.find((n) => scopeRegex.test(String(n.row?.[n.taskCol] || "").trim()))
-    : (scopeNorm
-        ? wbsNodes.find((n) => normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]) === scopeNorm)
-        : null);
-  if ((scopeRegex || scopeNorm) && !scopeRoot) return null;
+  const scopeRoot = resolveMainExcelScopeRootNode(wbsNodes, scopeTitle);
+  if (scopeTitle && !scopeRoot) return null;
   const targetNorm = normalizeMilestoneLabelForMatch(milestoneName);
   if (!targetNorm) return null;
   const isDescendantOf = (candidateIdx, ancestorIdx) => {
@@ -7119,8 +7160,9 @@ function syncSummaryMilestoneToMainExcel(scopeTitle, milestoneObj) {
   const rawRows = state.sheets[state.activeSheet] || [];
   if (!Array.isArray(rawRows) || rawRows.length === 0 || !milestoneObj) return false;
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
-  const calc = computeMilestoneRowMetrics(milestoneObj, denom);
   const wbsNodes = recalculateMainTaskRollups(rawRows);
+  reconcileMilestoneEffortFromMainExcel(scopeTitle, milestoneObj, wbsNodes);
+  const calc = computeMilestoneRowMetrics(milestoneObj, denom, wbsNodes, scopeTitle);
   const targetNode = findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneObj.name);
   if (!targetNode) return false;
   const actualCol = targetNode.actualCol || Object.keys(rawRows[0] || {}).find((k) => /%\s*compl|actual/i.test(k));
@@ -7186,41 +7228,36 @@ function syncAllSummaryMilestonesToMainExcel() {
   recalculateMainTaskRollups(rawRows);
 }
 function resolveSpecificSummaryScopeForMainNode(node, wbsNodes) {
-  if (!node) return "Transact Main";
-  const scopeCodes = [
-    { code: "1.1.1", rx: /^1\.1\.1\b/i, scope: "Transact Main" },
-    { code: "1.1.2", rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
-    { code: "1.2.1", rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
-    { code: "1.2.2", rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
-    { code: "1.3", rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
-    { code: "1.4.1", rx: /^1\.4\.1\b/i, scope: "OCP Main" },
-    { code: "1.4.2", rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
-  ];
-  let curIdx = node.index;
-  while (typeof curIdx === "number" && curIdx >= 0 && wbsNodes[curIdx]) {
-    const title = String(wbsNodes[curIdx]?.row?.[wbsNodes[curIdx]?.taskCol] || "").trim();
-    const hit = scopeCodes.find((sc) => sc.rx.test(title));
-    if (hit) {
-      const existingScope = (state.milestoneTracker?.scopes || []).find(
-        (s) => s.title.trim().toLowerCase() === hit.scope.toLowerCase()
-      );
-      return existingScope ? existingScope.title : hit.scope;
-    }
-    curIdx = wbsNodes[curIdx]?.parentIndex ?? -1;
-  }
   const existingScopes = state.milestoneTracker?.scopes || [];
+  if (!node || !Array.isArray(wbsNodes) || wbsNodes.length === 0) {
+    return existingScopes[0]?.title || "";
+  }
+  // 1) Check Manager-defined Summary scopes first via their resolved Main Excel root nodes
   for (const sc of existingScopes) {
-    const scRx = matchSummaryScopeToMainExcelRegex(sc.title);
-    if (scRx) {
-      let pIdx = node.index;
-      while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
-        const t = String(wbsNodes[pIdx]?.row?.[wbsNodes[pIdx]?.taskCol] || "").trim();
-        if (scRx.test(t)) return sc.title;
-        pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
-      }
+    const scRoot = resolveMainExcelScopeRootNode(wbsNodes, sc);
+    if (!scRoot) continue;
+    let pIdx = node.index;
+    while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
+      if (pIdx === scRoot.index) return sc.title;
+      pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
     }
   }
-  return existingScopes[0]?.title || "Transact Main";
+  // 2) Next check Manager-selected Main Excel scopes from the "Scopes" picker
+  const definedRoots = getDefinedMainExcelScopeRoots(wbsNodes);
+  for (const dr of definedRoots) {
+    let pIdx = node.index;
+    while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
+      if (pIdx === dr.node.index) return dr.scopeTitle;
+      pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
+    }
+  }
+  // 3) Fallback to the nearest parent branch node in Main Excel
+  const parentNode = typeof node.parentIndex === "number" && node.parentIndex >= 0 ? wbsNodes[node.parentIndex] : null;
+  if (parentNode) {
+    const rawParent = String(parentNode.row?.[parentNode.taskCol] || "").trim();
+    return rawParent.replace(/^\d+(?:\.\d+)*\s+/, "").trim() || rawParent;
+  }
+  return existingScopes[0]?.title || "";
 }
 function isMainNodeAlreadyImportedToSummary(node, scopeTitle) {
   if (!node) return false;
@@ -7271,23 +7308,12 @@ function getDefinedMainExcelScopeRoots(wbsNodes) {
     });
     return roots;
   }
-  const defaultScopeDefs = [
-    { rx: /^1\.1\.1\b/i, scope: "Transact Main" },
-    { rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
-    { rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
-    { rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
-    { rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
-    { rx: /^1\.4\.1\b/i, scope: "OCP Main" },
-    { rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
-  ];
-  defaultScopeDefs.forEach((def) => {
-    const hit = wbsNodes.find((n) => def.rx.test(String(n.row?.[n.taskCol] || "").trim()));
+  // Resolve directly from the Manager's defined Summary scopes (`state.milestoneTracker.scopes`)
+  (state.milestoneTracker?.scopes || []).forEach((sc) => {
+    const hit = resolveMainExcelScopeRootNode(wbsNodes, sc);
     if (hit && !seenIdx.has(hit.index)) {
       seenIdx.add(hit.index);
-      const existingSc = (state.milestoneTracker?.scopes || []).find(
-        (s) => s.title.trim().toLowerCase() === def.scope.toLowerCase()
-      );
-      roots.push({ node: hit, scopeTitle: existingSc ? existingSc.title : def.scope });
+      roots.push({ node: hit, scopeTitle: sc.title });
     }
   });
   return roots;
@@ -7383,30 +7409,7 @@ function findUnimportedMainRowsNeedingSummaryImport(wbsNodes, rawRows) {
   const cutoffIso = state.milestoneTracker?.pendingPlannedCutoffDate || getEffectiveReportingCutoffIso();
   const [ry, rm, rd] = cutoffIso.split("-").map(Number);
   const cutoffDt = new Date(ry || 2026, (rm || 12) - 1, rd || 9);
-  const selectedScopes = getDefinedMainExcelScopeRoots(wbsNodes);
-  const defaultScopeDefs = [
-    { rx: /^1\.1\.1\b/i, scope: "Transact Main" },
-    { rx: /^1\.1\.2\b/i, scope: "Transact Subsidiaries" },
-    { rx: /^1\.2\.1\b/i, scope: "AC to AA Conversion & Migration" },
-    { rx: /^1\.2\.2\b/i, scope: "MM to AD Data Migration & Extraction" },
-    { rx: /^1\.3\b/i, scope: "Temenos Payment Hub (TPH) Implementation" },
-    { rx: /^1\.4\.1\b/i, scope: "OCP Main" },
-    { rx: /^1\.4\.2\b/i, scope: "OCP Subsidiaries" }
-  ];
-  const candidateScopes = [...selectedScopes];
-  const seenScopeIdx = new Set(candidateScopes.map((s) => s.node.index));
-  defaultScopeDefs.forEach((def) => {
-    const hit = wbsNodes.find((n) => def.rx.test(String(n.row?.[n.taskCol] || "").trim()));
-    if (hit && !seenScopeIdx.has(hit.index)) {
-      seenScopeIdx.add(hit.index);
-      const matchedExisting = (state.milestoneTracker?.scopes || []).find((sc) => {
-        const a = normalizeMilestoneLabelForMatch(sc.title);
-        const b = normalizeMilestoneLabelForMatch(def.scope);
-        return sc.title.trim().toLowerCase() === def.scope.toLowerCase() || (a && b && a === b);
-      });
-      candidateScopes.push({ node: hit, scopeTitle: matchedExisting ? matchedExisting.title : def.scope });
-    }
-  });
+  const candidateScopes = getDefinedMainExcelScopeRoots(wbsNodes);
   const results = [];
   const seenEntries = new Set();
   candidateScopes.forEach(({ node: scopeNode, scopeTitle }) => {
@@ -7595,12 +7598,15 @@ function warnManagerIfSummaryMainMismatch(forceShow = false) {
   }
   const overviewBox = document.getElementById("syncMismatchOverviewBox");
   if (overviewBox) {
-    overviewBox.innerHTML = `
-      <strong>Totals Mismatch Detected:</strong>
-      Summary shows <strong>${report.sumTotalPlan}% Planned</strong> / <strong>${report.sumTotalAct}% Actual</strong>,
-      while Main Excel shows <strong>${report.mainTotalPlan}% Planned</strong> / <strong>${report.mainTotalAct}% Actual</strong>.
-      Review the exact scope &amp; milestone gaps below or sync Main Excel automatically.
-    `;
+    const totalsDiffer =
+      report.sumTotalPlan !== report.mainTotalPlan || report.sumTotalAct !== report.mainTotalAct;
+    overviewBox.innerHTML = totalsDiffer
+      ? `<strong>Totals Mismatch Detected:</strong>
+         Summary shows <strong>${report.sumTotalPlan}% Planned</strong> / <strong>${report.sumTotalAct}% Actual</strong>,
+         while Main Excel shows <strong>${report.mainTotalPlan}% Planned</strong> / <strong>${report.mainTotalAct}% Actual</strong>.
+         Review the exact scope &amp; milestone gaps below or sync Main Excel automatically.`
+      : `<strong>Milestone-Level Gap Detected (Overall Totals Match at ${report.sumTotalPlan}% Planned / ${report.sumTotalAct}% Actual):</strong>
+         One or more individual milestones differ between Summary and Main Excel as shown below.`;
   }
   const tbody = document.getElementById("syncMismatchTableBody");
   if (tbody) {
@@ -7840,19 +7846,23 @@ function recalculateMainTaskRollups(rawRows) {
     // Align matched Summary milestone planned share so Summary and Main Excel show the same % Planned
     const matchedSummaryEntry = (() => {
       for (const sc of (state.milestoneTracker?.scopes || [])) {
+        const scRoot = resolveMainExcelScopeRootNode(wbsNodes, sc);
+        if (!scRoot) continue;
+        let underScope = false;
+        let pIdx = node.parentIndex;
+        while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
+          if (pIdx === scRoot.index) {
+            underScope = true;
+            break;
+          }
+          pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
+        }
+        if (!underScope) continue;
         for (const ms of (sc.milestones || [])) {
           const mNorm = normalizeMilestoneLabelForMatch(ms.name);
           const nNorm = normalizeMilestoneLabelForMatch(node.row?.[node.taskCol]);
           if (mNorm && nNorm && (mNorm === nNorm || nNorm.includes(mNorm) || mNorm.includes(nNorm))) {
-            const scRx = matchSummaryScopeToMainExcelRegex(sc.title);
-            if (!scRx) return { sc, ms };
-            let pIdx = node.parentIndex;
-            while (typeof pIdx === "number" && pIdx >= 0 && wbsNodes[pIdx]) {
-              if (scRx.test(String(wbsNodes[pIdx]?.row?.[wbsNodes[pIdx]?.taskCol] || "").trim())) {
-                return { sc, ms };
-              }
-              pIdx = wbsNodes[pIdx]?.parentIndex ?? -1;
-            }
+            return { sc, ms };
           }
         }
       }
