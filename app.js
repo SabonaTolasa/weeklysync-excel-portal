@@ -1612,6 +1612,40 @@ function openSelectMainExcelScopesModal() {
   renderChecklist();
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
+function syncDiscardAndPublishToTrackerHeader() {
+  const mtControls = document.getElementById("milestoneAdminControls");
+  const publishBtn = document.getElementById("publishCloudBtn");
+  if (!mtControls || !publishBtn) return;
+  let discardBtn = document.getElementById("discardWorkspaceChangesBtn");
+  if (!discardBtn) {
+    discardBtn = document.createElement("button");
+    discardBtn.type = "button";
+    discardBtn.id = "discardWorkspaceChangesBtn";
+    discardBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-danger";
+    discardBtn.disabled = !state.hasUnsavedChanges;
+    discardBtn.title = "Discard unsaved edits and revert to last published cloud state";
+    discardBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Discard';
+    discardBtn.addEventListener("click", discardUnsavedWorkspaceChanges);
+  }
+  publishBtn.className = "btn btn-sm btn-success ws-btn-pill shadow-sm";
+  publishBtn.innerHTML = '<i class="bi bi-cloud-arrow-up-fill"></i> Publish';
+  if (discardBtn.parentElement !== mtControls) {
+    mtControls.appendChild(discardBtn);
+  }
+  if (publishBtn.parentElement !== mtControls) {
+    mtControls.appendChild(publishBtn);
+  }
+  const adminBar = document.getElementById("adminToolbar");
+  if (adminBar) {
+    adminBar.querySelectorAll("button, a").forEach((el) => {
+      if (el.id === "publishCloudBtn" || el.id === "discardWorkspaceChangesBtn" || /publish/i.test(el.textContent || "")) {
+        if (el.id !== "publishCloudBtn" && el.id !== "discardWorkspaceChangesBtn") {
+          el.remove();
+        }
+      }
+    });
+  }
+}
 function injectMilestoneTrackerSection() {
   const homeSec = document.getElementById("homeSection");
   const kpiRow = document.getElementById("kpiRow");
@@ -1737,6 +1771,7 @@ function injectMilestoneTrackerSection() {
   });
   document.getElementById("importScopeFromMainExcelBtn")?.addEventListener("click", openImportScopeFromMainExcelModal);
   document.getElementById("exportMilestoneExcelBtn")?.addEventListener("click", exportMilestoneTrackerExcel);
+  syncDiscardAndPublishToTrackerHeader();
 }
 function renderMilestoneTracker() {
   const headEl = document.getElementById("milestoneTrackerHead");
@@ -2413,14 +2448,14 @@ async function init() {
   upgradeAuthModalUI();
   injectHeaderRefreshButton();
   injectProjectStatusSlideSection();
-  injectAdminStructureButtons();
-  document.getElementById("adminToolbar")?.classList.add("ws-hscroll-toolbar");
   injectMeetingCountdownCard();
   injectWbsFilterBar();
   injectPreparePowerPointButton();
   ensureExternalVisualLibraries();
   injectCommentsSection();
   injectMilestoneTrackerSection();
+  injectAdminStructureButtons();
+  document.getElementById("adminToolbar")?.classList.add("ws-hscroll-toolbar");
   injectDashboardStatusCharts();
   applyCbeLogoAcrossPortal();
   renderExecBrief();
@@ -5060,29 +5095,7 @@ function injectAdminStructureButtons() {
     markUnsaved(true);
     renderWorkspace();
   });
-  const mtControls = document.getElementById("milestoneAdminControls");
-  if (mtControls) {
-    let discardBtn = document.getElementById("discardWorkspaceChangesBtn");
-    if (!discardBtn) {
-      discardBtn = document.createElement("button");
-      discardBtn.type = "button";
-      discardBtn.id = "discardWorkspaceChangesBtn";
-      discardBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-danger";
-      discardBtn.disabled = !state.hasUnsavedChanges;
-      discardBtn.title = "Discard unsaved edits and revert to last published cloud state";
-      discardBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Discard';
-      discardBtn.addEventListener("click", discardUnsavedWorkspaceChanges);
-    }
-    publishBtn.className = "btn btn-sm btn-success ws-btn-pill shadow-sm";
-    if (discardBtn.parentElement !== mtControls) {
-      mtControls.appendChild(discardBtn);
-    }
-    if (publishBtn.parentElement !== mtControls) {
-      mtControls.appendChild(publishBtn);
-    }
-  } else {
-    publishBtn.className = "btn btn-sm btn-success ws-btn-pill shadow-sm ms-auto";
-  }
+  syncDiscardAndPublishToTrackerHeader();
 }
 async function discardUnsavedWorkspaceChanges() {
   if (!canCurrentUserEdit()) return;
