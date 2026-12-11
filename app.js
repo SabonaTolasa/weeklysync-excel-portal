@@ -562,9 +562,22 @@ function normalizeProjectSlide(p) {
     p.extraTables = p.extraTables.map((t, idx) => {
       const headers = Array.isArray(t?.headers) && t.headers.length > 0
         ? t.headers.map((h) => String(h ?? ""))
-        : ["ITEM", "WEIGHT", "ACTUAL", "REMARK"];
+        : ["Activity", p.planColWeight || "Plan (Weight) %", p.planColActual || "Actual %", p.planColRemark || "Deviation %"];
+      const wIdx = headers.findIndex((h) => /plan|weight/i.test(String(h || "")));
+      const aIdx = headers.findIndex((h) => /^actual/i.test(String(h || "")));
+      const dIdx = headers.findIndex((h) => /deviation/i.test(String(h || "")));
       const rows = Array.isArray(t?.rows)
-        ? t.rows.map((r) => headers.map((_, cIdx) => String(Array.isArray(r) ? (r[cIdx] ?? "") : (r?.[headers[cIdx]] ?? ""))))
+        ? t.rows.map((r) => {
+            const cells = headers.map((_, cIdx) => String(Array.isArray(r) ? (r[cIdx] ?? "") : (r?.[headers[cIdx]] ?? "")));
+            if (wIdx !== -1 && aIdx !== -1 && dIdx !== -1 && cells[wIdx] !== "" && cells[aIdx] !== "") {
+              const wNum = parseFloat(String(cells[wIdx]).replace(/[^0-9.-]/g, ""));
+              const aNum = parseFloat(String(cells[aIdx]).replace(/[^0-9.-]/g, ""));
+              if (!isNaN(wNum) && !isNaN(aNum)) {
+                cells[dIdx] = (wNum - aNum).toFixed(2);
+              }
+            }
+            return cells;
+          })
         : [headers.map(() => "")];
       return {
         id: t?.id || `etbl-${idx}`,
@@ -4525,16 +4538,24 @@ function renderProjectSlideDeck() {
       });
     });
     document.getElementById("addExtraSlideTableBtn")?.addEventListener("click", () => {
-      const tblTitle = (prompt("Enter table title:", "ADDITIONAL STATUS TABLE") || "").trim();
+      const tblTitle = (prompt("Enter table title:", "WEEKLY ACTIVITY - SUBSIDIARY BANK UPGRADE - SB") || "").trim();
       if (!tblTitle) return;
-      const colsRaw = (prompt("Enter comma-separated column names:", "Activity, Weight, Actual, Remark") || "Item, Value").trim();
-      const headers = colsRaw.split(",").map((c) => c.trim()).filter(Boolean);
-      const finalHeaders = headers.length > 0 ? headers : ["Item", "Value"];
+      const wCol = p.planColWeight || "Plan (Weight) %";
+      const aCol = p.planColActual || "Actual %";
+      const dCol = p.planColRemark || "Deviation %";
+      const actCol = "Activity";
+      const finalHeaders = [actCol, wCol, aCol, dCol];
       p.extraTables.push({
         id: `etbl-${Date.now()}`,
         title: tblTitle,
         headers: finalHeaders,
-        rows: [finalHeaders.map((_, i) => (i === 0 ? "Row 1" : ""))]
+        rows: [
+          ["Project Initiation", "0.63", "0.63", "0.00"],
+          ["Familiarization Training", "0.70", "0.70", "0.00"],
+          ["Test Design", "0.70", "0.70", "0.00"],
+          ["Environment Preparation", "0.10", "0.10", "0.00"],
+          ["Environment Refresh", "0.56", "0.56", "0.00"]
+        ]
       });
       saveSlideDraftLocally(true);
       renderProjectSlideDeck();
