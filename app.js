@@ -1641,10 +1641,6 @@ function injectMilestoneTrackerSection() {
         <span id="milestoneViewModeBadge" class="badge rounded-pill bg-warning text-dark"></span>
       </div>
       <div id="milestoneAdminControls" class="ws-hscroll-toolbar align-items-center">
-        <div class="input-group input-group-sm" style="min-width: 165px; max-width: 205px;" title="Total project sum of days denominator">
-          <span class="input-group-text bg-light fw-semibold">Total Days</span>
-          <input type="number" id="milestoneTotalDaysInput" class="form-control fw-bold" min="1" step="1" />
-        </div>
         <button type="button" id="calcSummaryPlanBtn" class="btn btn-sm btn-outline-light rounded-pill px-3">
           <i class="bi bi-calendar-check"></i> Calc % Plan
         </button>
@@ -1764,6 +1760,8 @@ function renderMilestoneTracker() {
   }
   document.getElementById("calcSummaryPlanBtn")?.classList.toggle("d-none", !editable);
   document.getElementById("addMilestoneScopeBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("discardWorkspaceChangesBtn")?.classList.toggle("d-none", !editable);
+  document.getElementById("publishCloudBtn")?.classList.toggle("d-none", !editable);
   if (editable) {
     headEl.innerHTML = `
       <tr style="background-color: #2f2f2f; color: #ffffff;" class="text-center text-nowrap">
@@ -5062,17 +5060,28 @@ function injectAdminStructureButtons() {
     markUnsaved(true);
     renderWorkspace();
   });
-  publishBtn.className = "btn btn-sm btn-success ws-btn-pill shadow-sm ms-auto";
-  if (!document.getElementById("discardWorkspaceChangesBtn")) {
-    const discardBtn = document.createElement("button");
-    discardBtn.type = "button";
-    discardBtn.id = "discardWorkspaceChangesBtn";
-    discardBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-danger";
-    discardBtn.disabled = !state.hasUnsavedChanges;
-    discardBtn.title = "Discard unsaved edits and revert to last published cloud state";
-    discardBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Discard';
-    discardBtn.addEventListener("click", discardUnsavedWorkspaceChanges);
-    publishBtn.insertAdjacentElement("beforebegin", discardBtn);
+  const mtControls = document.getElementById("milestoneAdminControls");
+  if (mtControls) {
+    let discardBtn = document.getElementById("discardWorkspaceChangesBtn");
+    if (!discardBtn) {
+      discardBtn = document.createElement("button");
+      discardBtn.type = "button";
+      discardBtn.id = "discardWorkspaceChangesBtn";
+      discardBtn.className = "btn btn-sm ws-btn-pill ws-btn-soft-danger";
+      discardBtn.disabled = !state.hasUnsavedChanges;
+      discardBtn.title = "Discard unsaved edits and revert to last published cloud state";
+      discardBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise"></i> Discard';
+      discardBtn.addEventListener("click", discardUnsavedWorkspaceChanges);
+    }
+    publishBtn.className = "btn btn-sm btn-success ws-btn-pill shadow-sm";
+    if (discardBtn.parentElement !== mtControls) {
+      mtControls.appendChild(discardBtn);
+    }
+    if (publishBtn.parentElement !== mtControls) {
+      mtControls.appendChild(publishBtn);
+    }
+  } else {
+    publishBtn.className = "btn btn-sm btn-success ws-btn-pill shadow-sm ms-auto";
   }
 }
 async function discardUnsavedWorkspaceChanges() {
