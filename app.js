@@ -1851,6 +1851,10 @@ function renderMilestoneTracker() {
   const headEl = document.getElementById("milestoneTrackerHead");
   const bodyEl = document.getElementById("milestoneTrackerBody");
   if (!headEl || !bodyEl) return;
+  const activeSheetRows = state.sheets?.[state.activeSheet];
+  if (Array.isArray(activeSheetRows) && activeSheetRows.length > 0) {
+    recalculateMainTaskRollups(activeSheetRows);
+  }
   const editable = canCurrentUserEdit();
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   const modeBadge = document.getElementById("milestoneViewModeBadge");
@@ -3146,8 +3150,34 @@ function injectStatusSlidesStyles() {
       }
       .ws-slide-table-scroll {
         width: 100%;
+        max-width: 100%;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
+      }
+      .ws-slide-table-scroll .table {
+        table-layout: fixed !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        font-size: 0.7rem !important;
+        margin-bottom: 0 !important;
+      }
+      .ws-slide-table-scroll .table th,
+      .ws-slide-table-scroll .table td {
+        padding: 0.28rem 0.28rem !important;
+        word-break: break-word !important;
+        overflow-wrap: anywhere !important;
+      }
+      .ws-slide-table-scroll .table th[style*="width: 78px"],
+      .ws-slide-table-scroll .table td[style*="width: 78px"] {
+        width: 17% !important;
+      }
+      .ws-slide-table-scroll .table th[style*="width: 108px"],
+      .ws-slide-table-scroll .table td[style*="width: 108px"] {
+        width: 18% !important;
+      }
+      .ws-slide-table-scroll .table th[style*="width: 32px"],
+      .ws-slide-table-scroll .table td[style*="width: 32px"] {
+        width: 24px !important;
       }
     }
     @media (max-width: 575.98px) {
