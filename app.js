@@ -35,9 +35,9 @@ function getDefaultProjectSlides() {
       contractDetails: "Contract Period: 20 months (Oct 16, 2026 to July 15, 2028) | Value: USD 3,260,316.00",
       weeklyActivitiesHeading: "Weekly Activity - Main Bank Upgrade - MB",
       planColActivity: "Planned Activities of the Week including Backlogs",
-      planColWeight: "Plan (Weight)",
-      planColActual: "Actual",
-      planColRemark: "Deviation",
+      planColWeight: "Plan (Weight) %",
+      planColActual: "Actual %",
+      planColRemark: "Deviation %",
       weeklyActivities: [
         "Environment preparation for subsidiaries and Transact Main",
         "Validate the prepared environment by INLAKS team"
@@ -536,6 +536,15 @@ function normalizeProjectSlide(p) {
   });
   if (!p.goLiveDate) {
     p.goLiveDate = "2/7/28 - MB\n10/11/27 - SB";
+  }
+  if (!p.planColWeight || p.planColWeight === "Plan (Weight)" || p.planColWeight === "WEIGHT") {
+    p.planColWeight = "Plan (Weight) %";
+  }
+  if (!p.planColActual || p.planColActual === "Actual" || p.planColActual === "ACTUAL") {
+    p.planColActual = "Actual %";
+  }
+  if (!p.planColRemark || p.planColRemark === "Deviation" || p.planColRemark === "REMARK") {
+    p.planColRemark = "Deviation %";
   }
   if (!Array.isArray(p.extraBottomCards)) {
     p.extraBottomCards = [];
@@ -4011,9 +4020,9 @@ function renderProjectSlideDeck() {
                 <thead style="background-color: #6f1d6c; color: #ffffff;">
                   <tr>
                     <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActivity">${p.planColActivity || "PLANNED ACTIVITIES"}</th>
-                    <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColWeight">${p.planColWeight || "WEIGHT"}</th>
-                    <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActual">${p.planColActual || "ACTUAL"}</th>
-                    <th class="py-2" style="width: 108px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColRemark">${p.planColRemark || "REMARK"}</th>
+                    <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColWeight">${p.planColWeight || "Plan (Weight) %"}</th>
+                    <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActual">${p.planColActual || "Actual %"}</th>
+                    <th class="py-2" style="width: 108px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColRemark">${p.planColRemark || "Deviation %"}</th>
                     ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
                   </tr>
                 </thead>
@@ -4286,12 +4295,10 @@ function renderProjectSlideDeck() {
         const pVal = el.textContent.trim();
         if (p.plannedActivities[idx][pKey] !== pVal) {
           p.plannedActivities[idx][pKey] = pVal;
-          if (pKey === "weight" || pKey === "actual") {
-            const wNum = parseFloat(String(p.plannedActivities[idx].weight ?? "").replace(/[^0-9.-]/g, ""));
-            const aNum = parseFloat(String(p.plannedActivities[idx].actual ?? "").replace(/[^0-9.-]/g, ""));
-            if (!isNaN(wNum) && !isNaN(aNum)) {
-              p.plannedActivities[idx].remark = (wNum - aNum).toFixed(2);
-            }
+          const wNum = parseFloat(String(p.plannedActivities[idx].weight ?? "").replace(/[^0-9.-]/g, ""));
+          const aNum = parseFloat(String(p.plannedActivities[idx].actual ?? "").replace(/[^0-9.-]/g, ""));
+          if ((pKey === "weight" || pKey === "actual") && !isNaN(wNum) && !isNaN(aNum)) {
+            p.plannedActivities[idx].remark = (wNum - aNum).toFixed(2);
           }
           saveSlideDraftLocally(true);
           renderProjectSlideDeck();
@@ -4394,12 +4401,11 @@ function renderProjectSlideDeck() {
     document.getElementById("addPlannedActBtn")?.addEventListener("click", () => {
       const activity = prompt("Planned Activity Name:");
       if (!activity || !activity.trim()) return;
-      const weight = prompt("Weight (e.g. 0.28):", "0.10") || "";
-      const actual = prompt("Actual (e.g. 0.14):", "0.00") || "0.00";
+      const weight = prompt("Plan Weight % (e.g. 0.28):", "0.10") || "0.00";
+      const actual = prompt("Actual % (e.g. 0.14):", "0.00") || "0.00";
       const wNum = parseFloat(String(weight).replace(/[^0-9.-]/g, ""));
       const aNum = parseFloat(String(actual).replace(/[^0-9.-]/g, ""));
-      const computedDev = (!isNaN(wNum) && !isNaN(aNum)) ? (wNum - aNum).toFixed(2) : "";
-      const remark = prompt("Deviation (Plan Weight - Actual):", computedDev || "0.00") || (computedDev || "0.00");
+      const remark = (!isNaN(wNum) && !isNaN(aNum)) ? (wNum - aNum).toFixed(2) : "0.00";
       p.plannedActivities.push({ activity: activity.trim(), weight, actual, remark });
       saveSlideDraftLocally(true);
       renderProjectSlideDeck();
