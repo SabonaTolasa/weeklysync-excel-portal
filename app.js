@@ -27,19 +27,27 @@ function getDefaultProjectSlides() {
       scopeName: "Transact Main",
       projectName: "Core Banking System Upgrade",
       vendorLine: "Vendor: Temenos | Implementer: Inlaks | PM: Habtamu Tassew",
-      weekPeriod: "Weekly Nov 16 to Nov 19, 2026",
+      weekPeriod: "Weekly Nov 30 to Dec 7, 2026",
       contractSigned: "Oct 07, 2026",
       kickOff: "Oct 16, 2026",
+      goLiveDate: "2/7/28 - MB\n10/11/27 - SB",
       statusBanner: "FORMAL PROJECT KICK-OFF HELD",
       contractDetails: "Contract Period: 20 months (Oct 16, 2026 to July 15, 2028) | Value: USD 3,260,316.00",
+      weeklyActivitiesHeading: "Weekly Activity - Main Bank Upgrade - MB",
+      planColActivity: "Planned Activities of the Week including Backlogs",
+      planColWeight: "Plan (Weight)",
+      planColActual: "Actual",
+      planColRemark: "Deviation",
       weeklyActivities: [
         "Environment preparation for subsidiaries and Transact Main",
         "Validate the prepared environment by INLAKS team"
       ],
       plannedActivities: [
-        { activity: "Environment Preparation Main", weight: "0.28", actual: "0.08", remark: "In progress" },
-        { activity: "Environment Preparation subsidiaries", weight: "0.11", actual: "0.11", remark: "COMPLETED" },
-        { activity: "Environment Refresh Subsidiaries", weight: "0.57", actual: "0.57", remark: "COMPLETED" }
+        { activity: "Project Initiation", weight: "0.31", actual: "0.31", remark: "0.00" },
+        { activity: "Familiarization Training", weight: "0.33", actual: "0.33", remark: "0.00" },
+        { activity: "Test Design", weight: "0.35", actual: "0.35", remark: "0.00" },
+        { activity: "Environment Preparation", weight: "0.28", actual: "0.14", remark: "0.14" },
+        { activity: "Technical Upgrade from T24 version R17 to R26 (Iteration 1)", weight: "6.19", actual: "1.03", remark: "5.16" }
       ],
       issueLog: [
         { issue: "Database resource availability challenges for Transact Main, LIVEDB and RODB", date: "Nov 16, 2026", owner: "CBE DBA / Infra", status: "In progress" }
@@ -2718,9 +2726,18 @@ function injectStatusSlidesStyles() {
     }
     .ws-seven-scopes-strip {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      scrollbar-color: #f2c94c transparent;
       gap: 0.3rem;
       margin-bottom: 0.6rem;
+      max-width: 100%;
+    }
+    .ws-seven-scopes-strip > .ws-scope-pill-card {
+      flex: 0 0 auto;
     }
     .ws-scope-pill-card {
       border-radius: 6px;
@@ -3064,6 +3081,37 @@ function injectStatusSlidesStyles() {
       nav.cbe-main-navbar .cbe-nav-link {
         white-space: nowrap !important;
         flex-shrink: 0 !important;
+      }
+    }
+    @media (max-width: 767.98px) {
+      .ws-slide-hero-banner {
+        flex-wrap: wrap !important;
+        gap: 0.65rem !important;
+      }
+      .ws-slide-hero-banner > div:first-child {
+        width: 100% !important;
+        flex: 1 1 100% !important;
+      }
+      .ws-slide-hero-banner > div:first-child > div:last-child > div {
+        flex-wrap: wrap !important;
+        gap: 0.25rem !important;
+      }
+      .ws-slide-hero-banner > div:last-child {
+        width: 100% !important;
+        max-width: 100% !important;
+        align-items: flex-start !important;
+      }
+      .ws-slide-tables-grid,
+      .ws-slide-two-col-row {
+        grid-template-columns: 1fr !important;
+      }
+      .ws-slide-bottom-row {
+        grid-template-columns: 1fr !important;
+      }
+      .ws-slide-table-scroll {
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
       }
     }
     @media (max-width: 575.98px) {
@@ -3805,7 +3853,7 @@ function renderProjectSlideDeck() {
   canvasEl.innerHTML = `
     <div class="ws-slide-scroll-frame">
     <div class="card ws-slide-deck-shell border-0 overflow-hidden bg-white ${editable ? "ws-slide-editable" : ""}">
-      <div class="ws-slide-hero-banner px-4 py-3 text-white d-flex flex-nowrap align-items-center justify-content-between gap-3">
+      <div class="ws-slide-hero-banner px-3 px-md-4 py-3 text-white d-flex flex-nowrap align-items-center justify-content-between gap-2 gap-md-3" style="overflow-x: auto;">
         <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 0;">
           <div class="cbe-logo-badge bg-white flex-shrink-0">
             ${getCbeLogoHtml(38)}
@@ -3820,7 +3868,7 @@ function renderProjectSlideDeck() {
             </div>
           </div>
         </div>
-        <div class="d-flex flex-column align-items-end gap-1" style="max-width: 58%;">
+        <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0" style="max-width: 56%; min-width: 0;">
           <div class="ws-seven-scopes-strip mb-0 justify-content-end" id="sevenScopesStatusStrip">
             ${getSlideScopesList().map((scName) => {
               const stInfo = getSevenScopeStatuses(slidesList, p)[scName] || { label: "Pending", bg: "#e2e8f0", fg: "#334155" };
@@ -3958,6 +4006,7 @@ function renderProjectSlideDeck() {
                   ${editable && canDeleteAnyTable ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" id="deleteWeeklyActivitiesBtn" title="Delete Weekly Activities table"><i class="bi bi-trash"></i></button>` : ""}
                 </div>
               </div>
+              <div class="ws-slide-table-scroll">
               <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
                 <thead style="background-color: #6f1d6c; color: #ffffff;">
                   <tr>
@@ -3991,6 +4040,7 @@ function renderProjectSlideDeck() {
                     .join("")}
                 </tbody>
               </table>
+              </div>
             </div>
           `;
           const topSlots = [];
@@ -4014,13 +4064,13 @@ function renderProjectSlideDeck() {
           for (let k = 0; k < remainingExt.length; k += 2) {
             const pair = remainingExt.slice(k, k + 2);
             pairedExtraRows.push(`
-              <div style="display: grid; grid-template-columns: repeat(${pair.length}, minmax(0, 1fr)); gap: 0.9rem; align-items: start;">
+              <div class="ws-slide-two-col-row" style="display: grid; grid-template-columns: repeat(${pair.length}, minmax(0, 1fr)); gap: 0.9rem; align-items: start;">
                 ${pair.map((tblObj, pIdx) => renderExtCard(tblObj, k + 1 + pIdx)).join("")}
               </div>
             `);
           }
           const topGridHtml = topSlots.length > 0
-            ? `<div class="mb-3" style="display: grid; grid-template-columns: repeat(${topSlots.length}, minmax(0, 1fr)); gap: 0.9rem; align-items: start;">
+            ? `<div class="ws-slide-two-col-row mb-3" style="display: grid; grid-template-columns: repeat(${topSlots.length}, minmax(0, 1fr)); gap: 0.9rem; align-items: start;">
                 ${topSlots.join("")}
               </div>`
             : "";
@@ -4116,7 +4166,7 @@ function renderProjectSlideDeck() {
             }
             <div class="vstack gap-2">
               ${cardRows.map((rowCards) => `
-                <div style="display: grid; grid-template-columns: repeat(${rowCards.length}, minmax(0, 1fr)); gap: 0.65rem; align-items: stretch;">
+                <div class="ws-slide-bottom-row" style="display: grid; grid-template-columns: repeat(${rowCards.length}, minmax(0, 1fr)); gap: 0.65rem; align-items: stretch;">
                   ${rowCards.map(renderSingleBottomCard).join("")}
                 </div>
               `).join("")}
@@ -4232,9 +4282,19 @@ function renderProjectSlideDeck() {
         while (p.plannedActivities.length <= idx) {
           p.plannedActivities.push({ activity: "", weight: "", actual: "", remark: "" });
         }
-        if (p.plannedActivities[idx][el.dataset.planKey] !== el.textContent.trim()) {
-          p.plannedActivities[idx][el.dataset.planKey] = el.textContent.trim();
-          markDraftModified();
+        const pKey = el.dataset.planKey;
+        const pVal = el.textContent.trim();
+        if (p.plannedActivities[idx][pKey] !== pVal) {
+          p.plannedActivities[idx][pKey] = pVal;
+          if (pKey === "weight" || pKey === "actual") {
+            const wNum = parseFloat(String(p.plannedActivities[idx].weight ?? "").replace(/[^0-9.-]/g, ""));
+            const aNum = parseFloat(String(p.plannedActivities[idx].actual ?? "").replace(/[^0-9.-]/g, ""));
+            if (!isNaN(wNum) && !isNaN(aNum)) {
+              p.plannedActivities[idx].remark = (wNum - aNum).toFixed(2);
+            }
+          }
+          saveSlideDraftLocally(true);
+          renderProjectSlideDeck();
         }
       });
     });
@@ -4335,8 +4395,11 @@ function renderProjectSlideDeck() {
       const activity = prompt("Planned Activity Name:");
       if (!activity || !activity.trim()) return;
       const weight = prompt("Weight (e.g. 0.28):", "0.10") || "";
-      const actual = prompt("Actual (e.g. 0.08):", "0.00") || "";
-      const remark = prompt("Remark (e.g. In progress / COMPLETED):", "In progress") || "In progress";
+      const actual = prompt("Actual (e.g. 0.14):", "0.00") || "0.00";
+      const wNum = parseFloat(String(weight).replace(/[^0-9.-]/g, ""));
+      const aNum = parseFloat(String(actual).replace(/[^0-9.-]/g, ""));
+      const computedDev = (!isNaN(wNum) && !isNaN(aNum)) ? (wNum - aNum).toFixed(2) : "";
+      const remark = prompt("Deviation (Plan Weight - Actual):", computedDev || "0.00") || (computedDev || "0.00");
       p.plannedActivities.push({ activity: activity.trim(), weight, actual, remark });
       saveSlideDraftLocally(true);
       renderProjectSlideDeck();
