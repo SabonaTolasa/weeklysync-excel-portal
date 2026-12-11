@@ -526,6 +526,9 @@ function normalizeProjectSlide(p) {
       recomputeSlideRowDeviation(row);
     }
   });
+  if (!p.goLiveDate) {
+    p.goLiveDate = "2/7/28 - MB\n10/11/27 - SB";
+  }
   if (!Array.isArray(p.extraBottomCards)) {
     p.extraBottomCards = [];
   } else {
@@ -3875,6 +3878,10 @@ function renderProjectSlideDeck() {
             <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="kickOff">${p.kickOff}</div>
             <div class="fw-bold text-secondary mt-1" style="font-size: 0.72rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
           </div>
+          <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center ws-slide-kpi-card">
+            <div class="small text-secondary fw-semibold mb-1" data-slide-field="goLiveLabel">${p.goLiveLabel || "GO-LIVE DATE"}</div>
+            <div class="fw-bold" style="font-size: 0.92rem; color: #c00000; white-space: pre-line; line-height: 1.3;" data-slide-field="goLiveDate">${p.goLiveDate}</div>
+          </div>
           ${p.kpiRows
             .map(
               (r, idx) => `
@@ -3971,10 +3978,10 @@ function renderProjectSlideDeck() {
                 <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
                   <thead style="background-color: #6f1d6c; color: #ffffff;">
                     <tr>
-                      <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;">PLANNED ACTIVITIES</th>
-                      <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;">WEIGHT</th>
-                      <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;">ACTUAL</th>
-                      <th class="py-2" style="width: 108px; background-color: #6f1d6c; color: #ffffff;">REMARK</th>
+                      <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActivity">${p.planColActivity || "PLANNED ACTIVITIES"}</th>
+                      <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColWeight">${p.planColWeight || "WEIGHT"}</th>
+                      <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActual">${p.planColActual || "ACTUAL"}</th>
+                      <th class="py-2" style="width: 108px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColRemark">${p.planColRemark || "REMARK"}</th>
                       ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
                     </tr>
                   </thead>
@@ -4067,7 +4074,7 @@ function renderProjectSlideDeck() {
             return `
               <div class="p-2 px-3 h-100" style="background-color: ${bgCol}; border: 1px solid ${brdCol}; min-height: 150px;">
                 <div class="d-flex justify-content-between align-items-center mb-2">
-                  <div class="fw-bold small" style="color: #8c2d7a;">${cObj.title}</div>
+                  <div class="fw-bold small" style="color: #8c2d7a;" data-slide-field="${cObj.arrKey}Title">${p[cObj.arrKey + "Title"] || cObj.title}</div>
                   ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="${cObj.arrKey}">+ Add</button>` : ""}
                 </div>
                 <ul class="small mb-0 ps-3 vstack gap-1">
@@ -4777,6 +4784,18 @@ async function exportOfficialCbeSlidesPptx() {
       color: "555555",
       margin: 0
     });
+    if (p.goLiveDate) {
+      slide.addText(`${p.goLiveLabel || "GO-LIVE"}: ${normalizeCellText(p.goLiveDate)}`, {
+        x: 0.48,
+        y: cardY + cardH - 0.28,
+        w: 4.60,
+        h: 0.24,
+        fontSize: 8.2,
+        bold: true,
+        color: "C00000",
+        margin: 0
+      });
+    }
     const rowStep = cardH / rowsCount;
     const labelFontSize = rowsCount >= 3 ? 8.0 : 8.8;
     const valFontSize = rowsCount >= 3 ? 12.0 : 14.0;
