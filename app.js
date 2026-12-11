@@ -1616,6 +1616,7 @@ function syncDiscardAndPublishToTrackerHeader() {
   const mtControls = document.getElementById("milestoneAdminControls");
   const publishBtn = document.getElementById("publishCloudBtn");
   if (!mtControls || !publishBtn) return;
+  const editable = canCurrentUserEdit();
   let discardBtn = document.getElementById("discardWorkspaceChangesBtn");
   if (!discardBtn) {
     discardBtn = document.createElement("button");
@@ -1635,6 +1636,10 @@ function syncDiscardAndPublishToTrackerHeader() {
   if (publishBtn.parentElement !== mtControls) {
     mtControls.appendChild(publishBtn);
   }
+  discardBtn.classList.toggle("d-none", !editable);
+  discardBtn.style.setProperty("display", editable ? "" : "none", "important");
+  publishBtn.classList.toggle("d-none", !editable);
+  publishBtn.style.setProperty("display", editable ? "" : "none", "important");
   const adminBar = document.getElementById("adminToolbar");
   if (adminBar) {
     adminBar.querySelectorAll("button, a").forEach((el) => {
@@ -1793,10 +1798,26 @@ function renderMilestoneTracker() {
     totalDaysInput.value = denom;
     totalDaysInput.disabled = !editable;
   }
-  document.getElementById("calcSummaryPlanBtn")?.classList.toggle("d-none", !editable);
-  document.getElementById("addMilestoneScopeBtn")?.classList.toggle("d-none", !editable);
-  document.getElementById("discardWorkspaceChangesBtn")?.classList.toggle("d-none", !editable);
-  document.getElementById("publishCloudBtn")?.classList.toggle("d-none", !editable);
+  const calcBtnEl = document.getElementById("calcSummaryPlanBtn");
+  const addScopeBtnEl = document.getElementById("addMilestoneScopeBtn");
+  const discardBtnEl = document.getElementById("discardWorkspaceChangesBtn");
+  const publishBtnEl = document.getElementById("publishCloudBtn");
+  if (calcBtnEl) {
+    calcBtnEl.classList.toggle("d-none", !editable);
+    calcBtnEl.style.setProperty("display", editable ? "" : "none", "important");
+  }
+  if (addScopeBtnEl) {
+    addScopeBtnEl.classList.toggle("d-none", !editable);
+    addScopeBtnEl.style.setProperty("display", editable ? "" : "none", "important");
+  }
+  if (discardBtnEl) {
+    discardBtnEl.classList.toggle("d-none", !editable);
+    discardBtnEl.style.setProperty("display", editable ? "" : "none", "important");
+  }
+  if (publishBtnEl) {
+    publishBtnEl.classList.toggle("d-none", !editable);
+    publishBtnEl.style.setProperty("display", editable ? "" : "none", "important");
+  }
   if (editable) {
     headEl.innerHTML = `
       <tr style="background-color: #2f2f2f; color: #ffffff;" class="text-center text-nowrap">
@@ -4200,6 +4221,9 @@ function renderProjectSlideDeck() {
         if (key === "planVal" || key === "actualVal") {
           recomputeSlideRowDeviation(targetRow);
         }
+        if (/week/i.test(String(targetRow?.planLabel || "")) && key === "planVal") {
+          p._manualWeeklyPlan = true;
+        }
         syncSlideKpisSummaryFromRows(p);
         if (prevVal !== nextVal || key === "planVal" || key === "actualVal") {
           saveSlideDraftLocally(true);
@@ -4902,8 +4926,12 @@ function applyOverallCumulativeToSlide(slideObj) {
   }
   const weeklyRow = slideObj.kpiRows.find((r) => /week/i.test(String(r?.planLabel || ""))) || (slideObj.kpiRows.length > 1 ? slideObj.kpiRows[slideObj.kpiRows.length - 1] : null);
   if (weeklyRow && weeklyRow !== cumRow) {
-    weeklyRow.planVal = `${formatAtMostTwoDecimals(weeklyPlanNum)}%`;
-    recomputeSlideRowDeviation(weeklyRow);
+    if (weeklyRow.planVal === undefined || weeklyRow.planVal === null) {
+      weeklyRow.planVal = "0%";
+    }
+    if (parseSlideNumberOrNull(weeklyRow.planVal) !== null && parseSlideNumberOrNull(weeklyRow.actualVal) !== null) {
+      recomputeSlideRowDeviation(weeklyRow);
+    }
   }
   syncSlideKpisSummaryFromRows(slideObj);
 }
