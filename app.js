@@ -7488,7 +7488,7 @@ function findSummaryVsMainDiscrepancies() {
       sumActual += calc.actualCompleted;
       const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
       if (!mainNode) {
-        continue;
+        return;
       } else {
         const mainPlan = Number((mainNode.planNum || 0).toFixed(2));
         const mainAct = Number((mainNode.actualNum || 0).toFixed(2));
