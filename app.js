@@ -2417,143 +2417,6 @@ async function exportMilestoneTrackerExcel() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
-const MAIN_EXCEL_SEVEN_SCOPES = [
-  { code: "1.1.1", matchRegex: /^1\.1\.1\b|transact\s*main/i, defaultTitle: "Transact Main" },
-  { code: "1.1.2", matchRegex: /^1\.1\.2\b|transact\s*sub/i, defaultTitle: "Transact Subsidiaries" },
-  { code: "1.2.1", matchRegex: /^1\.2\.1\b|ac\s*(?:to|->|-)\s*aa/i, defaultTitle: "AC to AA Conversion & Migration" },
-  { code: "1.2.2", matchRegex: /^1\.2\.2\b|mm\s*(?:to|->|-)\s*ad/i, defaultTitle: "MM to AD Data Migration & Extraction" },
-  { code: "1.3", matchRegex: /^1\.3\b|\btph\b|payment\s*hub/i, defaultTitle: "Temenos Payment Hub (TPH) Implementation" },
-  { code: "1.4.1", matchRegex: /^1\.4\.1\b|ocp\s*main/i, defaultTitle: "OCP Main" },
-  { code: "1.4.2", matchRegex: /^1\.4\.2\b|ocp\s*sub/i, defaultTitle: "OCP Subsidiaries" }
-];
-function ensureExternalVisualLibraries() {
-  if (!window.Chart && !document.getElementById("chartjsCdnScript")) {
-    const c = document.createElement("script");
-    c.id = "chartjsCdnScript";
-    c.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js";
-    c.onload = () => {
-      renderMilestoneTracker();
-      renderDashboardStatusCharts();
-    };
-    document.head.appendChild(c);
-  }
-  if (!window.JSZip && !document.getElementById("jszipCdnScript")) {
-    const z = document.createElement("script");
-    z.id = "jszipCdnScript";
-    z.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
-    document.head.appendChild(z);
-  }
-  if (!window.ExcelJS && !document.getElementById("exceljsCdnScript")) {
-    const e = document.createElement("script");
-    e.id = "exceljsCdnScript";
-    e.src = "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js";
-    document.head.appendChild(e);
-  }
-}
-let wbsBarChartInstance = null;
-let wbsPieChartInstance = null;
-function injectDashboardStatusCharts() {
-  const homeSec = document.getElementById("homeSection");
-  const gridBody = document.getElementById("gridBody");
-  const tableCard = gridBody?.closest(".card");
-  if (!homeSec || document.getElementById("wbsStatusChartsCard")) return;
-  const card = document.createElement("div");
-  card.id = "wbsStatusChartsCard";
-  card.className = "card ws-mt-card mb-3 overflow-hidden bg-white";
-  card.innerHTML = `
-    <div class="card-header ws-mt-header text-white py-2 px-3 d-flex align-items-center justify-content-between">
-      <div class="fw-bold">
-        <i class="bi bi-bar-chart-fill me-2" style="color: #f2c94c;"></i> WBS Workstream Progress &amp; Status Overview
-      </div>
-    </div>
-    <div class="card-body p-3 bg-white">
-      <div class="row g-3 align-items-center">
-        <div class="col-lg-7">
-          <div class="p-2 border rounded bg-light" style="height: 255px; position: relative;">
-            <canvas id="wbsBarChartCanvas"></canvas>
-          </div>
-        </div>
-        <div class="col-lg-5">
-          <div class="p-2 border rounded bg-light" style="height: 255px; position: relative;">
-            <canvas id="wbsPieChartCanvas"></canvas>
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
-  if (tableCard && tableCard.parentElement === homeSec) {
-    homeSec.insertBefore(card, tableCard);
-  } else {
-    homeSec.appendChild(card);
-  }
-}
-function renderDashboardStatusCharts() {
-  if (!window.Chart) return;
-  const barCanvas = document.getElementById("wbsBarChartCanvas");
-  const pieCanvas = document.getElementById("wbsPieChartCanvas");
-  if (!barCanvas || !pieCanvas) return;
-  const rawRows = state.sheets?.[state.activeSheet] || [];
-  const wbsNodes = Array.isArray(rawRows) && rawRows.length > 0 ? analyzeWbsRows(rawRows) : [];
-  const topNodes = wbsNodes.filter((n) => n.level === 1 || (n.level === 0 && !wbsNodes.some((x) => x.level === 1)));
-  const labels = topNodes.map((n) => {
-    const t = String(n.row?.[n.taskCol] || "Item").replace(/^\d+(?:\.\d+)*\s+/, "").trim();
-    return t.length > 20 ? t.slice(0, 20) + "…" : t;
-  });
-  const planVals = topNodes.map((n) => Number((n.planNum || 0).toFixed(2)));
-  const actVals = topNodes.map((n) => Number((n.actualNum || 0).toFixed(2)));
-  let completedCnt = 0;
-  let behindCnt = 0;
-  let onTrackCnt = 0;
-  wbsNodes.forEach((n) => {
-    if (n.hasChildren) return;
-    if (n.actualNum >= 99.99) completedCnt++;
-    else if (typeof n.variance === "number" && n.variance < -0.01) behindCnt++;
-    else onTrackCnt++;
-  });
-  if (wbsBarChartInstance) wbsBarChartInstance.destroy();
-  wbsBarChartInstance = new window.Chart(barCanvas, {
-    plugins: [wsDecimalValueLabelsPlugin],
-    type: "bar",
-    data: {
-      labels: labels.length ? labels : ["Workstream"],
-      datasets: [
-        { label: "% Planned", data: planVals.length ? planVals : [0], backgroundColor: "#6f1d6c", borderRadius: 4 },
-        { label: "% Actual", data: actVals.length ? actVals : [0], backgroundColor: "#10b981", borderRadius: 4 }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      layout: { padding: { top: 16 } },
-      plugins: {
-        title: { display: true, text: "Workstream % Planned vs. % Actual", color: "#6f1d6c", font: { weight: "bold", size: 12 } },
-        legend: { position: "bottom" }
-      },
-      scales: { y: { beginAtZero: true, ticks: { callback: (v) => `${v}%` } } }
-    }
-  });
-  if (wbsPieChartInstance) wbsPieChartInstance.destroy();
-  wbsPieChartInstance = new window.Chart(pieCanvas, {
-    type: "doughnut",
-    data: {
-      labels: [`Completed (${completedCnt})`, `On Track (${onTrackCnt})`, `Behind (${behindCnt})`],
-      datasets: [{
-        data: [completedCnt, onTrackCnt, behindCnt],
-        backgroundColor: ["#10b981", "#6f1d6c", "#dc3545"],
-        borderWidth: 2,
-        borderColor: "#ffffff"
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        title: { display: true, text: "Leaf Activity Status", color: "#6f1d6c", font: { weight: "bold", size: 12 } },
-        legend: { position: "bottom" }
-      }
-    }
-  });
-}
 async function init() {
   ensureInitialUsersPresent();
   const INACTIVITY_LIMIT_MS = 10 * 60 * 1000;
@@ -7245,19 +7108,18 @@ function findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneName)
     }
     return false;
   };
-  const pools = scopeRoot
-    ? [wbsNodes.filter((n) => isDescendantOf(n.index, scopeRoot.index)), wbsNodes]
-    : [wbsNodes];
-  for (const pool of pools) {
-    let hit = pool.find((n) => normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]) === targetNorm);
-    if (hit) return hit;
-    hit = pool.find((n) => {
-      const cand = normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]);
-      return cand && (cand.includes(targetNorm) || targetNorm.includes(cand));
-    });
-    if (hit) return hit;
-  }
-  return null;
+  const pool = scopeRoot
+    ? wbsNodes.filter((n) => isDescendantOf(n.index, scopeRoot.index))
+    : wbsNodes;
+  // Exact normalized title match first
+  let hit = pool.find((n) => normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]) === targetNorm);
+  if (hit) return hit;
+  // Partial containment fallback (e.g., "Technical Upgrade from T24 version R17 to R26 (Iteration 1)")
+  hit = pool.find((n) => {
+    const cand = normalizeMilestoneLabelForMatch(n.row?.[n.taskCol]);
+    return cand && (cand.includes(targetNorm) || targetNorm.includes(cand));
+  });
+  return hit || null;
 }
 function syncSummaryMilestoneToMainExcel(scopeTitle, milestoneObj) {
   const rawRows = state.sheets[state.activeSheet] || [];
@@ -7286,7 +7148,6 @@ function syncSummaryMilestoneToMainExcel(scopeTitle, milestoneObj) {
     targetNode.row._draftPlanPct = leafPlanPct;
     if (planCol) targetNode.row[planCol] = String(leafPlanPct);
   }
-  recalculateMainTaskRollups(rawRows);
   return true;
 }
 function syncAllSummaryMilestonesToMainExcel() {
@@ -7633,7 +7494,15 @@ function findSummaryVsMainDiscrepancies() {
       sumActual += calc.actualCompleted;
       const mainNode = findMatchingMainExcelMilestoneNode(wbsNodes, sc.title, ms.name);
       if (!mainNode) {
-        continue;
+        discrepancies.push({
+          scope: sc.title,
+          milestone: ms.name,
+          reason: "Milestone not found under matching Main Excel scope",
+          sumPlan: calc.plannedCompleted.toFixed(2),
+          mainPlan: "N/A",
+          sumAct: calc.actualCompleted.toFixed(2),
+          mainAct: "N/A"
+        });
       } else {
         const mainPlan = Number((mainNode.planNum || 0).toFixed(2));
         const mainAct = Number((mainNode.actualNum || 0).toFixed(2));
@@ -9502,8 +9371,3 @@ document.addEventListener("click", (e) => {
   }
 });
 init();
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => init());
-} else {
-  init();
-}
