@@ -3895,269 +3895,212 @@ function renderProjectSlideDeck() {
             )
             .join("")}
         </div>
-        <div class="ws-slide-tables-grid mb-3">
-          <div>
-            <div class="d-flex justify-content-between align-items-center mb-1">
-              <h6 class="fw-bold mb-0" style="color: #d96b00;">WEEKLY ACTIVITIES</h6>
-              ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addPlannedActBtn">+ Add Row</button>` : ""}
+        ${(() => {
+          const allExt = p.extraTables || [];
+          const firstExt = allExt[0] || null;
+          const remainingExt = allExt.slice(1);
+          const renderExtCard = (tblObj, tIdx) => `
+            <div class="p-2 px-3 rounded border bg-light" data-ext-table-box="${tIdx}">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h6 class="fw-bold mb-0" style="color: #d96b00;" data-ext-tbl-title="${tIdx}">${tblObj.title}</h6>
+                ${
+                  editable
+                    ? `<div class="d-flex flex-wrap align-items-center gap-1">
+                        <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-ext-add-row="${tIdx}">+ Row</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-ext-add-col="${tIdx}">+ Col</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-ext-del-tbl="${tIdx}" title="Delete table"><i class="bi bi-trash"></i></button>
+                      </div>`
+                    : ""
+                }
+              </div>
+              <div class="table-responsive">
+                <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
+                  <thead style="background-color: #6f1d6c; color: #ffffff;">
+                    <tr>
+                      ${(tblObj.headers || []).map((h, cIdx) => `
+                        <th class="py-2 text-nowrap" style="background-color: #6f1d6c; color: #ffffff;" data-ext-hdr-t="${tIdx}" data-ext-hdr-c="${cIdx}">${h}</th>
+                      `).join("")}
+                      ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${(tblObj.rows || []).map((rCells, rIdx) => `
+                      <tr style="height: 34px;">
+                        ${(tblObj.headers || []).map((_, cIdx) => `
+                          <td data-ext-cell-t="${tIdx}" data-ext-cell-r="${rIdx}" data-ext-cell-c="${cIdx}">${rCells?.[cIdx] ?? ""}</td>
+                        `).join("")}
+                        ${
+                          editable
+                            ? `<td class="text-center">
+                                <button type="button" class="btn btn-link btn-sm text-danger p-0" data-ext-del-row-t="${tIdx}" data-ext-del-row-r="${rIdx}" title="Delete row"><i class="bi bi-trash"></i></button>
+                              </td>`
+                            : ""
+                        }
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
-              <thead style="background-color: #6f1d6c; color: #ffffff;">
-                <tr>
-                  <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;">PLANNED ACTIVITIES</th>
-                  <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;">WEIGHT</th>
-                  <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;">ACTUAL</th>
-                  <th class="py-2" style="width: 108px; background-color: #6f1d6c; color: #ffffff;">REMARK</th>
-                  ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
-                </tr>
-              </thead>
-              <tbody>
-                ${paddedPlanned
-                  .map(
-                    (row, i) => `
-                  <tr style="height: 36px;">
-                    <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
-                    <td class="text-center" data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
-                    <td class="text-center" data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
-                    <td data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
-                    ${
-                      editable
-                        ? `<td class="text-center">${
-                            i < p.plannedActivities.length
-                              ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-plan="${i}"><i class="bi bi-trash"></i></button>`
-                              : ""
-                          }</td>`
-                        : ""
-                    }
-                  </tr>`
-                  )
-                  .join("")}
-              </tbody>
-            </table>
-          </div>
-          <div>
-            <div class="d-flex justify-content-between align-items-center mb-1">
-              <h6 class="fw-bold mb-0" style="color: #d96b00;">ISSUE LOG</h6>
-              ${editable ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" id="addIssueRowBtn">+ Add Issue</button>` : ""}
-            </div>
-            <table class="table table-bordered align-middle mb-0 small bg-white text-center" style="border-color: #c8b6d0;">
-              <thead style="background-color: #6f1d6c; color: #ffffff;">
-                <tr>
-                  <th class="py-2 text-start" style="background-color: #6f1d6c; color: #ffffff;">LIST OF ISSUE</th>
-                  <th class="py-2" style="width: 105px; background-color: #6f1d6c; color: #ffffff;">DATE REPORTED</th>
-                  <th class="py-2" style="width: 112px; background-color: #6f1d6c; color: #ffffff;">RESPONSIBLE PERSON</th>
-                  <th class="py-2" style="width: 90px; background-color: #6f1d6c; color: #ffffff;">STATUS</th>
-                  ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
-                </tr>
-              </thead>
-              <tbody>
-                ${paddedIssues
-                  .map(
-                    (iss, i) => `
-                  <tr style="height: 36px;">
-                    <td class="text-start" data-iss-idx="${i}" data-iss-key="issue">${iss.issue}</td>
-                    <td data-iss-idx="${i}" data-iss-key="date">${iss.date}</td>
-                    <td data-iss-idx="${i}" data-iss-key="owner">${iss.owner}</td>
-                    <td data-iss-idx="${i}" data-iss-key="status">${iss.status}</td>
-                    ${
-                      editable
-                        ? `<td class="text-center">${
-                            i < p.issueLog.length
-                              ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-iss="${i}"><i class="bi bi-trash"></i></button>`
-                              : ""
-                          }</td>`
-                        : ""
-                    }
-                  </tr>`
-                  )
-                  .join("")}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        ${
-          (p.extraTables && p.extraTables.length > 0) || editable
+          `;
+          const rightSideHtml = firstExt
+            ? renderExtCard(firstExt, 0)
+            : (editable
+                ? `<div class="p-3 rounded border bg-light d-flex flex-column align-items-center justify-content-center text-center" style="min-height: 170px;">
+                    <div class="small text-muted mb-2">Add a table beside Weekly Activities</div>
+                    <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" id="addExtraSlideTableBtn">
+                      <i class="bi bi-table"></i> + Add Table
+                    </button>
+                  </div>`
+                : "");
+          const moreTablesHtml = remainingExt.length > 0
             ? `<div id="slideExtraTablesWrap" class="mb-3 vstack gap-3">
-                ${
-                  editable
-                    ? `<div class="d-flex justify-content-end align-items-center gap-2">
-                        <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" id="addExtraSlideTableBtn">
-                          <i class="bi bi-table"></i> + Add Table
-                        </button>
-                      </div>`
-                    : ""
-                }
-                ${(p.extraTables || []).map((tblObj, tIdx) => `
-                  <div class="p-2 px-3 rounded border bg-light" data-ext-table-box="${tIdx}">
-                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                      <h6 class="fw-bold mb-0" style="color: #d96b00;" data-ext-tbl-title="${tIdx}">${tblObj.title}</h6>
-                      ${
-                        editable
-                          ? `<div class="d-flex flex-wrap align-items-center gap-1">
-                              <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-ext-add-row="${tIdx}">+ Row</button>
-                              <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-ext-add-col="${tIdx}">+ Col</button>
-                              <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-ext-del-tbl="${tIdx}" title="Delete table"><i class="bi bi-trash"></i></button>
-                            </div>`
-                          : ""
-                      }
-                    </div>
-                    <div class="table-responsive">
-                      <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
-                        <thead style="background-color: #6f1d6c; color: #ffffff;">
-                          <tr>
-                            ${(tblObj.headers || []).map((h, cIdx) => `
-                              <th class="py-2 text-nowrap" style="background-color: #6f1d6c; color: #ffffff;" data-ext-hdr-t="${tIdx}" data-ext-hdr-c="${cIdx}">${h}</th>
-                            `).join("")}
-                            ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          ${(tblObj.rows || []).map((rCells, rIdx) => `
-                            <tr style="height: 34px;">
-                              ${(tblObj.headers || []).map((_, cIdx) => `
-                                <td data-ext-cell-t="${tIdx}" data-ext-cell-r="${rIdx}" data-ext-cell-c="${cIdx}">${rCells?.[cIdx] ?? ""}</td>
-                              `).join("")}
-                              ${
-                                editable
-                                  ? `<td class="text-center">
-                                      <button type="button" class="btn btn-link btn-sm text-danger p-0" data-ext-del-row-t="${tIdx}" data-ext-del-row-r="${rIdx}" title="Delete row"><i class="bi bi-trash"></i></button>
-                                    </td>`
-                                  : ""
-                              }
-                            </tr>
-                          `).join("")}
-                        </tbody>
-                      </table>
-                    </div>
+                ${remainingExt.map((tblObj, idx) => renderExtCard(tblObj, idx + 1)).join("")}
+              </div>`
+            : "";
+          return `
+            <div class="ws-slide-tables-grid mb-3">
+              <div>
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <h6 class="fw-bold mb-0" style="color: #d96b00;">WEEKLY ACTIVITIES</h6>
+                  <div class="d-flex align-items-center gap-1">
+                    ${editable && firstExt ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addExtraSlideTableBtn"><i class="bi bi-table"></i> + Add Table</button>` : ""}
+                    ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addPlannedActBtn">+ Add Row</button>` : ""}
                   </div>
-                `).join("")}
-              </div>`
-            : ""
-        }
-        <div class="ws-slide-quads-grid">
-          <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-              <div class="fw-bold small" style="color: #8c2d7a;">REASON FOR DEVIATION</div>
-              ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="reasonForDeviation">+ Add</button>` : ""}
+                </div>
+                <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
+                  <thead style="background-color: #6f1d6c; color: #ffffff;">
+                    <tr>
+                      <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;">PLANNED ACTIVITIES</th>
+                      <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;">WEIGHT</th>
+                      <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;">ACTUAL</th>
+                      <th class="py-2" style="width: 108px; background-color: #6f1d6c; color: #ffffff;">REMARK</th>
+                      ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${paddedPlanned
+                      .map(
+                        (row, i) => `
+                      <tr style="height: 36px;">
+                        <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
+                        <td class="text-center" data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
+                        <td class="text-center" data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
+                        <td data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
+                        ${
+                          editable
+                            ? `<td class="text-center">${
+                                i < p.plannedActivities.length
+                                  ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-plan="${i}"><i class="bi bi-trash"></i></button>`
+                                  : ""
+                              }</td>`
+                            : ""
+                        }
+                      </tr>`
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+              <div>
+                ${rightSideHtml}
+              </div>
             </div>
-            <ul class="small mb-0 ps-3 vstack gap-1">
-              ${p.reasonForDeviation
-                .map(
-                  (x, i) => `
-                <li class="d-flex justify-content-between align-items-start gap-1">
-                  <span class="flex-grow-1" data-arr="reasonForDeviation" data-idx="${i}">${x}</span>
-                  ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="reasonForDeviation" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
-                </li>`
-                )
-                .join("")}
-            </ul>
-          </div>
-          <div class="p-2 px-3 h-100" style="background-color: #f2f8f1; border: 1px solid #b7d7b4; min-height: 150px;">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-              <div class="fw-bold small" style="color: #8c2d7a;">KEY BLOCKERS /CHALLENGES</div>
-              ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="keyBlockers">+ Add</button>` : ""}
+            ${moreTablesHtml}
+          `;
+        })()}
+        ${(() => {
+          const baseCards = [
+            { title: "REASON FOR DEVIATION", theme: "rose", arrKey: "reasonForDeviation", items: p.reasonForDeviation || [] },
+            { title: "KEY BLOCKERS /CHALLENGES", theme: "mint", arrKey: "keyBlockers", items: p.keyBlockers || [] },
+            { title: "ESCALATIONS", theme: "rose", arrKey: "escalations", items: p.escalations || [] },
+            { title: "NEXT WEEK PLAN(INCLUDING BACK-LOG)", theme: "mint", arrKey: "nextWeekPlan", items: p.nextWeekPlan || [] }
+          ];
+          const extraCards = (p.extraBottomCards || []).map((bc, bIdx) => ({
+            title: bc.title,
+            theme: bc.theme === "mint" ? "mint" : "rose",
+            extraIdx: bIdx,
+            items: bc.items || []
+          }));
+          const allCards = [...baseCards, ...extraCards];
+          const totalCards = allCards.length;
+          // Only start a second line when total bottom cards >= 6 (e.g., 3 and 3 for 6 cards)
+          const colsPerRow = totalCards >= 6 ? Math.ceil(totalCards / 2) : totalCards;
+          const cardRows = [];
+          for (let rStart = 0; rStart < totalCards; rStart += colsPerRow) {
+            cardRows.push(allCards.slice(rStart, rStart + colsPerRow));
+          }
+          const renderSingleBottomCard = (cObj) => {
+            const isMint = cObj.theme === "mint";
+            const bgCol = isMint ? "#f2f8f1" : "#fdf3f2";
+            const brdCol = isMint ? "#b7d7b4" : "#e5b8b5";
+            if (typeof cObj.extraIdx === "number") {
+              const bIdx = cObj.extraIdx;
+              return `
+                <div class="p-2 px-3 h-100" style="background-color: ${bgCol}; border: 1px solid ${brdCol}; min-height: 150px;">
+                  <div class="d-flex justify-content-between align-items-center gap-1 mb-2">
+                    <div class="fw-bold small flex-grow-1" style="color: #8c2d7a;" data-bcard-title="${bIdx}">${cObj.title}</div>
+                    ${
+                      editable
+                        ? `<div class="d-flex align-items-center gap-1 flex-shrink-0">
+                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-bcard-add-item="${bIdx}">+ Add</button>
+                            <button type="button" class="btn btn-link btn-sm text-danger p-0" data-bcard-del="${bIdx}" title="Delete card"><i class="bi bi-trash"></i></button>
+                          </div>`
+                        : ""
+                    }
+                  </div>
+                  <ul class="small mb-0 ps-3 vstack gap-1">
+                    ${(cObj.items || []).map((itText, iIdx) => `
+                      <li class="d-flex justify-content-between align-items-start gap-1">
+                        <span class="flex-grow-1" data-bcard-item-b="${bIdx}" data-bcard-item-i="${iIdx}">${itText}</span>
+                        ${
+                          editable
+                            ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-bcard-del-item-b="${bIdx}" data-bcard-del-item-i="${iIdx}"><i class="bi bi-x"></i></button>`
+                            : ""
+                        }
+                      </li>
+                    `).join("")}
+                  </ul>
+                </div>
+              `;
+            }
+            return `
+              <div class="p-2 px-3 h-100" style="background-color: ${bgCol}; border: 1px solid ${brdCol}; min-height: 150px;">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <div class="fw-bold small" style="color: #8c2d7a;">${cObj.title}</div>
+                  ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="${cObj.arrKey}">+ Add</button>` : ""}
+                </div>
+                <ul class="small mb-0 ps-3 vstack gap-1">
+                  ${(cObj.items || []).map((x, i) => `
+                    <li class="d-flex justify-content-between align-items-start gap-1">
+                      <span class="flex-grow-1" data-arr="${cObj.arrKey}" data-idx="${i}">${x}</span>
+                      ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="${cObj.arrKey}" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
+                    </li>
+                  `).join("")}
+                </ul>
+              </div>
+            `;
+          };
+          return `
+            ${
+              editable
+                ? `<div class="d-flex justify-content-end align-items-center gap-2 mb-2">
+                    <span class="small text-muted">Bottom Cards (${totalCards})</span>
+                    <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" id="addExtraBottomCardBtn">
+                      <i class="bi bi-plus-square"></i> + Add Card
+                    </button>
+                  </div>`
+                : ""
+            }
+            <div class="vstack gap-2">
+              ${cardRows.map((rowCards) => `
+                <div style="display: grid; grid-template-columns: repeat(${rowCards.length}, minmax(0, 1fr)); gap: 0.65rem; align-items: stretch;">
+                  ${rowCards.map(renderSingleBottomCard).join("")}
+                </div>
+              `).join("")}
             </div>
-            <ul class="small mb-0 ps-3 vstack gap-1">
-              ${p.keyBlockers
-                .map(
-                  (x, i) => `
-                <li class="d-flex justify-content-between align-items-start gap-1">
-                  <span class="flex-grow-1" data-arr="keyBlockers" data-idx="${i}">${x}</span>
-                  ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="keyBlockers" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
-                </li>`
-                )
-                .join("")}
-            </ul>
-          </div>
-          <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-              <div class="fw-bold small" style="color: #8c2d7a;">ESCALATIONS</div>
-              ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="escalations">+ Add</button>` : ""}
-            </div>
-            <ul class="small mb-0 ps-3 vstack gap-1">
-              ${p.escalations
-                .map(
-                  (x, i) => `
-                <li class="d-flex justify-content-between align-items-start gap-1">
-                  <span class="flex-grow-1" data-arr="escalations" data-idx="${i}">${x}</span>
-                  ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="escalations" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
-                </li>`
-                )
-                .join("")}
-            </ul>
-          </div>
-          <div class="p-2 px-3 h-100" style="background-color: #f2f8f1; border: 1px solid #b7d7b4; min-height: 150px;">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-              <div class="fw-bold small" style="color: #8c2d7a;">NEXT WEEK PLAN(INCLUDING BACK-LOG)</div>
-              ${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-add-arr="nextWeekPlan">+ Add</button>` : ""}
-            </div>
-            <ul class="small mb-0 ps-3 vstack gap-1">
-              ${p.nextWeekPlan
-                .map(
-                  (x, i) => `
-                <li class="d-flex justify-content-between align-items-start gap-1">
-                  <span class="flex-grow-1" data-arr="nextWeekPlan" data-idx="${i}">${x}</span>
-                  ${editable ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-arr="nextWeekPlan" data-idx="${i}"><i class="bi bi-x"></i></button>` : ""}
-                </li>`
-                )
-                .join("")}
-            </ul>
-          </div>
-        </div>
-        ${
-          (p.extraBottomCards && p.extraBottomCards.length > 0) || editable
-            ? `<div id="slideExtraBottomCardsWrap" class="mt-3">
-                ${
-                  editable
-                    ? `<div class="d-flex justify-content-end align-items-center gap-2 mb-2">
-                        <span class="small text-muted">Bottom Cards (${4 + (p.extraBottomCards?.length || 0)})</span>
-                        <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" id="addExtraBottomCardBtn">
-                          <i class="bi bi-plus-square"></i> + Add Card
-                        </button>
-                      </div>`
-                    : ""
-                }
-                ${
-                  (p.extraBottomCards && p.extraBottomCards.length > 0)
-                    ? `<div class="ws-slide-quads-grid">
-                        ${p.extraBottomCards.map((bc, bIdx) => {
-                          const isMint = bc.theme === "mint";
-                          const bgCol = isMint ? "#f2f8f1" : "#fdf3f2";
-                          const brdCol = isMint ? "#b7d7b4" : "#e5b8b5";
-                          return `
-                            <div class="p-2 px-3 h-100" style="background-color: ${bgCol}; border: 1px solid ${brdCol}; min-height: 140px;">
-                              <div class="d-flex justify-content-between align-items-center gap-1 mb-2">
-                                <div class="fw-bold small flex-grow-1" style="color: #8c2d7a;" data-bcard-title="${bIdx}">${bc.title}</div>
-                                ${
-                                  editable
-                                    ? `<div class="d-flex align-items-center gap-1 flex-shrink-0">
-                                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-bcard-add-item="${bIdx}">+ Add</button>
-                                        <button type="button" class="btn btn-link btn-sm text-danger p-0" data-bcard-del="${bIdx}" title="Delete card"><i class="bi bi-trash"></i></button>
-                                      </div>`
-                                    : ""
-                                }
-                              </div>
-                              <ul class="small mb-0 ps-3 vstack gap-1">
-                                ${(bc.items || []).map((itText, iIdx) => `
-                                  <li class="d-flex justify-content-between align-items-start gap-1">
-                                    <span class="flex-grow-1" data-bcard-item-b="${bIdx}" data-bcard-item-i="${iIdx}">${itText}</span>
-                                    ${
-                                      editable
-                                        ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-bcard-del-item-b="${bIdx}" data-bcard-del-item-i="${iIdx}"><i class="bi bi-x"></i></button>`
-                                        : ""
-                                    }
-                                  </li>
-                                `).join("")}
-                              </ul>
-                            </div>
-                          `;
-                        }).join("")}
-                      </div>`
-                    : ""
-                }
-              </div>`
-            : ""
-        }
+          `;
+        })()}
       </div>
       <div class="px-3 py-2 text-white small fw-medium" style="background-color: #6f1d6c;" data-slide-field="contractDetails">
         ${p.contractDetails}
