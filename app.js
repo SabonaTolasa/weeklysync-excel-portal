@@ -2669,19 +2669,16 @@ function injectStatusSlidesStyles() {
       border: 1px solid #e4d8e8;
       box-shadow: 0 10px 28px rgba(42, 10, 41, 0.08);
       transition: box-shadow 0.2s ease;
-      width: 1140px;
-      min-width: 1140px;
-      max-width: none;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
       margin: 0 auto;
     }
     .ws-slide-scroll-frame {
       width: 100%;
-      overflow-x: auto;
+      overflow-x: hidden;
       overflow-y: visible;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: auto;
-      scrollbar-color: #842580 #f1eaf4;
-      padding-bottom: 8px;
+      padding-bottom: 4px;
     }
     .ws-slide-scroll-frame::-webkit-scrollbar {
       height: 8px;
