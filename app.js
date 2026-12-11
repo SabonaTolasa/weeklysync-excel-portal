@@ -574,6 +574,20 @@ function normalizeProjectSlide(p) {
       };
     });
   }
+  if (Array.isArray(p.plannedActivities)) {
+    p.plannedActivities.forEach((row) => {
+      if (!row || typeof row !== "object") return;
+      const wStr = String(row.weight ?? "").trim();
+      const aStr = String(row.actual ?? "").trim();
+      if (wStr !== "" && aStr !== "") {
+        const wNum = parseFloat(wStr.replace(/[^0-9.-]/g, ""));
+        const aNum = parseFloat(aStr.replace(/[^0-9.-]/g, ""));
+        if (!isNaN(wNum) && !isNaN(aNum)) {
+          row.remark = (wNum - aNum).toFixed(2);
+        }
+      }
+    });
+  }
   syncSlideKpisSummaryFromRows(p);
   return p;
 }
@@ -3845,6 +3859,20 @@ function renderProjectSlideDeck() {
   }
   const p = normalizeProjectSlide(slidesList[state.activeProjectIndex] || slidesList[0]);
   if (!p) return;
+  if (Array.isArray(p.plannedActivities)) {
+    p.plannedActivities.forEach((row) => {
+      if (!row || typeof row !== "object") return;
+      const wStr = String(row.weight ?? "").trim();
+      const aStr = String(row.actual ?? "").trim();
+      if (wStr !== "" && aStr !== "") {
+        const wNum = parseFloat(wStr.replace(/[^0-9.-]/g, ""));
+        const aNum = parseFloat(aStr.replace(/[^0-9.-]/g, ""));
+        if (!isNaN(wNum) && !isNaN(aNum)) {
+          row.remark = (wNum - aNum).toFixed(2);
+        }
+      }
+    });
+  }
   const currentScopeName = getSlideScopeName(p);
   const pagesInCurrentScope = slidesList.filter((s) => getSlideScopeName(s) === currentScopeName);
   const pageNumInScope = Math.max(1, pagesInCurrentScope.indexOf(p) + 1);
@@ -4549,7 +4577,19 @@ function renderProjectSlideDeck() {
         const nextVal = el.textContent.trim();
         if (tblObj.rows[rIdx][cIdx] !== nextVal) {
           tblObj.rows[rIdx][cIdx] = nextVal;
-          markDraftModified();
+          const hdrs = tblObj.headers || [];
+          const wIdx = hdrs.findIndex((h) => /plan|weight/i.test(String(h || "")));
+          const aIdx = hdrs.findIndex((h) => /^actual/i.test(String(h || "")));
+          const dIdx = hdrs.findIndex((h) => /deviation/i.test(String(h || "")));
+          if (wIdx !== -1 && aIdx !== -1 && dIdx !== -1) {
+            const wNum = parseFloat(String(tblObj.rows[rIdx][wIdx] ?? "").replace(/[^0-9.-]/g, ""));
+            const aNum = parseFloat(String(tblObj.rows[rIdx][aIdx] ?? "").replace(/[^0-9.-]/g, ""));
+            if (!isNaN(wNum) && !isNaN(aNum)) {
+              tblObj.rows[rIdx][dIdx] = (wNum - aNum).toFixed(2);
+            }
+          }
+          saveSlideDraftLocally(true);
+          renderProjectSlideDeck();
         }
       });
     });
