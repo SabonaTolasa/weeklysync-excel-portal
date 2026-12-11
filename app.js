@@ -526,6 +526,34 @@ function normalizeProjectSlide(p) {
       recomputeSlideRowDeviation(row);
     }
   });
+  if (!Array.isArray(p.extraBottomCards)) {
+    p.extraBottomCards = [];
+  } else {
+    p.extraBottomCards = p.extraBottomCards.map((c, idx) => ({
+      id: c?.id || `bcard-${idx}`,
+      title: String(c?.title || `EXTRA CARD ${idx + 1}`),
+      theme: c?.theme === "mint" ? "mint" : "rose",
+      items: Array.isArray(c?.items) ? c.items.map((x) => String(x ?? "")) : []
+    }));
+  }
+  if (!Array.isArray(p.extraTables)) {
+    p.extraTables = [];
+  } else {
+    p.extraTables = p.extraTables.map((t, idx) => {
+      const headers = Array.isArray(t?.headers) && t.headers.length > 0
+        ? t.headers.map((h) => String(h ?? ""))
+        : ["ITEM", "WEIGHT", "ACTUAL", "REMARK"];
+      const rows = Array.isArray(t?.rows)
+        ? t.rows.map((r) => headers.map((_, cIdx) => String(Array.isArray(r) ? (r[cIdx] ?? "") : (r?.[headers[cIdx]] ?? ""))))
+        : [headers.map(() => "")];
+      return {
+        id: t?.id || `etbl-${idx}`,
+        title: String(t?.title || `ADDITIONAL TABLE ${idx + 1}`),
+        headers,
+        rows
+      };
+    });
+  }
   syncSlideKpisSummaryFromRows(p);
   return p;
 }
@@ -3837,7 +3865,7 @@ function renderProjectSlideDeck() {
               </div>`
             : ""
         }
-        <div class="ws-slide-kpi-grid mb-3">
+        <div class="d-flex flex-wrap gap-2 mb-3 align-items-stretch" style="display: grid !important; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 0.6rem;">
           <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center ws-slide-kpi-card">
             <div class="small text-secondary fw-semibold mb-2">CONTRACT SIGNED</div>
             <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="contractSigned">${p.contractSigned}</div>
@@ -3847,48 +3875,25 @@ function renderProjectSlideDeck() {
             <div class="fs-5 fw-bold" style="color: #6f1d6c;" data-slide-field="kickOff">${p.kickOff}</div>
             <div class="fw-bold text-secondary mt-1" style="font-size: 0.72rem;" data-slide-field="kickSubNote">${p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"}</div>
           </div>
-          <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
-            ${p.kpiRows
-              .map(
-                (r, idx) => `
+          ${p.kpiRows
+            .map(
+              (r, idx) => `
+            <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
               <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
-                <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="planLabel">${r.planLabel}</span>
-                <span class="fw-bold text-nowrap" style="font-size: 0.92rem; color: #6f1d6c; flex-shrink: 0;" data-krow-idx="${idx}" data-krow-key="planVal">${r.planVal}</span>
-              </div>`
-              )
-              .join("")}
-          </div>
-          <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
-            ${p.kpiRows
-              .map(
-                (r, idx) => `
+                <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15;" data-krow-idx="${idx}" data-krow-key="planLabel">${r.planLabel}</span>
+                <span class="fw-bold text-nowrap" style="font-size: 1.05rem; color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="planVal">${r.planVal}</span>
+              </div>
               <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
-                <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="actualLabel">${r.actualLabel}</span>
-                <span class="fw-bold text-nowrap" style="font-size: 0.92rem; color: #6f1d6c; flex-shrink: 0;" data-krow-idx="${idx}" data-krow-key="actualVal">${r.actualVal}</span>
-              </div>`
-              )
-              .join("")}
-          </div>
-          <div class="h-100 p-2 px-3 d-flex flex-column justify-content-center gap-1 ws-slide-kpi-card">
-            ${
-              hasMultiRowDev
-                ? p.kpiRows
-                    .map(
-                      (r, idx) => `
-                    <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
-                      <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15; min-width: 0;" data-krow-idx="${idx}" data-krow-key="devLabel">${r.devLabel || "DEVIATION"}</span>
-                      <span class="fw-bold text-end" style="font-size: 0.84rem; line-height: 1.15; color: #6f1d6c; max-width: 115px;" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
-                    </div>`
-                    )
-                    .join("")
-                : `
-                  <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
-                    <span class="text-secondary fw-semibold" style="font-size: 0.72rem;" data-krow-idx="0" data-krow-key="devLabel">${p.kpiRows[0]?.devLabel || "DEVIATION"}</span>
-                    <span class="fw-bold text-danger text-end" style="font-size: 0.84rem; line-height: 1.2; max-width: 120px;" data-krow-idx="0" data-krow-key="devVal">${p.kpiRows[0]?.devVal || ""}</span>
-                  </div>
-                `
-            }
-          </div>
+                <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15;" data-krow-idx="${idx}" data-krow-key="actualLabel">${r.actualLabel}</span>
+                <span class="fw-bold text-nowrap" style="font-size: 1.05rem; color: #6f1d6c;" data-krow-idx="${idx}" data-krow-key="actualVal">${r.actualVal}</span>
+              </div>
+              <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
+                <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15;" data-krow-idx="${idx}" data-krow-key="devLabel">${r.devLabel || "DEVIATION"}</span>
+                <span class="fw-bold text-danger text-nowrap" style="font-size: 1.05rem;" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
+              </div>
+            </div>`
+            )
+            .join("")}
         </div>
         <div class="ws-slide-tables-grid mb-3">
           <div>
@@ -3970,6 +3975,65 @@ function renderProjectSlideDeck() {
             </table>
           </div>
         </div>
+        ${
+          (p.extraTables && p.extraTables.length > 0) || editable
+            ? `<div id="slideExtraTablesWrap" class="mb-3 vstack gap-3">
+                ${
+                  editable
+                    ? `<div class="d-flex justify-content-end align-items-center gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" id="addExtraSlideTableBtn">
+                          <i class="bi bi-table"></i> + Add Table
+                        </button>
+                      </div>`
+                    : ""
+                }
+                ${(p.extraTables || []).map((tblObj, tIdx) => `
+                  <div class="p-2 px-3 rounded border bg-light" data-ext-table-box="${tIdx}">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                      <h6 class="fw-bold mb-0" style="color: #d96b00;" data-ext-tbl-title="${tIdx}">${tblObj.title}</h6>
+                      ${
+                        editable
+                          ? `<div class="d-flex flex-wrap align-items-center gap-1">
+                              <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-ext-add-row="${tIdx}">+ Row</button>
+                              <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-ext-add-col="${tIdx}">+ Col</button>
+                              <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-ext-del-tbl="${tIdx}" title="Delete table"><i class="bi bi-trash"></i></button>
+                            </div>`
+                          : ""
+                      }
+                    </div>
+                    <div class="table-responsive">
+                      <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
+                        <thead style="background-color: #6f1d6c; color: #ffffff;">
+                          <tr>
+                            ${(tblObj.headers || []).map((h, cIdx) => `
+                              <th class="py-2 text-nowrap" style="background-color: #6f1d6c; color: #ffffff;" data-ext-hdr-t="${tIdx}" data-ext-hdr-c="${cIdx}">${h}</th>
+                            `).join("")}
+                            ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          ${(tblObj.rows || []).map((rCells, rIdx) => `
+                            <tr style="height: 34px;">
+                              ${(tblObj.headers || []).map((_, cIdx) => `
+                                <td data-ext-cell-t="${tIdx}" data-ext-cell-r="${rIdx}" data-ext-cell-c="${cIdx}">${rCells?.[cIdx] ?? ""}</td>
+                              `).join("")}
+                              ${
+                                editable
+                                  ? `<td class="text-center">
+                                      <button type="button" class="btn btn-link btn-sm text-danger p-0" data-ext-del-row-t="${tIdx}" data-ext-del-row-r="${rIdx}" title="Delete row"><i class="bi bi-trash"></i></button>
+                                    </td>`
+                                  : ""
+                              }
+                            </tr>
+                          `).join("")}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>`
+            : ""
+        }
         <div class="ws-slide-quads-grid">
           <div class="p-2 px-3 h-100" style="background-color: #fdf3f2; border: 1px solid #e5b8b5; min-height: 150px;">
             <div class="d-flex justify-content-between align-items-center mb-2">
@@ -4040,6 +4104,60 @@ function renderProjectSlideDeck() {
             </ul>
           </div>
         </div>
+        ${
+          (p.extraBottomCards && p.extraBottomCards.length > 0) || editable
+            ? `<div id="slideExtraBottomCardsWrap" class="mt-3">
+                ${
+                  editable
+                    ? `<div class="d-flex justify-content-end align-items-center gap-2 mb-2">
+                        <span class="small text-muted">Bottom Cards (${4 + (p.extraBottomCards?.length || 0)})</span>
+                        <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" id="addExtraBottomCardBtn">
+                          <i class="bi bi-plus-square"></i> + Add Card
+                        </button>
+                      </div>`
+                    : ""
+                }
+                ${
+                  (p.extraBottomCards && p.extraBottomCards.length > 0)
+                    ? `<div class="ws-slide-quads-grid">
+                        ${p.extraBottomCards.map((bc, bIdx) => {
+                          const isMint = bc.theme === "mint";
+                          const bgCol = isMint ? "#f2f8f1" : "#fdf3f2";
+                          const brdCol = isMint ? "#b7d7b4" : "#e5b8b5";
+                          return `
+                            <div class="p-2 px-3 h-100" style="background-color: ${bgCol}; border: 1px solid ${brdCol}; min-height: 140px;">
+                              <div class="d-flex justify-content-between align-items-center gap-1 mb-2">
+                                <div class="fw-bold small flex-grow-1" style="color: #8c2d7a;" data-bcard-title="${bIdx}">${bc.title}</div>
+                                ${
+                                  editable
+                                    ? `<div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-bcard-add-item="${bIdx}">+ Add</button>
+                                        <button type="button" class="btn btn-link btn-sm text-danger p-0" data-bcard-del="${bIdx}" title="Delete card"><i class="bi bi-trash"></i></button>
+                                      </div>`
+                                    : ""
+                                }
+                              </div>
+                              <ul class="small mb-0 ps-3 vstack gap-1">
+                                ${(bc.items || []).map((itText, iIdx) => `
+                                  <li class="d-flex justify-content-between align-items-start gap-1">
+                                    <span class="flex-grow-1" data-bcard-item-b="${bIdx}" data-bcard-item-i="${iIdx}">${itText}</span>
+                                    ${
+                                      editable
+                                        ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-bcard-del-item-b="${bIdx}" data-bcard-del-item-i="${iIdx}"><i class="bi bi-x"></i></button>`
+                                        : ""
+                                    }
+                                  </li>
+                                `).join("")}
+                              </ul>
+                            </div>
+                          `;
+                        }).join("")}
+                      </div>`
+                    : ""
+                }
+              </div>`
+            : ""
+        }
       </div>
       <div class="px-3 py-2 text-white small fw-medium" style="background-color: #6f1d6c;" data-slide-field="contractDetails">
         ${p.contractDetails}
@@ -4267,6 +4385,184 @@ function renderProjectSlideDeck() {
       p.issueLog.push({ issue: issue.trim(), date, owner, status });
       saveSlideDraftLocally(true);
       renderProjectSlideDeck();
+    });
+    document.getElementById("addExtraBottomCardBtn")?.addEventListener("click", () => {
+      const titleInput = prompt("Enter card heading (e.g. ANTICIPATED RISK / DEPENDENCIES):");
+      if (!titleInput || !titleInput.trim()) return;
+      const themeChoice = (prompt("Card color style — type 'rose' or 'mint':", "rose") || "rose").trim().toLowerCase();
+      const firstItem = (prompt("First bullet item (optional):", "Review item...") || "").trim();
+      p.extraBottomCards.push({
+        id: `bcard-${Date.now()}`,
+        title: titleInput.trim(),
+        theme: themeChoice === "mint" ? "mint" : "rose",
+        items: firstItem ? [firstItem] : []
+      });
+      saveSlideDraftLocally(true);
+      renderProjectSlideDeck();
+    });
+    canvasEl.querySelectorAll("[data-bcard-title]").forEach((el) => {
+      el.contentEditable = "true";
+      el.addEventListener("blur", () => {
+        const bIdx = Number(el.dataset.bcardTitle);
+        const bc = p.extraBottomCards?.[bIdx];
+        if (!bc) return;
+        const nextTitle = el.textContent.trim();
+        if (nextTitle && bc.title !== nextTitle) {
+          bc.title = nextTitle;
+          markDraftModified();
+        }
+      });
+    });
+    canvasEl.querySelectorAll("[data-bcard-add-item]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const bIdx = Number(btn.dataset.bcardAddItem);
+        const bc = p.extraBottomCards?.[bIdx];
+        if (!bc) return;
+        const txt = prompt(`Add item to "${bc.title}":`);
+        if (txt && txt.trim()) {
+          bc.items.push(txt.trim());
+          saveSlideDraftLocally(true);
+          renderProjectSlideDeck();
+        }
+      });
+    });
+    canvasEl.querySelectorAll("[data-bcard-item-b]").forEach((el) => {
+      el.contentEditable = "true";
+      el.addEventListener("blur", () => {
+        const bIdx = Number(el.dataset.bcardItemB);
+        const iIdx = Number(el.dataset.bcardItemI);
+        const bc = p.extraBottomCards?.[bIdx];
+        if (!bc || !Array.isArray(bc.items)) return;
+        const nextVal = el.textContent.trim();
+        if (bc.items[iIdx] !== nextVal) {
+          bc.items[iIdx] = nextVal;
+          markDraftModified();
+        }
+      });
+    });
+    canvasEl.querySelectorAll("[data-bcard-del-item-b]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const bIdx = Number(btn.dataset.bcardDelItemB);
+        const iIdx = Number(btn.dataset.bcardDelItemI);
+        const bc = p.extraBottomCards?.[bIdx];
+        if (!bc || !Array.isArray(bc.items)) return;
+        bc.items.splice(iIdx, 1);
+        saveSlideDraftLocally(true);
+        renderProjectSlideDeck();
+      });
+    });
+    canvasEl.querySelectorAll("[data-bcard-del]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const bIdx = Number(btn.dataset.bcardDel);
+        const bc = p.extraBottomCards?.[bIdx];
+        if (!bc) return;
+        if (!confirm(`Delete card "${bc.title}"?`)) return;
+        p.extraBottomCards.splice(bIdx, 1);
+        saveSlideDraftLocally(true);
+        renderProjectSlideDeck();
+      });
+    });
+    document.getElementById("addExtraSlideTableBtn")?.addEventListener("click", () => {
+      const tblTitle = (prompt("Enter table title:", "ADDITIONAL STATUS TABLE") || "").trim();
+      if (!tblTitle) return;
+      const colsRaw = (prompt("Enter comma-separated column names:", "Activity, Weight, Actual, Remark") || "Item, Value").trim();
+      const headers = colsRaw.split(",").map((c) => c.trim()).filter(Boolean);
+      const finalHeaders = headers.length > 0 ? headers : ["Item", "Value"];
+      p.extraTables.push({
+        id: `etbl-${Date.now()}`,
+        title: tblTitle,
+        headers: finalHeaders,
+        rows: [finalHeaders.map((_, i) => (i === 0 ? "Row 1" : ""))]
+      });
+      saveSlideDraftLocally(true);
+      renderProjectSlideDeck();
+    });
+    canvasEl.querySelectorAll("[data-ext-tbl-title]").forEach((el) => {
+      el.contentEditable = "true";
+      el.addEventListener("blur", () => {
+        const tIdx = Number(el.dataset.extTblTitle);
+        const tblObj = p.extraTables?.[tIdx];
+        if (!tblObj) return;
+        const nextTitle = el.textContent.trim();
+        if (nextTitle && tblObj.title !== nextTitle) {
+          tblObj.title = nextTitle;
+          markDraftModified();
+        }
+      });
+    });
+    canvasEl.querySelectorAll("[data-ext-hdr-t]").forEach((el) => {
+      el.contentEditable = "true";
+      el.addEventListener("blur", () => {
+        const tIdx = Number(el.dataset.extHdrT);
+        const cIdx = Number(el.dataset.extHdrC);
+        const tblObj = p.extraTables?.[tIdx];
+        if (!tblObj || !Array.isArray(tblObj.headers)) return;
+        const nextHdr = el.textContent.trim();
+        if (nextHdr && tblObj.headers[cIdx] !== nextHdr) {
+          tblObj.headers[cIdx] = nextHdr;
+          markDraftModified();
+        }
+      });
+    });
+    canvasEl.querySelectorAll("[data-ext-cell-t]").forEach((el) => {
+      el.contentEditable = "true";
+      el.addEventListener("blur", () => {
+        const tIdx = Number(el.dataset.extCellT);
+        const rIdx = Number(el.dataset.extCellR);
+        const cIdx = Number(el.dataset.extCellC);
+        const tblObj = p.extraTables?.[tIdx];
+        if (!tblObj || !Array.isArray(tblObj.rows?.[rIdx])) return;
+        const nextVal = el.textContent.trim();
+        if (tblObj.rows[rIdx][cIdx] !== nextVal) {
+          tblObj.rows[rIdx][cIdx] = nextVal;
+          markDraftModified();
+        }
+      });
+    });
+    canvasEl.querySelectorAll("[data-ext-add-row]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tIdx = Number(btn.dataset.extAddRow);
+        const tblObj = p.extraTables?.[tIdx];
+        if (!tblObj) return;
+        tblObj.rows.push((tblObj.headers || ["Item"]).map(() => ""));
+        saveSlideDraftLocally(true);
+        renderProjectSlideDeck();
+      });
+    });
+    canvasEl.querySelectorAll("[data-ext-add-col]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tIdx = Number(btn.dataset.extAddCol);
+        const tblObj = p.extraTables?.[tIdx];
+        if (!tblObj) return;
+        const colName = (prompt("New column name:", `Column ${(tblObj.headers?.length || 0) + 1}`) || "").trim();
+        if (!colName) return;
+        tblObj.headers.push(colName);
+        tblObj.rows.forEach((r) => r.push(""));
+        saveSlideDraftLocally(true);
+        renderProjectSlideDeck();
+      });
+    });
+    canvasEl.querySelectorAll("[data-ext-del-row-t]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tIdx = Number(btn.dataset.extDelRowT);
+        const rIdx = Number(btn.dataset.extDelRowR);
+        const tblObj = p.extraTables?.[tIdx];
+        if (!tblObj || !Array.isArray(tblObj.rows)) return;
+        tblObj.rows.splice(rIdx, 1);
+        saveSlideDraftLocally(true);
+        renderProjectSlideDeck();
+      });
+    });
+    canvasEl.querySelectorAll("[data-ext-del-tbl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tIdx = Number(btn.dataset.extDelTbl);
+        const tblObj = p.extraTables?.[tIdx];
+        if (!tblObj) return;
+        if (!confirm(`Delete table "${tblObj.title}"?`)) return;
+        p.extraTables.splice(tIdx, 1);
+        saveSlideDraftLocally(true);
+        renderProjectSlideDeck();
+      });
     });
   }
 }
@@ -4672,6 +4968,50 @@ async function exportOfficialCbeSlidesPptx() {
         margin: 0
       });
     });
+    if (Array.isArray(p.extraTables) && p.extraTables.length > 0) {
+      p.extraTables.forEach((et) => {
+        const extraSlide = pptx.addSlide();
+        extraSlide.background = { color: "FFFFFF" };
+        extraSlide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.72, fill: { color: CBE_PURPLE } });
+        extraSlide.addText(`${p.projectName || ""} — ${et.title || "Additional Table"}`, {
+          x: 0.35, y: 0.14, w: 12.6, h: 0.44, fontSize: 15, bold: true, color: "FFFFFF", margin: 0
+        });
+        const hdrs = et.headers || ["Item", "Value"];
+        const tblData = [
+          hdrs.map((h) => ({ text: normalizeCellText(h), options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } })),
+          ...(et.rows || []).map((r) => hdrs.map((_, cIdx) => ({ text: normalizeCellText(r?.[cIdx] ?? ""), options: { align: "left" } })))
+        ];
+        extraSlide.addTable(tblData, {
+          x: 0.35, y: 0.95, w: 12.63, rowH: 0.36, fontSize: 9.5, color: "222222", border: { pt: 0.5, color: "C8B6D0" }
+        });
+      });
+    }
+    if (Array.isArray(p.extraBottomCards) && p.extraBottomCards.length > 0) {
+      const bcSlide = pptx.addSlide();
+      bcSlide.background = { color: "FFFFFF" };
+      bcSlide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.72, fill: { color: CBE_PURPLE } });
+      bcSlide.addText(`${p.projectName || ""} — Additional Cards`, {
+        x: 0.35, y: 0.14, w: 12.6, h: 0.44, fontSize: 15, bold: true, color: "FFFFFF", margin: 0
+      });
+      p.extraBottomCards.forEach((bc, idx) => {
+        const colIdx = idx % 4;
+        const rowIdx = Math.floor(idx / 4);
+        const bx = 0.28 + colIdx * 3.22;
+        const by = 0.95 + rowIdx * 2.15;
+        const isMint = bc.theme === "mint";
+        bcSlide.addShape(pptx.ShapeType.rect, {
+          x: bx, y: by, w: 3.10, h: 1.95,
+          fill: { color: isMint ? MINT_BG : ROSE_BG },
+          line: { color: isMint ? MINT_BORDER : ROSE_BORDER, width: 1 }
+        });
+        bcSlide.addText(normalizeCellText(bc.title), {
+          x: bx + 0.12, y: by + 0.08, w: 2.86, h: 0.28, fontSize: 9.5, bold: true, color: "8C2D7A", margin: 0
+        });
+        bcSlide.addText(cleanBullets(bc.items), {
+          x: bx + 0.12, y: by + 0.38, w: 2.86, h: 1.48, fontSize: 8.8, color: "111111", valign: "top", margin: 0
+        });
+      });
+    }
     slide.addShape(pptx.ShapeType.rect, {
       x: 0,
       y: 7.05,
@@ -4900,25 +5240,18 @@ function getOverallProgramPlanActualForSlides() {
 }
 function applyOverallCumulativeToSlide(slideObj) {
   if (!slideObj || !Array.isArray(slideObj.kpiRows) || slideObj.kpiRows.length === 0) return;
-  const { overallPlanNum, overallActNum, weeklyPlanNum, periodText } = getOverallProgramPlanActualForSlides();
-  if (!slideObj._manualWeekPeriod && periodText) {
-    slideObj.weekPeriod = periodText;
-  }
-  const cumRow = slideObj.kpiRows.find((r) => /cum/i.test(String(r?.planLabel || ""))) || slideObj.kpiRows[0];
+  const { overallPlanNum, overallActNum } = getOverallProgramPlanActualForSlides();
+  const cumRow = slideObj.kpiRows.find((r) => /cum/i.test(String(r?.planLabel || "")));
   if (cumRow) {
     cumRow.planVal = `${formatAtMostTwoDecimals(overallPlanNum)}%`;
     cumRow.actualVal = `${formatAtMostTwoDecimals(overallActNum)}%`;
     recomputeSlideRowDeviation(cumRow);
   }
-  const weeklyRow = slideObj.kpiRows.find((r) => /week/i.test(String(r?.planLabel || ""))) || (slideObj.kpiRows.length > 1 ? slideObj.kpiRows[slideObj.kpiRows.length - 1] : null);
-  if (weeklyRow && weeklyRow !== cumRow) {
-    if (weeklyRow.planVal === undefined || weeklyRow.planVal === null) {
-      weeklyRow.planVal = "0%";
+  slideObj.kpiRows.forEach((row) => {
+    if (row && parseSlideNumberOrNull(row.planVal) !== null && parseSlideNumberOrNull(row.actualVal) !== null) {
+      recomputeSlideRowDeviation(row);
     }
-    if (parseSlideNumberOrNull(weeklyRow.planVal) !== null && parseSlideNumberOrNull(weeklyRow.actualVal) !== null) {
-      recomputeSlideRowDeviation(weeklyRow);
-    }
-  }
+  });
   syncSlideKpisSummaryFromRows(slideObj);
 }
 function formatAtMostTwoDecimals(val) {
