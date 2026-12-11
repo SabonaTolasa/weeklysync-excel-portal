@@ -7724,11 +7724,9 @@ function recalculateMainTaskRollups(rawRows) {
     } else if (!isNaN(existingDur) && existingDur > 0) {
       durDays = existingDur;
     }
-    const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
-    if (autoPlan !== null) {
-      node.row._committedPlanPct = autoPlan;
-    } else if (typeof node.row._committedPlanPct !== "number" || isNaN(node.row._committedPlanPct)) {
-      node.row._committedPlanPct = !isNaN(node.planNum) ? Number(node.planNum) : 0;
+    if (typeof node.row._committedPlanPct !== "number" || isNaN(node.row._committedPlanPct)) {
+      const autoPlan = calcMainExcelPlannedPct(startCol && node.row[startCol], finishCol && node.row[finishCol], today);
+      node.row._committedPlanPct = autoPlan !== null ? autoPlan : (!isNaN(node.planNum) ? Number(node.planNum) : 0);
     }
     const planPct = (typeof node.row._draftPlanPct === "number" && !isNaN(node.row._draftPlanPct))
       ? Number(node.row._draftPlanPct)
@@ -8558,6 +8556,13 @@ function bindEvents() {
     }
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Publishing...';
+    const priorSnapshot = {
+      sheets: cloneData(state.sheets),
+      milestoneTracker: cloneData(state.milestoneTracker),
+      draftProjectSlides: cloneData(state.draftProjectSlides),
+      publishedProjectSlides: cloneData(state.publishedProjectSlides)
+    };
+    commitPlannedOnSuccessfulPublish();
     try {
       let updatedAt = new Date().toISOString();
       let synced = false;
@@ -8587,13 +8592,19 @@ function bindEvents() {
             applyOverallCumulativeToSlide(sl);
           }
         });
-        commitPlannedOnSuccessfulPublish(toLocalIsoDate(new Date(updatedAt)));
         renderMilestoneTracker();
         renderWorkspace();
         const updatedEl = document.getElementById("kpiUpdated");
         if (updatedEl) updatedEl.textContent = new Date(updatedAt).toLocaleString();
         markUnsaved(false);
       } else {
+        state.sheets = priorSnapshot.sheets;
+        state.milestoneTracker = priorSnapshot.milestoneTracker;
+        state.draftProjectSlides = priorSnapshot.draftProjectSlides;
+        state.publishedProjectSlides = priorSnapshot.publishedProjectSlides;
+        saveMilestoneTrackerLocal();
+        renderMilestoneTracker();
+        renderWorkspace();
         const detail = lastFbError?.message || lastApiError?.message || "Network unavailable";
         alert(`Sync failed (${detail}). Please check your internet connection or Firebase rules and click Publish again.`);
       }
