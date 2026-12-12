@@ -635,8 +635,15 @@ const state = {
   activeSlideScope: "__ALL__",
   activeProjectIndex: 0,
   deletedSheets: JSON.parse(localStorage.getItem("weeklysync_deleted_sheets") || "[]"),
-  sheets: getDefaultStarterWorkbook(),
-  activeSheet: "Program Plan",
+  sheets: (() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem("weeklysync_cached_sheets") || "null");
+      if (cached && typeof cached === "object" && Object.keys(cached).length > 0) return cached;
+    } catch (_) {}
+    return getDefaultStarterWorkbook();
+  })(),
+  activeSheet: localStorage.getItem("weeklysync_cached_active_sheet") || "Program Plan",
+  isInitialCloudHydrating: true,
   searchQuery: "",
   viewFilter: "all", // "all" | "summary" | "delayed"
   collapsedNodes: new Set(),
@@ -1852,6 +1859,13 @@ function renderMilestoneTracker() {
   const headEl = document.getElementById("milestoneTrackerHead");
   const bodyEl = document.getElementById("milestoneTrackerBody");
   if (!headEl || !bodyEl) return;
+  if (state.isInitialCloudHydrating) {
+    headEl.innerHTML = "";
+    bodyEl.innerHTML = `<tr><td colspan="17" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Loading latest synced progress...</td></tr>`;
+    const devNoteEl = document.getElementById("milestoneDeviationNote");
+    if (devNoteEl) devNoteEl.textContent = "Syncing latest program metrics...";
+    return;
+  }
   const activeSheetRows = state.sheets?.[state.activeSheet];
   if (Array.isArray(activeSheetRows) && activeSheetRows.length > 0) {
     recalculateMainTaskRollups(activeSheetRows);
@@ -2646,6 +2660,7 @@ async function init() {
     console.warn("Initial Firestore fetch skipped:", e);
   }
   await fetchLatestFromJavaBackend(true, 1);
+  state.isInitialCloudHydrating = false;
   if (state.user && state.user.name) {
     const matched = findRegisteredUser(state.user.name) || state.user;
     state.user = { name: matched.username || state.user.name, role: matched.role || state.user.role };
@@ -7147,10 +7162,15 @@ function applyRemoteWorkbook(remotePayload) {
     });
   }
   if (Object.keys(normalized).length === 0) return;
+  state.isInitialCloudHydrating = false;
   state.sheets = normalized;
   if (!state.sheets[state.activeSheet]) {
     state.activeSheet = Object.keys(state.sheets)[0];
   }
+  try {
+    localStorage.setItem("weeklysync_cached_sheets", JSON.stringify(state.sheets));
+    localStorage.setItem("weeklysync_cached_active_sheet", state.activeSheet);
+  } catch (_) {}
   const updatedEl = document.getElementById("kpiUpdated");
   if (updatedEl && remotePayload.updatedAt) {
     updatedEl.textContent = new Date(remotePayload.updatedAt).toLocaleString();
