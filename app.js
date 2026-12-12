@@ -583,7 +583,8 @@ function normalizeProjectSlide(p) {
         id: t?.id || `etbl-${idx}`,
         title: String(t?.title || `ADDITIONAL TABLE ${idx + 1}`),
         headers,
-        rows
+        rows,
+        ...(typeof t?._orderPos === "number" ? { _orderPos: t._orderPos } : {})
       };
     });
   }
@@ -4021,7 +4022,7 @@ function renderProjectSlideDeck() {
                 ${
                   p.kpiRows.length > 2
                     ? `<button type="button" id="removeKpiMetricRowBtn" class="btn btn-sm btn-outline-danger py-0 px-2" style="font-size: 0.75rem;">
-                        <i class="bi bi-dash-lg"></i> Remove Last Col
+                        <i class="bi bi-dash-lg"></i> Remove Last Row
                       </button>`
                     : ""
                 }
@@ -4369,7 +4370,7 @@ function renderProjectSlideDeck() {
       });
     });
     document.getElementById("addKpiMetricRowBtn")?.addEventListener("click", () => {
-      const labelSuffix = prompt("Metric row label (e.g. YTD or Q4):", "YTD");
+      const labelSuffix = prompt("Metric Col label (e.g. YTD or Q4):", "YTD");
       if (!labelSuffix || !labelSuffix.trim()) return;
       const clean = labelSuffix.trim().toUpperCase();
       p.kpiRows.splice(Math.max(1, p.kpiRows.length - 1), 0, {
@@ -4665,7 +4666,9 @@ function renderProjectSlideDeck() {
       });
     });
     canvasEl.querySelectorAll("[data-move-slide-tbl-pos]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
         const pos = Number(btn.dataset.moveSlideTblPos);
         const dir = Number(btn.dataset.moveSlideTblDir);
         const targetPos = pos + dir;
@@ -4677,13 +4680,19 @@ function renderProjectSlideDeck() {
           ordered.push({ kind: "extra", tblObj: t, orderPos: typeof t._orderPos === "number" ? t._orderPos : (idx + 1) });
         });
         ordered.sort((a, b) => a.orderPos - b.orderPos);
-        if (pos < 0 || pos >= ordered.length || targetPos < 0 || targetPos >= ordered.length) return;
+        if (isNaN(pos) || isNaN(dir) || pos < 0 || pos >= ordered.length || targetPos < 0 || targetPos >= ordered.length) return;
         const [moved] = ordered.splice(pos, 1);
         ordered.splice(targetPos, 0, moved);
+        const nextExtraTables = [];
         ordered.forEach((item, newIdx) => {
-          if (item.kind === "weekly") p._weeklyOrder = newIdx;
-          else item.tblObj._orderPos = newIdx;
+          if (item.kind === "weekly") {
+            p._weeklyOrder = newIdx;
+          } else {
+            item.tblObj._orderPos = newIdx;
+            nextExtraTables.push(item.tblObj);
+          }
         });
+        p.extraTables = nextExtraTables;
         saveSlideDraftLocally(true);
         renderProjectSlideDeck();
       });
