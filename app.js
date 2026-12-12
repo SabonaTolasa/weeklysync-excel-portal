@@ -4014,14 +4014,14 @@ function renderProjectSlideDeck() {
         ${
           editable
             ? `<div class="d-flex justify-content-end align-items-center gap-2 mb-2">
-                <span class="small text-muted">Metric Rows (${p.kpiRows.length}):</span>
+                <span class="small text-muted">Metric Col (${p.kpiRows.length}):</span>
                 <button type="button" id="addKpiMetricRowBtn" class="btn btn-sm btn-outline-cbe py-0 px-2" style="font-size: 0.75rem;">
-                  <i class="bi bi-plus-lg"></i> Add Metric Row (e.g. YTD)
+                  <i class="bi bi-plus-lg"></i> Add Metric Col (e.g. YTD)
                 </button>
                 ${
                   p.kpiRows.length > 2
                     ? `<button type="button" id="removeKpiMetricRowBtn" class="btn btn-sm btn-outline-danger py-0 px-2" style="font-size: 0.75rem;">
-                        <i class="bi bi-dash-lg"></i> Remove Last Row
+                        <i class="bi bi-dash-lg"></i> Remove Last Col
                       </button>`
                     : ""
                 }
@@ -4065,15 +4065,44 @@ function renderProjectSlideDeck() {
         ${(() => {
           const allExt = p.extraTables || [];
           const showWeekly = !p._weeklyActivitiesDeleted;
-          const totalTablesCount = (showWeekly ? 1 : 0) + allExt.length;
+          const orderedTables = [];
+          if (showWeekly) {
+            orderedTables.push({ kind: "weekly", orderPos: typeof p._weeklyOrder === "number" ? p._weeklyOrder : 0 });
+          }
+          allExt.forEach((tblObj, idx) => {
+            orderedTables.push({
+              kind: "extra",
+              tIdx: idx,
+              tblObj,
+              orderPos: typeof tblObj._orderPos === "number" ? tblObj._orderPos : (idx + 1)
+            });
+          });
+          orderedTables.sort((a, b) => a.orderPos - b.orderPos);
+          orderedTables.forEach((item, pos) => {
+            item.orderPos = pos;
+            if (item.kind === "weekly") p._weeklyOrder = pos;
+            else item.tblObj._orderPos = pos;
+          });
+          const totalTablesCount = orderedTables.length;
           const canDeleteAnyTable = totalTablesCount > 1;
-          const renderExtCard = (tblObj, tIdx) => `
+          const renderMoveControls = (pos) => {
+            if (!editable || totalTablesCount < 2) return "";
+            const prevBtn = pos > 0
+              ? `<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-move-slide-tbl-pos="${pos}" data-move-slide-tbl-dir="-1" title="Move earlier / left"><i class="bi bi-arrow-left"></i></button>`
+              : "";
+            const nextBtn = pos < totalTablesCount - 1
+              ? `<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-move-slide-tbl-pos="${pos}" data-move-slide-tbl-dir="1" title="Move later / right"><i class="bi bi-arrow-right"></i></button>`
+              : "";
+            return `${prevBtn}${nextBtn}`;
+          };
+          const renderExtCard = (tblObj, tIdx, pos) => `
             <div class="p-2 px-3 rounded border bg-light" data-ext-table-box="${tIdx}">
               <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                 <h6 class="fw-bold mb-0" style="color: #d96b00;" data-ext-tbl-title="${tIdx}">${tblObj.title}</h6>
                 ${
                   editable
                     ? `<div class="d-flex flex-wrap align-items-center gap-1">
+                        ${renderMoveControls(pos)}
                         <button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-ext-add-row="${tIdx}">+ Row</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-ext-add-col="${tIdx}">+ Col</button>
                         ${canDeleteAnyTable ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-ext-del-tbl="${tIdx}" title="Delete table"><i class="bi bi-trash"></i></button>` : ""}
@@ -4086,7 +4115,7 @@ function renderProjectSlideDeck() {
                   <thead style="background-color: #6f1d6c; color: #ffffff;">
                     <tr>
                       ${(tblObj.headers || []).map((h, cIdx) => `
-                        <th class="py-2 text-nowrap" style="background-color: #6f1d6c; color: #ffffff;" data-ext-hdr-t="${tIdx}" data-ext-hdr-c="${cIdx}">${h}</th>
+                        <th class="py-2 text-nowrap ${/deviation/i.test(String(h || "")) ? "text-center fw-bold" : ""}" style="background-color: ${/deviation/i.test(String(h || "")) ? "#c00000" : "#6f1d6c"}; color: #ffffff;" data-ext-hdr-t="${tIdx}" data-ext-hdr-c="${cIdx}">${h}</th>
                       `).join("")}
                       ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
                     </tr>
@@ -4095,7 +4124,7 @@ function renderProjectSlideDeck() {
                     ${(tblObj.rows || []).map((rCells, rIdx) => `
                       <tr style="height: 34px;">
                         ${(tblObj.headers || []).map((_, cIdx) => `
-                          <td data-ext-cell-t="${tIdx}" data-ext-cell-r="${rIdx}" data-ext-cell-c="${cIdx}">${rCells?.[cIdx] ?? ""}</td>
+                          <td class="${/deviation/i.test(String(tblObj.headers?.[cIdx] || "")) ? "text-center fw-bold text-danger" : ""}" data-ext-cell-t="${tIdx}" data-ext-cell-r="${rIdx}" data-ext-cell-c="${cIdx}">${rCells?.[cIdx] ?? ""}</td>
                         `).join("")}
                         ${
                           editable
@@ -4111,12 +4140,13 @@ function renderProjectSlideDeck() {
               </div>
             </div>
           `;
-          const renderWeeklyCard = () => `
+          const renderWeeklyCard = (pos) => `
             <div>
-              <div class="d-flex justify-content-between align-items-center mb-1">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
                 <h6 class="fw-bold mb-0" style="color: #d96b00;" data-slide-field="weeklyActivitiesHeading">${p.weeklyActivitiesHeading || "WEEKLY ACTIVITIES"}</h6>
                 <div class="d-flex align-items-center gap-1">
-                  ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addExtraSlideTableBtn"><i class="bi bi-table"></i> + Add Table</button>` : ""}
+                  ${renderMoveControls(pos)}
+                  ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" data-add-slide-table-btn="1"><i class="bi bi-table"></i> + Add Table</button>` : ""}
                   ${editable ? `<button type="button" class="btn btn-sm btn-outline-cbe py-0 px-2" id="addPlannedActBtn">+ Add Row</button>` : ""}
                   ${editable && canDeleteAnyTable ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" id="deleteWeeklyActivitiesBtn" title="Delete Weekly Activities table"><i class="bi bi-trash"></i></button>` : ""}
                 </div>
@@ -4128,7 +4158,7 @@ function renderProjectSlideDeck() {
                     <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActivity">${p.planColActivity || "PLANNED ACTIVITIES"}</th>
                     <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColWeight">${p.planColWeight || "Plan (Weight) %"}</th>
                     <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActual">${p.planColActual || "Actual %"}</th>
-                    <th class="py-2" style="width: 108px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColRemark">${p.planColRemark || "Deviation %"}</th>
+                    <th class="py-2 text-center fw-bold" style="width: 108px; background-color: #c00000; color: #ffffff;" data-slide-field="planColRemark">${p.planColRemark || "Deviation %"}</th>
                     ${editable ? `<th class="py-2" style="width: 32px; background-color: #6f1d6c; color: #ffffff;"></th>` : ""}
                   </tr>
                 </thead>
@@ -4140,7 +4170,7 @@ function renderProjectSlideDeck() {
                       <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
                       <td class="text-center" data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
                       <td class="text-center" data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
-                      <td data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
+                      <td class="text-center fw-bold text-danger" data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
                       ${
                         editable
                           ? `<td class="text-center">${
@@ -4158,32 +4188,37 @@ function renderProjectSlideDeck() {
               </div>
             </div>
           `;
-          const topSlots = [];
-          if (showWeekly) {
-            topSlots.push(renderWeeklyCard());
-          }
-          if (allExt[0]) {
-            topSlots.push(`<div>${renderExtCard(allExt[0], 0)}</div>`);
-          } else if (editable) {
+          const renderedCards = orderedTables.map((item, pos) =>
+            item.kind === "weekly" ? renderWeeklyCard(pos) : renderExtCard(item.tblObj, item.tIdx, pos)
+          );
+          const topSlots = renderedCards.slice(0, 2);
+          if (topSlots.length < 2 && editable) {
             topSlots.push(`
               <div class="p-3 rounded border bg-light d-flex flex-column align-items-center justify-content-center text-center" style="min-height: 170px;">
-                <div class="small text-muted mb-2">Add a table beside Weekly Activities</div>
-                <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" id="addExtraSlideTableBtn">
+                <div class="small text-muted mb-2">Add another table beside this one</div>
+                <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" data-add-slide-table-btn="1">
                   <i class="bi bi-table"></i> + Add Table
                 </button>
               </div>
             `);
           }
-          const remainingExt = allExt.slice(1);
+          const remainingCards = renderedCards.slice(2);
           const pairedExtraRows = [];
-          for (let k = 0; k < remainingExt.length; k += 2) {
-            const pair = remainingExt.slice(k, k + 2);
+          for (let k = 0; k < remainingCards.length; k += 2) {
+            const pair = remainingCards.slice(k, k + 2);
             pairedExtraRows.push(`
               <div class="ws-slide-two-col-row" style="display: grid; grid-template-columns: repeat(${pair.length}, minmax(0, 1fr)); gap: 0.9rem; align-items: start;">
-                ${pair.map((tblObj, pIdx) => renderExtCard(tblObj, k + 1 + pIdx)).join("")}
+                ${pair.join("")}
               </div>
             `);
           }
+          const alwaysAddBarHtml = editable
+            ? `<div class="d-flex justify-content-end align-items-center gap-2 mb-2">
+                <button type="button" class="btn btn-sm btn-outline-cbe rounded-pill px-3" data-add-slide-table-btn="1">
+                  <i class="bi bi-table"></i> + Add Table
+                </button>
+              </div>`
+            : "";
           const topGridHtml = topSlots.length > 0
             ? `<div class="ws-slide-two-col-row mb-3" style="display: grid; grid-template-columns: repeat(${topSlots.length}, minmax(0, 1fr)); gap: 0.9rem; align-items: start;">
                 ${topSlots.join("")}
@@ -4194,7 +4229,7 @@ function renderProjectSlideDeck() {
                 ${pairedExtraRows.join("")}
               </div>`
             : "";
-          return `${topGridHtml}${moreTablesHtml}`;
+          return `${alwaysAddBarHtml}${topGridHtml}${moreTablesHtml}`;
         })()}
         ${(() => {
           const baseCards = [
@@ -4602,28 +4637,56 @@ function renderProjectSlideDeck() {
         renderProjectSlideDeck();
       });
     });
-    document.getElementById("addExtraSlideTableBtn")?.addEventListener("click", () => {
-      const tblTitle = (prompt("Enter table title:", "WEEKLY ACTIVITY - SUBSIDIARY BANK UPGRADE - SB") || "").trim();
-      if (!tblTitle) return;
-      const wCol = p.planColWeight || "Plan (Weight) %";
-      const aCol = p.planColActual || "Actual %";
-      const dCol = p.planColRemark || "Deviation %";
-      const actCol = "Activity";
-      const finalHeaders = [actCol, wCol, aCol, dCol];
-      p.extraTables.push({
-        id: `etbl-${Date.now()}`,
-        title: tblTitle,
-        headers: finalHeaders,
-        rows: [
-          ["Project Initiation", "0.63", "0.63", "0.00"],
-          ["Familiarization Training", "0.70", "0.70", "0.00"],
-          ["Test Design", "0.70", "0.70", "0.00"],
-          ["Environment Preparation", "0.10", "0.10", "0.00"],
-          ["Environment Refresh", "0.56", "0.56", "0.00"]
-        ]
+    canvasEl.querySelectorAll("[data-add-slide-table-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tblTitle = (prompt("Enter table title:", "WEEKLY ACTIVITY - SUBSIDIARY BANK UPGRADE - SB") || "").trim();
+        if (!tblTitle) return;
+        const wCol = p.planColWeight || "Plan (Weight) %";
+        const aCol = p.planColActual || "Actual %";
+        const dCol = p.planColRemark || "Deviation %";
+        const actCol = "Activity";
+        const finalHeaders = [actCol, wCol, aCol, dCol];
+        const nextOrder = (p._weeklyActivitiesDeleted ? 0 : 1) + (p.extraTables?.length || 0);
+        p.extraTables.push({
+          id: `etbl-${Date.now()}`,
+          title: tblTitle,
+          headers: finalHeaders,
+          _orderPos: nextOrder,
+          rows: [
+            ["Project Initiation", "0.63", "0.63", "0.00"],
+            ["Familiarization Training", "0.70", "0.70", "0.00"],
+            ["Test Design", "0.70", "0.70", "0.00"],
+            ["Environment Preparation", "0.10", "0.10", "0.00"],
+            ["Environment Refresh", "0.56", "0.56", "0.00"]
+          ]
+        });
+        saveSlideDraftLocally(true);
+        renderProjectSlideDeck();
       });
-      saveSlideDraftLocally(true);
-      renderProjectSlideDeck();
+    });
+    canvasEl.querySelectorAll("[data-move-slide-tbl-pos]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pos = Number(btn.dataset.moveSlideTblPos);
+        const dir = Number(btn.dataset.moveSlideTblDir);
+        const targetPos = pos + dir;
+        const ordered = [];
+        if (!p._weeklyActivitiesDeleted) {
+          ordered.push({ kind: "weekly", orderPos: typeof p._weeklyOrder === "number" ? p._weeklyOrder : 0 });
+        }
+        (p.extraTables || []).forEach((t, idx) => {
+          ordered.push({ kind: "extra", tblObj: t, orderPos: typeof t._orderPos === "number" ? t._orderPos : (idx + 1) });
+        });
+        ordered.sort((a, b) => a.orderPos - b.orderPos);
+        if (pos < 0 || pos >= ordered.length || targetPos < 0 || targetPos >= ordered.length) return;
+        const [moved] = ordered.splice(pos, 1);
+        ordered.splice(targetPos, 0, moved);
+        ordered.forEach((item, newIdx) => {
+          if (item.kind === "weekly") p._weeklyOrder = newIdx;
+          else item.tblObj._orderPos = newIdx;
+        });
+        saveSlideDraftLocally(true);
+        renderProjectSlideDeck();
+      });
     });
     canvasEl.querySelectorAll("[data-ext-tbl-title]").forEach((el) => {
       el.contentEditable = "true";
