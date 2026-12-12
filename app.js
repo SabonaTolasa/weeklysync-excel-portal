@@ -4022,7 +4022,7 @@ function renderProjectSlideDeck() {
                 ${
                   p.kpiRows.length > 2
                     ? `<button type="button" id="removeKpiMetricRowBtn" class="btn btn-sm btn-outline-danger py-0 px-2" style="font-size: 0.75rem;">
-                        <i class="bi bi-dash-lg"></i> Remove Last Row
+                        <i class="bi bi-dash-lg"></i> Remove Last Col
                       </button>`
                     : ""
                 }
@@ -7079,11 +7079,10 @@ function applyRemoteWorkbook(remotePayload) {
     localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
     renderCommentsList();
   }
-  if (remotePayload.milestoneTracker && Array.isArray(remotePayload.milestoneTracker.scopes)) {
-    state.milestoneTracker = remotePayload.milestoneTracker;
-    saveMilestoneTrackerLocal();
-    renderMilestoneTracker();
-  }
+  const _incomingMilestoneTracker =
+    remotePayload.milestoneTracker && Array.isArray(remotePayload.milestoneTracker.scopes)
+      ? remotePayload.milestoneTracker
+      : null;
   if (Array.isArray(remotePayload.publishedProjectSlides) && remotePayload.publishedProjectSlides.length > 0) {
     state.publishedProjectSlides = remotePayload.publishedProjectSlides.map((sl) => ({ ...sl, scopeName: normalizeToAllowedScope(sl.scopeName) }));
     localStorage.setItem("weeklysync_published_slides", JSON.stringify(state.publishedProjectSlides));
@@ -7114,11 +7113,20 @@ function applyRemoteWorkbook(remotePayload) {
       if (matchKey) delete normalized[matchKey];
     });
   }
-  if (Object.keys(normalized).length === 0) return;
+  if (_incomingMilestoneTracker) {
+    state.milestoneTracker = _incomingMilestoneTracker;
+    saveMilestoneTrackerLocal();
+  }
+  if (Object.keys(normalized).length === 0) {
+    if (_incomingMilestoneTracker) renderMilestoneTracker();
+    return;
+  }
   state.sheets = normalized;
   if (!state.sheets[state.activeSheet]) {
     state.activeSheet = Object.keys(state.sheets)[0];
   }
+  invalidateRollupCache();
+  recalculateMainTaskRollups(state.sheets[state.activeSheet]);
   const updatedEl = document.getElementById("kpiUpdated");
   if (updatedEl && remotePayload.updatedAt) {
     updatedEl.textContent = new Date(remotePayload.updatedAt).toLocaleString();
