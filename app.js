@@ -2426,6 +2426,7 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
   });
 }
 async function exportMilestoneTrackerExcel() {
+  if (!canCurrentUserEdit()) return;
   const filename = `CBS_Scope_Milestone_Status_${new Date().toISOString().slice(0, 10)}.xlsx`;
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   if (!window.ExcelJS) {
@@ -2760,9 +2761,10 @@ function injectStatusSlidesStyles() {
     }
     .ws-slide-scroll-frame {
       width: 100%;
-      overflow-x: hidden;
+      overflow-x: auto;
       overflow-y: visible;
-      padding-bottom: 4px;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 6px;
     }
     .ws-slide-scroll-frame::-webkit-scrollbar {
       height: 8px;
@@ -3160,60 +3162,12 @@ function injectStatusSlidesStyles() {
       }
     }
     @media (max-width: 767.98px) {
-      .ws-slide-hero-banner {
-        flex-wrap: wrap !important;
-        gap: 0.65rem !important;
-      }
-      .ws-slide-hero-banner > div:first-child {
-        width: 100% !important;
-        flex: 1 1 100% !important;
-      }
-      .ws-slide-hero-banner > div:first-child > div:last-child > div {
-        flex-wrap: wrap !important;
-        gap: 0.25rem !important;
-      }
-      .ws-slide-hero-banner > div:last-child {
-        width: 100% !important;
-        max-width: 100% !important;
-        align-items: flex-start !important;
-      }
-      .ws-slide-tables-grid,
-      .ws-slide-two-col-row {
-        grid-template-columns: 1fr !important;
-      }
-      .ws-slide-bottom-row {
-        grid-template-columns: 1fr !important;
-      }
-      .ws-slide-table-scroll {
-        width: 100%;
-        max-width: 100%;
-        overflow-x: auto;
+      .ws-slide-scroll-frame {
+        overflow-x: auto !important;
         -webkit-overflow-scrolling: touch;
       }
-      .ws-slide-table-scroll .table {
-        table-layout: fixed !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        font-size: 0.7rem !important;
-        margin-bottom: 0 !important;
-      }
-      .ws-slide-table-scroll .table th,
-      .ws-slide-table-scroll .table td {
-        padding: 0.28rem 0.28rem !important;
-        word-break: break-word !important;
-        overflow-wrap: anywhere !important;
-      }
-      .ws-slide-table-scroll .table th[style*="width: 78px"],
-      .ws-slide-table-scroll .table td[style*="width: 78px"] {
-        width: 17% !important;
-      }
-      .ws-slide-table-scroll .table th[style*="width: 108px"],
-      .ws-slide-table-scroll .table td[style*="width: 108px"] {
-        width: 18% !important;
-      }
-      .ws-slide-table-scroll .table th[style*="width: 32px"],
-      .ws-slide-table-scroll .table td[style*="width: 32px"] {
-        width: 24px !important;
+      .ws-slide-scroll-frame .ws-slide-deck-shell {
+        min-width: 980px;
       }
     }
     @media (max-width: 575.98px) {
@@ -5077,6 +5031,7 @@ async function exportOfficialCbeSlidesPptx() {
       color: "555555",
       margin: 0
     });
+    const normalizeCellText = (txt) => String(txt || "").replace(/\s+/g, " ").trim();
     if (p.goLiveDate) {
       slide.addText(`${p.goLiveLabel || "GO-LIVE"}: ${normalizeCellText(p.goLiveDate)}`, {
         x: 0.48,
@@ -5122,7 +5077,6 @@ async function exportOfficialCbeSlidesPptx() {
     const tableY = titleY + 0.30;
     slide.addText("WEEKLY ACTIVITIES", { x: 0.28, y: titleY, w: 5.8, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE, margin: 0 });
     slide.addText("ISSUE LOG", { x: 6.38, y: titleY, w: 6.6, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE, margin: 0 });
-    const normalizeCellText = (txt) => String(txt || "").replace(/\s+/g, " ").trim();
     const paddedPlanned = [...p.plannedActivities];
     while (paddedPlanned.length < 4) {
       paddedPlanned.push({ activity: "", weight: "", actual: "", remark: "" });
