@@ -2580,6 +2580,10 @@ async function init() {
   document.getElementById("adminToolbar")?.classList.add("ws-hscroll-toolbar");
   injectDashboardStatusCharts();
   applyCbeLogoAcrossPortal();
+  if (Array.isArray(state.sheets?.[state.activeSheet]) && state.sheets[state.activeSheet].length > 0) {
+    invalidateRollupCache();
+    recalculateMainTaskRollups(state.sheets[state.activeSheet]);
+  }
   renderExecBrief();
   renderMeetingCard();
   renderCommentsList();
@@ -2589,14 +2593,16 @@ async function init() {
   if (modalEl && window.bootstrap) {
     authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
   }
-  let fbInitial = null;
-  try {
-    fbInitial = await fetchPortalStateFromFirestore();
-    if (fbInitial) applyRemoteWorkbook(fbInitial);
-  } catch (e) {
-    console.warn("Initial Firestore fetch skipped:", e);
-  }
-  await fetchLatestFromJavaBackend(true, 1);
+  const _cloudSyncPromise = (async () => {
+    try {
+      const fbInitial = await fetchPortalStateFromFirestore();
+      if (fbInitial) applyRemoteWorkbook(fbInitial);
+    } catch (e) {
+      console.warn("Initial Firestore fetch skipped:", e);
+    }
+    await fetchLatestFromJavaBackend(true, 1);
+  })();
+  await _cloudSyncPromise;
   if (state.user && state.user.name) {
     const matched = findRegisteredUser(state.user.name) || state.user;
     state.user = { name: matched.username || state.user.name, role: matched.role || state.user.role };
@@ -4370,7 +4376,7 @@ function renderProjectSlideDeck() {
       });
     });
     document.getElementById("addKpiMetricRowBtn")?.addEventListener("click", () => {
-      const labelSuffix = prompt("Metric Col label (e.g. YTD or Q4):", "YTD");
+      const labelSuffix = prompt("Metric col label (e.g. YTD or Q4):", "YTD");
       if (!labelSuffix || !labelSuffix.trim()) return;
       const clean = labelSuffix.trim().toUpperCase();
       p.kpiRows.splice(Math.max(1, p.kpiRows.length - 1), 0, {
