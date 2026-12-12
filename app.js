@@ -2580,10 +2580,6 @@ async function init() {
   document.getElementById("adminToolbar")?.classList.add("ws-hscroll-toolbar");
   injectDashboardStatusCharts();
   applyCbeLogoAcrossPortal();
-  if (Array.isArray(state.sheets?.[state.activeSheet]) && state.sheets[state.activeSheet].length > 0) {
-    invalidateRollupCache();
-    recalculateMainTaskRollups(state.sheets[state.activeSheet]);
-  }
   renderExecBrief();
   renderMeetingCard();
   renderCommentsList();
@@ -2593,16 +2589,14 @@ async function init() {
   if (modalEl && window.bootstrap) {
     authModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
   }
-  const _cloudSyncPromise = (async () => {
-    try {
-      const fbInitial = await fetchPortalStateFromFirestore();
-      if (fbInitial) applyRemoteWorkbook(fbInitial);
-    } catch (e) {
-      console.warn("Initial Firestore fetch skipped:", e);
-    }
-    await fetchLatestFromJavaBackend(true, 1);
-  })();
-  await _cloudSyncPromise;
+  let fbInitial = null;
+  try {
+    fbInitial = await fetchPortalStateFromFirestore();
+    if (fbInitial) applyRemoteWorkbook(fbInitial);
+  } catch (e) {
+    console.warn("Initial Firestore fetch skipped:", e);
+  }
+  await fetchLatestFromJavaBackend(true, 1);
   if (state.user && state.user.name) {
     const matched = findRegisteredUser(state.user.name) || state.user;
     state.user = { name: matched.username || state.user.name, role: matched.role || state.user.role };
@@ -4376,7 +4370,7 @@ function renderProjectSlideDeck() {
       });
     });
     document.getElementById("addKpiMetricRowBtn")?.addEventListener("click", () => {
-      const labelSuffix = prompt("Metric col label (e.g. YTD or Q4):", "YTD");
+      const labelSuffix = prompt("Metric Col label (e.g. YTD or Q4):", "YTD");
       if (!labelSuffix || !labelSuffix.trim()) return;
       const clean = labelSuffix.trim().toUpperCase();
       p.kpiRows.splice(Math.max(1, p.kpiRows.length - 1), 0, {
@@ -7085,10 +7079,11 @@ function applyRemoteWorkbook(remotePayload) {
     localStorage.setItem("weeklysync_comments", JSON.stringify(state.comments));
     renderCommentsList();
   }
-  const _incomingMilestoneTracker =
-    remotePayload.milestoneTracker && Array.isArray(remotePayload.milestoneTracker.scopes)
-      ? remotePayload.milestoneTracker
-      : null;
+  if (remotePayload.milestoneTracker && Array.isArray(remotePayload.milestoneTracker.scopes)) {
+    state.milestoneTracker = remotePayload.milestoneTracker;
+    saveMilestoneTrackerLocal();
+    renderMilestoneTracker();
+  }
   if (Array.isArray(remotePayload.publishedProjectSlides) && remotePayload.publishedProjectSlides.length > 0) {
     state.publishedProjectSlides = remotePayload.publishedProjectSlides.map((sl) => ({ ...sl, scopeName: normalizeToAllowedScope(sl.scopeName) }));
     localStorage.setItem("weeklysync_published_slides", JSON.stringify(state.publishedProjectSlides));
@@ -7119,20 +7114,11 @@ function applyRemoteWorkbook(remotePayload) {
       if (matchKey) delete normalized[matchKey];
     });
   }
-  if (_incomingMilestoneTracker) {
-    state.milestoneTracker = _incomingMilestoneTracker;
-    saveMilestoneTrackerLocal();
-  }
-  if (Object.keys(normalized).length === 0) {
-    if (_incomingMilestoneTracker) renderMilestoneTracker();
-    return;
-  }
+  if (Object.keys(normalized).length === 0) return;
   state.sheets = normalized;
   if (!state.sheets[state.activeSheet]) {
     state.activeSheet = Object.keys(state.sheets)[0];
   }
-  invalidateRollupCache();
-  recalculateMainTaskRollups(state.sheets[state.activeSheet]);
   const updatedEl = document.getElementById("kpiUpdated");
   if (updatedEl && remotePayload.updatedAt) {
     updatedEl.textContent = new Date(remotePayload.updatedAt).toLocaleString();
