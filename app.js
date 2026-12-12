@@ -1042,6 +1042,9 @@ function resolveFinishSoFarIso(finishIso, fallbackIso = "", anchorIso = "") {
 }
 function reconcileMilestoneEffortFromMainExcel(scopeTitle, milestoneObj, wbsNodes = null) {
   if (!milestoneObj) return Number(milestoneObj?.effortDaysOverride) > 0 ? Number(milestoneObj.effortDaysOverride) : (Number(milestoneObj?.durationDays) || 0);
+  if (milestoneObj._userSummaryEdited && Number(milestoneObj.effortDaysOverride) > 0) {
+    return Number(milestoneObj.effortDaysOverride);
+  }
   const rawRows = state.sheets?.[state.activeSheet] || [];
   const nodes = Array.isArray(wbsNodes) && wbsNodes.length > 0 ? wbsNodes : (Array.isArray(rawRows) && rawRows.length > 0 ? analyzeWbsRows(rawRows) : []);
   if (Array.isArray(nodes) && nodes.length > 0) {
@@ -1159,6 +1162,20 @@ function computeMilestoneRowMetrics(m, denominatorDays, wbsNodes = null, scopeTi
   m._committedPlannedPct = plannedCompletedRaw;
   if (typeof m._draftPlannedPct === "number" && !isNaN(m._draftPlannedPct)) {
     m._draftPlannedPct = plannedCompletedRaw;
+  }
+  const currentDenomSig = `${activeDenom}:${totalEffortDays}:${planDay}:${actualDay}`;
+  if (m._userSummaryEdited) {
+    if (m._lockedDenomSig && m._lockedDenomSig !== currentDenomSig && typeof m._lockedPlannedPct === "number" && typeof m._lockedActualPct === "number") {
+      plannedCompletedRaw = m._lockedPlannedPct;
+      actualCompletedRaw = m._lockedActualPct;
+    } else {
+      m._lockedPlannedPct = plannedCompletedRaw;
+      m._lockedActualPct = actualCompletedRaw;
+      m._lockedDenomSig = currentDenomSig;
+    }
+  } else if (typeof m._lockedPlannedPct === "number" && typeof m._lockedActualPct === "number" && m._lockedDenomSig === currentDenomSig) {
+    plannedCompletedRaw = m._lockedPlannedPct;
+    actualCompletedRaw = m._lockedActualPct;
   }
   const plannedCompleted = plannedCompletedRaw;
   const actualCompleted = actualCompletedRaw;
@@ -2174,6 +2191,10 @@ function renderMilestoneTracker() {
           }
           ms._actualChangedByEditor = true;
         }
+        ms._userSummaryEdited = true;
+        delete ms._lockedPlannedPct;
+        delete ms._lockedActualPct;
+        delete ms._lockedDenomSig;
         syncSummaryMilestoneToMainExcel(state.milestoneTracker.scopes[sIdx]?.title, ms);
         saveMilestoneTrackerLocal();
         markUnsaved(true);
@@ -2200,6 +2221,10 @@ function renderMilestoneTracker() {
             ms._actualChangedByEditor = true;
           }
         }
+        ms._userSummaryEdited = true;
+        delete ms._lockedPlannedPct;
+        delete ms._lockedActualPct;
+        delete ms._lockedDenomSig;
         syncSummaryMilestoneToMainExcel(state.milestoneTracker.scopes[sIdx]?.title, ms);
         saveMilestoneTrackerLocal();
         markUnsaved(true);
@@ -6824,12 +6849,90 @@ function injectWbsFilterBar() {
   });
   toolbarContainer.prepend(group);
 }
+function ensureChangePasswordModal() {
+  let modal = document.getElementById("defaultPasswordPopupModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "defaultPasswordPopupModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 400px;">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
+            <h6 class="modal-title fw-bold mb-0">
+              <i class="bi bi-key-fill me-2" style="color: #f2c94c;"></i>Change Password
+            </h6>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-3">
+            <p class="small text-dark mb-3">
+              Enter a new password for <strong id="changePwdTargetUserLabel">${state.user?.name || "your account"}</strong> (minimum 4 characters).
+            </p>
+            <form id="popupChangePwdForm" class="vstack gap-2">
+              <input type="password" id="popupNewPwdInput" class="form-control form-control-sm" placeholder="Enter new password (min 4 characters)" minlength="4" required />
+              <div class="d-flex gap-2 mt-1">
+                <button type="submit" class="btn btn-sm btn-warning fw-semibold text-dark flex-grow-1">
+                  <i class="bi bi-key-fill me-1"></i>Update Password
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    document.getElementById("popupChangePwdForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!state.user?.name) return;
+      ensureInitialUsersPresent();
+      let curAcc = findRegisteredUser(state.user.name);
+      if (!curAcc) {
+        curAcc = {
+          username: state.user.name,
+          role: state.user.role || "Team",
+          password: DEFAULT_TEMP_PASSWORD,
+          mustChangePassword: true
+        };
+        state.usersRegistry.push(curAcc);
+      }
+      const newPass = (document.getElementById("popupNewPwdInput")?.value || "").trim();
+      if (newPass.length < 4) {
+        alert("Password must be at least 4 characters.");
+        return;
+      }
+      curAcc.password = newPass;
+      curAcc.mustChangePassword = newPass === DEFAULT_TEMP_PASSWORD;
+      curAcc.passwordUpdatedAt = Date.now();
+      saveUsersRegistryLocal();
+      const accBtn = document.getElementById("userAccountDropdownBtn");
+      if (!curAcc.mustChangePassword) {
+        accBtn?.querySelector(".ws-pwd-warn-dot")?.remove();
+      }
+      document.getElementById("popupNewPwdInput").value = "";
+      bootstrap.Modal.getInstance(modal)?.hide();
+      try {
+        await publishPortalStateToCloud(curAcc.username);
+      } catch (_) {}
+      try {
+        await syncWorkbookToJavaBackend();
+      } catch (_) {}
+      alert("Your password has been updated and synced.");
+    });
+  }
+  const lbl = modal.querySelector("#changePwdTargetUserLabel");
+  if (lbl && state.user?.name) lbl.textContent = state.user.name;
+  return modal;
+}
+
 function showPasswordWarningBanner() {
   document.getElementById("passwordChangeBanner")?.remove();
   if (!state.user) return;
   const account = findRegisteredUser(state.user.name);
   const accountBtn = document.getElementById("userAccountDropdownBtn");
-  // Add/remove a compact Change Password option inside the top-right Account dropdown
   let menuChangePwdLi = document.getElementById("menuChangePwdItem");
   const accountMenuUl = document.querySelector("#userAccountMenuWrap ul");
   if (accountMenuUl && !menuChangePwdLi) {
@@ -6842,11 +6945,20 @@ function showPasswordWarningBanner() {
     `;
     accountMenuUl.insertBefore(menuChangePwdLi, accountMenuUl.firstChild);
   }
+  const menuBtn = document.getElementById("menuChangePwdBtn");
+  if (menuBtn && !menuBtn.dataset.pwdBound) {
+    menuBtn.dataset.pwdBound = "1";
+    menuBtn.addEventListener("click", () => {
+      const m = ensureChangePasswordModal();
+      if (m && window.bootstrap) {
+        bootstrap.Modal.getOrCreateInstance(m).show();
+      }
+    });
+  }
   if (!account || !account.mustChangePassword) {
     accountBtn?.querySelector(".ws-pwd-warn-dot")?.remove();
     return;
   }
-  // Show a small gold/red dot on the Account icon while default password is active
   if (accountBtn && !accountBtn.querySelector(".ws-pwd-warn-dot")) {
     const dot = document.createElement("span");
     dot.className = "ws-pwd-warn-dot rounded-circle bg-warning border border-dark";
@@ -6854,76 +6966,9 @@ function showPasswordWarningBanner() {
     dot.title = "Default password active — click Change Password";
     accountBtn.appendChild(dot);
   }
-  let modal = document.getElementById("defaultPasswordPopupModal");
-  if (!modal) {
-    modal = document.createElement("div");
-    modal.id = "defaultPasswordPopupModal";
-    modal.className = "modal fade";
-    modal.tabIndex = -1;
-    modal.innerHTML = `
-      <div class="modal-dialog modal-dialog-centered" style="max-width: 400px;">
-        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
-          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
-            <h6 class="modal-title fw-bold mb-0">
-              <i class="bi bi-shield-exclamation me-2" style="color: #f2c94c;"></i>Security Reminder
-            </h6>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
-          <div class="modal-body p-3">
-            <p class="small text-dark mb-3">
-              You are signed in with the default password (<code>${DEFAULT_TEMP_PASSWORD}</code>). Set a personal password now to keep your account secure.
-            </p>
-            <form id="popupChangePwdForm" class="vstack gap-2">
-              <input type="password" id="popupNewPwdInput" class="form-control form-control-sm" placeholder="Enter new password (min 4 characters)" minlength="4" required />
-              <div class="d-flex gap-2 mt-1">
-                <button type="submit" class="btn btn-sm btn-warning fw-semibold text-dark flex-grow-1">
-                  <i class="bi bi-key-fill me-1"></i>Update Password
-                </button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">
-                  Later
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(modal);
-    document.getElementById("popupChangePwdForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const curAcc = findRegisteredUser(state.user?.name);
-      if (!curAcc) return;
-      const newPass = (document.getElementById("popupNewPwdInput")?.value || "").trim();
-      if (newPass.length < 4) {
-        alert("Password must be at least 4 characters.");
-        return;
-      }
-      if (newPass === DEFAULT_TEMP_PASSWORD) {
-        alert("New password must be different from the default password.");
-        return;
-      }
-      curAcc.password = newPass;
-      curAcc.mustChangePassword = false;
-      curAcc.passwordUpdatedAt = Date.now();
-      saveUsersRegistryLocal();
-      accountBtn?.querySelector(".ws-pwd-warn-dot")?.remove();
-      document.getElementById("popupNewPwdInput").value = "";
-      bootstrap.Modal.getInstance(modal)?.hide();
-      try {
-        await publishPortalStateToCloud( curAcc.username);
-      } catch (_) {}
-      try {
-        await syncWorkbookToJavaBackend();
-      } catch (_) {}
-      alert("Your password has been updated and synced to cloud.");
-    });
-  }
-  document.getElementById("menuChangePwdBtn")?.addEventListener("click", () => {
-    bootstrap.Modal.getOrCreateInstance(modal).show();
-  });
-  // Show popup once per login session so it stays clean and unobtrusive
+  const modal = ensureChangePasswordModal();
   const warnSessionKey = `weeklysync_pwd_popup_shown_${account.username}`;
-  if (!sessionStorage.getItem(warnSessionKey) && window.bootstrap) {
+  if (!sessionStorage.getItem(warnSessionKey) && window.bootstrap && modal) {
     sessionStorage.setItem(warnSessionKey, "1");
     setTimeout(() => {
       bootstrap.Modal.getOrCreateInstance(modal).show();
@@ -9146,6 +9191,17 @@ function bindEvents() {
         if (newTabNames.length === 0) {
           throw new Error("No tasks were extracted from the MS Project file.");
         }
+        const denomForSnapshot = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+        (state.milestoneTracker?.scopes || []).forEach((sc) => {
+          (sc.milestones || []).forEach((ms) => {
+            const pre = computeMilestoneRowMetrics(ms, denomForSnapshot, null, sc.title);
+            ms._userSummaryEdited = true;
+            ms._lockedPlannedPct = pre.plannedCompleted;
+            ms._lockedActualPct = pre.actualCompleted;
+            ms._lockedDenomSig = `${denomForSnapshot}:${pre.totalEffortDays}:${pre.planDay}:${pre.actualDay}`;
+          });
+        });
+        saveMilestoneTrackerLocal();
         const targetTab =
           newTabNames.find((name) => !state.sheets[name]) ||
           newTabNames[newTabNames.length - 1];
