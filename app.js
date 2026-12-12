@@ -2426,7 +2426,6 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
   });
 }
 async function exportMilestoneTrackerExcel() {
-  if (!canCurrentUserEdit()) return;
   const filename = `CBS_Scope_Milestone_Status_${new Date().toISOString().slice(0, 10)}.xlsx`;
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
   if (!window.ExcelJS) {
@@ -4919,46 +4918,49 @@ async function exportOfficialCbeSlidesPptx() {
   const ROSE_BORDER = "E5B8B5";
   const MINT_BG = "F2F8F1";
   const MINT_BORDER = "B7D7B4";
-  slidesToExport.forEach((rawSlide) => {
-    const p = normalizeProjectSlide(rawSlide);
-    const slide = pptx.addSlide();
-    slide.background = { color: "FFFFFF" };
+  const normalizeCellText = (txt) => String(txt || "").replace(/\s+/g, " ").trim();
+  const cleanBullets = (arr) =>
+    (arr || [])
+      .map((s) => String(s || "").replace(/^[•§▪▸\s]+/, "").replace(/\s+/g, " ").trim())
+      .filter(Boolean)
+      .map((s) => `•  ${s}`)
+      .join("\n");
+
+  const renderSlideHeaderAndTopCards = (slide, p, slidesRef, isPrimarySlide = true) => {
     const currentScopeName = getSlideScopeName(p);
-    // Purple hero banner + gold bottom rule
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.96, fill: { color: CBE_PURPLE } });
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0.96, w: 13.333, h: 0.06, fill: { color: CBE_GOLD } });
+    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.92, fill: { color: CBE_PURPLE } });
+    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0.92, w: 13.333, h: 0.05, fill: { color: CBE_GOLD } });
     if (logoData) {
-      slide.addImage({ data: logoData, x: 0.28, y: 0.12, w: 0.72, h: 0.72 });
+      slide.addImage({ data: logoData, x: 0.28, y: 0.11, w: 0.70, h: 0.70 });
     }
-    // Scope status pills on the right side of the purple hero banner (matching portal view)
-    const sevenMap = getSevenScopeStatuses(slidesToExport, p);
+    const sevenMap = getSevenScopeStatuses(slidesRef, p);
     const allSlideScopes = getSlideScopesList();
     const totalScopeBoxes = Math.max(1, allSlideScopes.length);
-    const maxStripW = 6.35;
+    const maxStripW = 5.4;
     const scopeGap = 0.08;
-    const scopeBoxW = Math.min(1.38, Math.max(0.76, (maxStripW - scopeGap * (totalScopeBoxes - 1)) / totalScopeBoxes));
+    const scopeBoxW = Math.min(1.36, Math.max(0.82, (maxStripW - scopeGap * (totalScopeBoxes - 1)) / totalScopeBoxes));
     const stripTotalW = totalScopeBoxes * scopeBoxW + (totalScopeBoxes - 1) * scopeGap;
     const stripStartX = 13.333 - 0.28 - stripTotalW;
     const leftTitleMaxW = Math.max(4.4, stripStartX - 1.25);
-    slide.addText(p.projectName || "", {
+    slide.addText(normalizeCellText(p.projectName || ""), {
       x: 1.12,
-      y: 0.10,
+      y: 0.09,
       w: leftTitleMaxW,
-      h: 0.44,
-      fontSize: 19,
+      h: 0.42,
+      fontSize: 18,
       bold: true,
       color: "FFFFFF",
       margin: 0
     });
-    const vendorClean = String(p.vendorLine || "").replace(/\s+/g, " ").trim();
-    const weekClean = String(p.weekPeriod || "").replace(/\s+/g, " ").trim();
+    const vendorClean = normalizeCellText(p.vendorLine || "");
+    const weekClean = normalizeCellText(p.weekPeriod || "");
     const subMetaLine = weekClean ? `${vendorClean}   |   ${weekClean}` : vendorClean;
     slide.addText(subMetaLine, {
       x: 1.12,
-      y: 0.56,
+      y: 0.53,
       w: leftTitleMaxW,
-      h: 0.30,
-      fontSize: 9.8,
+      h: 0.28,
+      fontSize: 9.5,
       color: "F3E5F5",
       margin: 0
     });
@@ -4969,9 +4971,9 @@ async function exportOfficialCbeSlidesPptx() {
       const isCurrent = scName === currentScopeName;
       slide.addShape(pptx.ShapeType.rect, {
         x: sx,
-        y: 0.21,
+        y: 0.20,
         w: scopeBoxW,
-        h: 0.54,
+        h: 0.52,
         fill: { color: sInfo.pptFill },
         line: isCurrent ? { color: "F2C94C", width: 1.5 } : { color: sInfo.pptFill, width: 0 }
       });
@@ -4982,262 +4984,269 @@ async function exportOfficialCbeSlidesPptx() {
         ],
         {
           x: sx,
-          y: 0.21,
+          y: 0.20,
           w: scopeBoxW,
-          h: 0.54,
+          h: 0.52,
           align: "center",
           valign: "middle",
           margin: 1
         }
       );
     });
-    const rowsCount = p.kpiRows.length;
-    const cardY = 1.16;
-    const cardH = rowsCount >= 3 ? 1.40 : 1.28;
-    const cardsSpec = [
-      { x: 0.28, w: 2.34 },
-      { x: 2.74, w: 2.40 },
-      { x: 5.26, w: 2.58 },
-      { x: 7.96, w: 2.58 },
-      { x: 10.66, w: 2.39 }
-    ];
-    cardsSpec.forEach((c) => {
-      slide.addShape(pptx.ShapeType.rect, {
-        x: c.x,
-        y: cardY,
-        w: c.w,
-        h: cardH,
-        fill: { color: CBE_LAVENDER }
-      });
-      slide.addShape(pptx.ShapeType.rect, {
-        x: c.x,
-        y: cardY,
-        w: 0.11,
-        h: cardH,
-        fill: { color: CBE_GOLD }
-      });
+
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 0,
+      y: 7.08,
+      w: 13.333,
+      h: 0.42,
+      fill: { color: CBE_PURPLE }
     });
-    slide.addText("CONTRACT SIGNED", { x: 0.48, y: cardY + 0.10, w: 2.05, h: 0.24, fontSize: 9.2, bold: true, color: "555555", margin: 0 });
-    slide.addText(p.contractSigned || "TBD", { x: 0.48, y: cardY + 0.44, w: 2.05, h: 0.42, fontSize: 15.5, bold: true, color: CBE_PURPLE, margin: 0 });
-    slide.addText("KICK-OFF", { x: 2.94, y: cardY + 0.10, w: 2.12, h: 0.24, fontSize: 9.2, bold: true, color: "555555", margin: 0 });
-    slide.addText(p.kickOff || "TBD", { x: 2.94, y: cardY + 0.38, w: 2.12, h: 0.40, fontSize: 15.5, bold: true, color: CBE_PURPLE, margin: 0 });
-    slide.addText(p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD", {
-      x: 2.94,
-      y: cardY + 0.84,
-      w: 2.12,
-      h: 0.32,
-      fontSize: 8.0,
+    slide.addText(normalizeCellText(p.contractDetails), {
+      x: 0.28,
+      y: 7.12,
+      w: 12.77,
+      h: 0.34,
+      fontSize: 10.0,
+      bold: true,
+      color: "FFFFFF",
+      margin: 0
+    });
+
+    if (!isPrimarySlide) return 1.12;
+
+    const kRows = Array.isArray(p.kpiRows) && p.kpiRows.length > 0 ? p.kpiRows : [];
+    const totalTopBoxes = 3 + kRows.length;
+    const cardY = 1.10;
+    const cardH = 1.24;
+    const gapX = 0.12;
+    const totalW = 13.333 - 0.56;
+    const boxW = (totalW - gapX * (totalTopBoxes - 1)) / totalTopBoxes;
+
+    const drawBox = (idx) => {
+      const bx = 0.28 + idx * (boxW + gapX);
+      slide.addShape(pptx.ShapeType.rect, { x: bx, y: cardY, w: boxW, h: cardH, fill: { color: CBE_LAVENDER } });
+      slide.addShape(pptx.ShapeType.rect, { x: bx, y: cardY, w: 0.08, h: cardH, fill: { color: CBE_GOLD } });
+      return bx + 0.16;
+    };
+
+    const x0 = drawBox(0);
+    slide.addText("CONTRACT SIGNED", { x: x0, y: cardY + 0.08, w: boxW - 0.22, h: 0.22, fontSize: 8.5, bold: true, color: "555555", margin: 0 });
+    slide.addText(normalizeCellText(p.contractSigned || "TBD"), { x: x0, y: cardY + 0.42, w: boxW - 0.22, h: 0.40, fontSize: 14.0, bold: true, color: CBE_PURPLE, margin: 0 });
+
+    const x1 = drawBox(1);
+    slide.addText("KICK-OFF", { x: x1, y: cardY + 0.08, w: boxW - 0.22, h: 0.22, fontSize: 8.5, bold: true, color: "555555", margin: 0 });
+    slide.addText(normalizeCellText(p.kickOff || "TBD"), { x: x1, y: cardY + 0.36, w: boxW - 0.22, h: 0.36, fontSize: 14.0, bold: true, color: CBE_PURPLE, margin: 0 });
+    slide.addText(normalizeCellText(p.kickSubNote || "FORMAL PROJECT KICK-OFF HELD"), {
+      x: x1,
+      y: cardY + 0.78,
+      w: boxW - 0.22,
+      h: 0.36,
+      fontSize: 7.4,
       bold: true,
       color: "555555",
       margin: 0
     });
-    const normalizeCellText = (txt) => String(txt || "").replace(/\s+/g, " ").trim();
-    if (p.goLiveDate) {
-      slide.addText(`${p.goLiveLabel || "GO-LIVE"}: ${normalizeCellText(p.goLiveDate)}`, {
-        x: 0.48,
-        y: cardY + cardH - 0.28,
-        w: 4.60,
-        h: 0.24,
-        fontSize: 8.2,
-        bold: true,
-        color: "C00000",
-        margin: 0
-      });
-    }
-    const rowStep = cardH / rowsCount;
-    const labelFontSize = rowsCount >= 3 ? 8.0 : 8.8;
-    const valFontSize = rowsCount >= 3 ? 12.0 : 14.0;
-    const hasMultiRowDev = p.kpiRows.filter((r) => r.devVal).length > 1;
-    p.kpiRows.forEach((r, idx) => {
-      const ry = cardY + idx * rowStep + 0.06;
-      slide.addText(r.planLabel || "", { x: 5.44, y: ry, w: 1.32, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle", margin: 0 });
-      slide.addText(r.planVal || "", { x: 6.76, y: ry, w: 1.00, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle", margin: 0 });
-      slide.addText(r.actualLabel || "", { x: 8.14, y: ry, w: 1.32, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle", margin: 0 });
-      slide.addText(r.actualVal || "", { x: 9.46, y: ry, w: 1.00, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle", margin: 0 });
-      if (hasMultiRowDev) {
-        slide.addText(r.devLabel || "DEVIATION", { x: 10.84, y: ry, w: 1.22, h: rowStep - 0.08, fontSize: labelFontSize, bold: true, color: "555555", valign: "middle", margin: 0 });
-        slide.addText(r.devVal || "", { x: 12.06, y: ry, w: 0.92, h: rowStep - 0.08, fontSize: valFontSize, bold: true, color: CBE_PURPLE, align: "right", valign: "middle", margin: 0 });
-      }
+
+    const x2 = drawBox(2);
+    slide.addText(normalizeCellText(p.goLiveLabel || "GO-LIVE DATE"), { x: x2, y: cardY + 0.08, w: boxW - 0.22, h: 0.22, fontSize: 8.5, bold: true, color: "555555", margin: 0 });
+    slide.addText(String(p.goLiveDate || "").trim(), {
+      x: x2,
+      y: cardY + 0.38,
+      w: boxW - 0.22,
+      h: 0.76,
+      fontSize: 10.5,
+      bold: true,
+      color: "C00000",
+      valign: "top",
+      margin: 0
     });
-    if (!hasMultiRowDev) {
-      slide.addText(p.kpiRows[0]?.devLabel || "DEVIATION", { x: 10.84, y: cardY + 0.10, w: 2.12, h: 0.26, fontSize: 9.2, bold: true, color: "555555", margin: 0 });
-      slide.addText(p.kpiRows[0]?.devVal || "0%", {
-        x: 10.84,
-        y: cardY + 0.42,
-        w: 2.12,
-        h: 0.82,
-        fontSize: 10.0,
-        bold: true,
-        color: "D90000",
-        valign: "top",
-        margin: 0
+
+    kRows.forEach((r, kIdx) => {
+      const kx = drawBox(3 + kIdx);
+      const innerW = boxW - 0.22;
+      const subH = (cardH - 0.16) / 3;
+      const rowsSpec = [
+        { lbl: r.planLabel || "", val: r.planVal || "", col: CBE_PURPLE },
+        { lbl: r.actualLabel || "", val: r.actualVal || "", col: CBE_PURPLE },
+        { lbl: r.devLabel || "DEVIATION", val: r.devVal || "", col: "C00000" }
+      ];
+      rowsSpec.forEach((item, rI) => {
+        const ry = cardY + 0.08 + rI * subH;
+        slide.addText(normalizeCellText(item.lbl), {
+          x: kx, y: ry, w: innerW * 0.62, h: subH,
+          fontSize: 7.4, bold: true, color: "555555", valign: "middle", margin: 0
+        });
+        slide.addText(normalizeCellText(item.val), {
+          x: kx + innerW * 0.56, y: ry, w: innerW * 0.44, h: subH,
+          fontSize: 11.0, bold: true, color: item.col, align: "right", valign: "middle", margin: 0
+        });
       });
-    }
-    const titleY = cardY + cardH + 0.14;
-    const tableY = titleY + 0.30;
-    slide.addText("WEEKLY ACTIVITIES", { x: 0.28, y: titleY, w: 5.8, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE, margin: 0 });
-    slide.addText("ISSUE LOG", { x: 6.38, y: titleY, w: 6.6, h: 0.28, fontSize: 11.5, bold: true, color: CBE_ORANGE, margin: 0 });
-    const paddedPlanned = [...p.plannedActivities];
-    while (paddedPlanned.length < 4) {
-      paddedPlanned.push({ activity: "", weight: "", actual: "", remark: "" });
-    }
-    const planTableRows = [
-      [
-        { text: "PLANNED ACTIVITIES", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "left" } },
-        { text: "WEIGHT", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } },
-        { text: "ACTUAL", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } },
-        { text: "REMARK", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "left" } }
-      ],
-      ...paddedPlanned.slice(0, 6).map((r) => [
-        { text: normalizeCellText(r.activity), options: { align: "left" } },
-        { text: normalizeCellText(r.weight), options: { align: "center" } },
-        { text: normalizeCellText(r.actual), options: { align: "center" } },
-        { text: normalizeCellText(r.remark), options: { align: "left" } }
-      ])
-    ];
-    slide.addTable(planTableRows, {
-      x: 0.28,
-      y: tableY,
-      w: 5.9,
-      rowH: 0.35,
-      fontSize: 8.8,
+    });
+
+    return cardY + cardH + 0.14;
+  };
+
+  const renderTableCardBlock = (slide, block, x, y, w) => {
+    slide.addText(normalizeCellText(block.title), {
+      x, y, w, h: 0.26, fontSize: 10.5, bold: true, color: CBE_ORANGE, margin: 0
+    });
+    const tblY = y + 0.28;
+    const hdrs = block.headers || [];
+    const rows = block.rows || [];
+    const colCount = Math.max(1, hdrs.length);
+    const isFourCol = colCount === 4;
+    const colW = isFourCol
+      ? [w - 0.68 - 0.68 - 0.86, 0.68, 0.68, 0.86]
+      : hdrs.map(() => w / colCount);
+
+    const headerCells = hdrs.map((h) => {
+      const isDev = /deviation/i.test(String(h || ""));
+      return {
+        text: normalizeCellText(h),
+        options: {
+          bold: true,
+          color: "FFFFFF",
+          fill: isDev ? "C00000" : CBE_PURPLE,
+          align: isDev || /plan|weight|actual/i.test(String(h || "")) ? "center" : "left"
+        }
+      };
+    });
+
+    const bodyCells = rows.map((rCells) =>
+      hdrs.map((h, cIdx) => {
+        const isDev = /deviation/i.test(String(h || ""));
+        const isNumCol = isDev || /plan|weight|actual/i.test(String(h || ""));
+        return {
+          text: normalizeCellText(rCells?.[cIdx] ?? ""),
+          options: {
+            align: isNumCol ? (isFourCol ? "center" : "right") : "left",
+            bold: isDev,
+            color: isDev ? "C00000" : "222222"
+          }
+        };
+      })
+    );
+
+    slide.addTable([headerCells, ...bodyCells], {
+      x,
+      y: tblY,
+      w,
+      rowH: 0.31,
+      fontSize: 8.4,
       color: "222222",
       border: { pt: 0.5, color: "C8B6D0" },
-      colW: [2.75, 0.9, 0.9, 1.35]
+      colW
     });
-    const paddedIssues = [...p.issueLog];
-    while (paddedIssues.length < 4) {
-      paddedIssues.push({ issue: "", date: "", owner: "", status: "" });
+    return tblY + (bodyCells.length + 1) * 0.31 + 0.10;
+  };
+
+  slidesToExport.forEach((rawSlide) => {
+    const p = normalizeProjectSlide(rawSlide);
+    const slide = pptx.addSlide();
+    slide.background = { color: "FFFFFF" };
+    const afterTopY = renderSlideHeaderAndTopCards(slide, p, slidesToExport, true);
+
+    const allExt = p.extraTables || [];
+    const showWeekly = !p._weeklyActivitiesDeleted;
+    const orderedBlocks = [];
+    if (showWeekly) {
+      const paddedPl = [...(p.plannedActivities || [])];
+      while (paddedPl.length < 4) paddedPl.push({ activity: "", weight: "", actual: "", remark: "" });
+      orderedBlocks.push({
+        orderPos: typeof p._weeklyOrder === "number" ? p._weeklyOrder : 0,
+        title: p.weeklyActivitiesHeading || "WEEKLY ACTIVITIES",
+        headers: [
+          p.planColActivity || "Activity",
+          p.planColWeight || "Plan (Weight) %",
+          p.planColActual || "Actual %",
+          p.planColRemark || "Deviation %"
+        ],
+        rows: paddedPl.map((r) => [r.activity, r.weight, r.actual, r.remark])
+      });
     }
-    const issueTableRows = [
-      [
-        { text: "LIST OF ISSUE", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } },
-        { text: "DATE REPORTED", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } },
-        { text: "RESPONSIBLE PERSON", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } },
-        { text: "STATUS", options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } }
-      ],
-      ...paddedIssues.slice(0, 6).map((iss) => [
-        { text: normalizeCellText(iss.issue), options: { align: "left" } },
-        { text: normalizeCellText(iss.date), options: { align: "center" } },
-        { text: normalizeCellText(iss.owner), options: { align: "center" } },
-        { text: normalizeCellText(iss.status), options: { align: "center" } }
-      ])
-    ];
-    slide.addTable(issueTableRows, {
-      x: 6.38,
-      y: tableY,
-      w: 6.67,
-      rowH: 0.35,
-      fontSize: 8.8,
-      color: "222222",
-      border: { pt: 0.5, color: "C8B6D0" },
-      colW: [2.57, 1.35, 1.55, 1.2]
+    allExt.forEach((tblObj, idx) => {
+      orderedBlocks.push({
+        orderPos: typeof tblObj._orderPos === "number" ? tblObj._orderPos : (idx + 1),
+        title: tblObj.title || `ADDITIONAL TABLE ${idx + 1}`,
+        headers: tblObj.headers || [],
+        rows: tblObj.rows || []
+      });
     });
-    const cleanBullets = (arr) =>
-      (arr || [])
-        .map((s) => String(s || "").replace(/^[•§▪▸\s]+/, "").replace(/\s+/g, " ").trim())
-        .filter(Boolean)
-        .map((s) => `•  ${s}`)
-        .join("\n");
-    const quadY = 5.14;
-    const quadH = 1.74;
-    const quads = [
-      { title: "REASON FOR DEVIATION", items: p.reasonForDeviation, x: 0.28, w: 3.12, fill: ROSE_BG, border: ROSE_BORDER },
-      { title: "KEY BLOCKERS /CHALLENGES", items: p.keyBlockers, x: 3.52, w: 3.05, fill: MINT_BG, border: MINT_BORDER },
-      { title: "ESCALATIONS", items: p.escalations, x: 6.69, w: 3.05, fill: ROSE_BG, border: ROSE_BORDER },
-      { title: "NEXT WEEK PLAN(INCLUDING BACK-LOG)", items: p.nextWeekPlan, x: 9.86, w: 3.19, fill: MINT_BG, border: MINT_BORDER }
+    orderedBlocks.sort((a, b) => a.orderPos - b.orderPos);
+
+    const baseBottomCards = [
+      { title: p.reasonForDeviationTitle || "REASON FOR DEVIATION", theme: "rose", items: p.reasonForDeviation || [] },
+      { title: p.keyBlockersTitle || "KEY BLOCKERS /CHALLENGES", theme: "mint", items: p.keyBlockers || [] },
+      { title: p.escalationsTitle || "ESCALATIONS", theme: "rose", items: p.escalations || [] },
+      { title: p.nextWeekPlanTitle || "NEXT WEEK PLAN(INCLUDING BACK-LOG)", theme: "mint", items: p.nextWeekPlan || [] }
     ];
-    quads.forEach((q) => {
+    const extraBottom = (p.extraBottomCards || []).map((bc) => ({
+      title: bc.title,
+      theme: bc.theme === "mint" ? "mint" : "rose",
+      items: bc.items || []
+    }));
+    const allBottomCards = [...baseBottomCards, ...extraBottom];
+
+    const primaryTablePair = orderedBlocks.slice(0, 2);
+    if (primaryTablePair.length > 0) {
+      const tGap = 0.24;
+      const tW = primaryTablePair.length === 1 ? 12.77 : (12.77 - tGap) / 2;
+      primaryTablePair.forEach((blk, bIdx) => {
+        const bx = 0.28 + bIdx * (tW + tGap);
+        renderTableCardBlock(slide, blk, bx, afterTopY, tW);
+      });
+    }
+
+    const quadY = 4.92;
+    const quadH = 1.98;
+    const bCols = Math.max(1, allBottomCards.length);
+    const bGap = 0.12;
+    const bW = (13.333 - 0.56 - bGap * (bCols - 1)) / bCols;
+    allBottomCards.forEach((q, qIdx) => {
+      const qx = 0.28 + qIdx * (bW + bGap);
+      const isMint = q.theme === "mint";
       slide.addShape(pptx.ShapeType.rect, {
-        x: q.x,
+        x: qx,
         y: quadY,
-        w: q.w,
+        w: bW,
         h: quadH,
-        fill: { color: q.fill },
-        line: { color: q.border, width: 1 }
+        fill: { color: isMint ? MINT_BG : ROSE_BG },
+        line: { color: isMint ? MINT_BORDER : ROSE_BORDER, width: 1 }
       });
-      slide.addText(q.title, {
-        x: q.x + 0.12,
-        y: quadY + 0.08,
-        w: q.w - 0.24,
-        h: 0.28,
-        fontSize: 9,
+      slide.addText(normalizeCellText(q.title), {
+        x: qx + 0.10,
+        y: quadY + 0.07,
+        w: bW - 0.20,
+        h: 0.26,
+        fontSize: bCols >= 5 ? 7.8 : 8.6,
         bold: true,
         color: "8C2D7A",
         margin: 0
       });
       slide.addText(cleanBullets(q.items), {
-        x: q.x + 0.12,
-        y: quadY + 0.38,
-        w: q.w - 0.24,
-        h: quadH - 0.46,
-        fontSize: 8.8,
+        x: qx + 0.10,
+        y: quadY + 0.36,
+        w: bW - 0.20,
+        h: quadH - 0.44,
+        fontSize: bCols >= 5 ? 8.0 : 8.5,
         color: "111111",
         valign: "top",
         margin: 0
       });
     });
-    if (Array.isArray(p.extraTables) && p.extraTables.length > 0) {
-      p.extraTables.forEach((et) => {
-        const extraSlide = pptx.addSlide();
-        extraSlide.background = { color: "FFFFFF" };
-        extraSlide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.72, fill: { color: CBE_PURPLE } });
-        extraSlide.addText(`${p.projectName || ""} — ${et.title || "Additional Table"}`, {
-          x: 0.35, y: 0.14, w: 12.6, h: 0.44, fontSize: 15, bold: true, color: "FFFFFF", margin: 0
-        });
-        const hdrs = et.headers || ["Item", "Value"];
-        const tblData = [
-          hdrs.map((h) => ({ text: normalizeCellText(h), options: { bold: true, color: "FFFFFF", fill: CBE_PURPLE, align: "center" } })),
-          ...(et.rows || []).map((r) => hdrs.map((_, cIdx) => ({ text: normalizeCellText(r?.[cIdx] ?? ""), options: { align: "left" } })))
-        ];
-        extraSlide.addTable(tblData, {
-          x: 0.35, y: 0.95, w: 12.63, rowH: 0.36, fontSize: 9.5, color: "222222", border: { pt: 0.5, color: "C8B6D0" }
-        });
+
+    const overflowTables = orderedBlocks.slice(2);
+    for (let k = 0; k < overflowTables.length; k += 2) {
+      const pair = overflowTables.slice(k, k + 2);
+      const extSlide = pptx.addSlide();
+      extSlide.background = { color: "FFFFFF" };
+      const startY = renderSlideHeaderAndTopCards(extSlide, p, slidesToExport, false);
+      const tGap = 0.24;
+      const tW = pair.length === 1 ? 12.77 : (12.77 - tGap) / 2;
+      pair.forEach((blk, pIdx) => {
+        renderTableCardBlock(extSlide, blk, 0.28 + pIdx * (tW + tGap), startY, tW);
       });
     }
-    if (Array.isArray(p.extraBottomCards) && p.extraBottomCards.length > 0) {
-      const bcSlide = pptx.addSlide();
-      bcSlide.background = { color: "FFFFFF" };
-      bcSlide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.72, fill: { color: CBE_PURPLE } });
-      bcSlide.addText(`${p.projectName || ""} — Additional Cards`, {
-        x: 0.35, y: 0.14, w: 12.6, h: 0.44, fontSize: 15, bold: true, color: "FFFFFF", margin: 0
-      });
-      p.extraBottomCards.forEach((bc, idx) => {
-        const colIdx = idx % 4;
-        const rowIdx = Math.floor(idx / 4);
-        const bx = 0.28 + colIdx * 3.22;
-        const by = 0.95 + rowIdx * 2.15;
-        const isMint = bc.theme === "mint";
-        bcSlide.addShape(pptx.ShapeType.rect, {
-          x: bx, y: by, w: 3.10, h: 1.95,
-          fill: { color: isMint ? MINT_BG : ROSE_BG },
-          line: { color: isMint ? MINT_BORDER : ROSE_BORDER, width: 1 }
-        });
-        bcSlide.addText(normalizeCellText(bc.title), {
-          x: bx + 0.12, y: by + 0.08, w: 2.86, h: 0.28, fontSize: 9.5, bold: true, color: "8C2D7A", margin: 0
-        });
-        bcSlide.addText(cleanBullets(bc.items), {
-          x: bx + 0.12, y: by + 0.38, w: 2.86, h: 1.48, fontSize: 8.8, color: "111111", valign: "top", margin: 0
-        });
-      });
-    }
-    slide.addShape(pptx.ShapeType.rect, {
-      x: 0,
-      y: 7.05,
-      w: 13.333,
-      h: 0.45,
-      fill: { color: CBE_PURPLE }
-    });
-    slide.addText(normalizeCellText(p.contractDetails), {
-      x: 0.28,
-      y: 7.1,
-      w: 12.7,
-      h: 0.34,
-      fontSize: 10.5,
-      bold: true,
-      color: "FFFFFF",
-      margin: 0
-    });
   });
   await pptx.writeFile({ fileName: `Final_Projects_Status_Update_Weekly_${new Date().toISOString().slice(0, 10)}.pptx` });
 }
