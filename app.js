@@ -2427,88 +2427,137 @@ function renderMilestoneTrackerCharts(labels, plannedSeries, actualSeries, total
 }
 async function exportMilestoneTrackerExcel() {
   const filename = `CBS_Scope_Milestone_Status_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  const activeSheetRows = state.sheets?.[state.activeSheet];
+  if (Array.isArray(activeSheetRows) && activeSheetRows.length > 0) {
+    recalculateMainTaskRollups(activeSheetRows);
+  }
   const denom = Number(state.milestoneTracker?.totalProjectDays) || MILESTONE_TOTAL_PROJECT_DAYS;
+  const liveOv = Number(state.overallProjectActivityDays);
+  const activeDenom = (!isNaN(liveOv) && liveOv > 0) ? liveOv : denom;
+  const editable = canCurrentUserEdit();
   if (!window.ExcelJS) {
     alert("Excel formatter is still loading. Please try again in 2 seconds.");
     return;
   }
   const wb = new window.ExcelJS.Workbook();
   const ws = wb.addWorksheet("Scope & Milestone Status");
-  const headers = [
-    "S.No", "Task Name", "Duration", "Activities", "Start", "Finish",
-    "Finish So Far", "Plan Day", "Total Planned Date", "Actual End",
-    "Actual Day", "Total Actual Date", "%Planned Completed", "%Actual Completed", "Deviation"
-  ];
+  const headers = editable
+    ? [
+        "S.No", "Task Name", "Duration", "Activities", "Start", "Finish",
+        "Finish So Far", "Plan Day", "Total Planned Date", "Actual End",
+        "Actual Day", "Total Actual Date", "%Planned Completed", "%Actual Completed", "Deviation"
+      ]
+    : ["S.No", "Task Name", "Duration", "Start", "Finish", "%Actual Completed", "%Planned Completed", "Deviation"];
+  const devColIdx = headers.length;
   const hRow = ws.getRow(1);
   hRow.height = 26;
   headers.forEach((h, i) => {
     const cell = hRow.getCell(i + 1);
     cell.value = h;
     cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: i === 14 ? "FFFF0000" : "FF2F2F2F" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: i + 1 === devColIdx ? "FFFF0000" : "FF2F2F2F" } };
     cell.alignment = { vertical: "middle", horizontal: i === 1 ? "left" : "center", wrapText: true };
   });
   let rowCursor = 2;
   const pctPlanCells = [];
   const pctActualCells = [];
+  let grandPlanSum = 0;
+  let grandActSum = 0;
   (state.milestoneTracker?.scopes || []).forEach((scope) => {
     const sRow = ws.getRow(rowCursor++);
     sRow.getCell(2).value = scope.title;
     sRow.getCell(2).font = { bold: true };
-    for (let c = 1; c <= 14; c++) {
+    for (let c = 1; c < devColIdx; c++) {
       sRow.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFA6A6A6" } };
     }
-    sRow.getCell(15).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF0000" } };
-    (scope.milestones || []).forEach((m) => {
+    sRow.getCell(devColIdx).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF0000" } };
+    (scope.milestones || []).forEach((m, mIdx) => {
       reconcileMilestoneEffortFromMainExcel(scope.title, m);
       const rIdx = rowCursor++;
       const r = ws.getRow(rIdx);
       const calc = computeMilestoneRowMetrics(m, denom, null, scope.title);
-      r.getCell(1).value = m.sno;
-      r.getCell(2).value = m.name;
-      r.getCell(3).value = `${m.durationDays} days`;
-      r.getCell(4).value = m.activities;
-      r.getCell(5).value = formatUsShortDate(m.start);
-      r.getCell(6).value = formatUsShortDate(m.finish);
-      r.getCell(7).value = formatUsShortDate(m.finishSoFar);
-      r.getCell(8).value = calc.planDay;
-      r.getCell(9).value = { formula: `H${rIdx}*D${rIdx}`, result: calc.totalPlannedDate };
-      r.getCell(10).value = formatUsShortDate(m.today);
-      r.getCell(11).value = calc.actualDay;
-      r.getCell(12).value = { formula: `K${rIdx}*D${rIdx}`, result: calc.totalActualDate };
-      r.getCell(13).value = { formula: `((H${rIdx}*D${rIdx})/${denom})*100`, result: calc.plannedCompleted };
-      r.getCell(14).value = { formula: `((K${rIdx}*D${rIdx})/${denom})*100`, result: calc.actualCompleted };
-      r.getCell(13).numFmt = "0.00";
-      r.getCell(14).numFmt = "0.00";
-      [5, 6].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE4D6" } }));
-      [7, 8, 9, 13].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF4B6E6" } }));
-      [10, 11, 12, 14].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF9AE5C3" } }));
-      r.getCell(15).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF0000" } };
-      pctPlanCells.push(`M${rIdx}`);
-      pctActualCells.push(`N${rIdx}`);
+      const planVal = Number(calc.plannedCompleted.toFixed(2));
+      const actVal = Number(calc.actualCompleted.toFixed(2));
+      grandPlanSum += calc.plannedCompleted;
+      grandActSum += calc.actualCompleted;
+      if (editable) {
+        r.getCell(1).value = m.sno || mIdx + 1;
+        r.getCell(2).value = m.name;
+        r.getCell(3).value = `${m.durationDays} days`;
+        r.getCell(4).value = m.activities;
+        r.getCell(5).value = formatUsShortDate(m.start);
+        r.getCell(6).value = formatUsShortDate(m.finish);
+        r.getCell(7).value = formatUsShortDate(calc.effectiveCutoffIso);
+        r.getCell(8).value = calc.planDay;
+        r.getCell(9).value = { formula: `H${rIdx}*D${rIdx}`, result: calc.totalPlannedDate };
+        r.getCell(10).value = formatUsShortDate(m.today);
+        r.getCell(11).value = calc.actualDay;
+        r.getCell(12).value = { formula: `K${rIdx}*D${rIdx}`, result: calc.totalActualDate };
+        r.getCell(13).value = { formula: `((H${rIdx}*D${rIdx})/${activeDenom})*100`, result: planVal };
+        r.getCell(14).value = { formula: `((K${rIdx}*D${rIdx})/${activeDenom})*100`, result: actVal };
+        r.getCell(13).numFmt = "0.00";
+        r.getCell(14).numFmt = "0.00";
+        [5, 6].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE4D6" } }));
+        [7, 8, 9, 13].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF4B6E6" } }));
+        [10, 11, 12, 14].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF9AE5C3" } }));
+        r.getCell(15).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF0000" } };
+        pctPlanCells.push(`M${rIdx}`);
+        pctActualCells.push(`N${rIdx}`);
+      } else {
+        r.getCell(1).value = m.sno || mIdx + 1;
+        r.getCell(2).value = m.name;
+        r.getCell(3).value = `${m.durationDays} days`;
+        r.getCell(4).value = formatUsShortDate(m.start);
+        r.getCell(5).value = formatUsShortDate(m.finish);
+        r.getCell(6).value = actVal;
+        r.getCell(7).value = planVal;
+        r.getCell(6).numFmt = "0.00";
+        r.getCell(7).numFmt = "0.00";
+        [4, 5].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE4D6" } }));
+        r.getCell(6).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF9AE5C3" } };
+        r.getCell(7).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF4B6E6" } };
+        r.getCell(8).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF0000" } };
+        pctActualCells.push(`F${rIdx}`);
+        pctPlanCells.push(`G${rIdx}`);
+      }
     });
   });
   const statusRowIdx = rowCursor;
   const stRow = ws.getRow(statusRowIdx);
   stRow.getCell(2).value = "Status";
   stRow.getCell(2).font = { bold: true };
-  for (let c = 1; c <= 12; c++) {
-    stRow.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF00B0F0" } };
+  if (editable) {
+    for (let c = 1; c <= 12; c++) {
+      stRow.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF00B0F0" } };
+    }
+    stRow.getCell(13).value = { formula: pctPlanCells.length ? `SUM(${pctPlanCells.join(",")})` : "0", result: Number(grandPlanSum.toFixed(2)) };
+    stRow.getCell(14).value = { formula: pctActualCells.length ? `SUM(${pctActualCells.join(",")})` : "0", result: Number(grandActSum.toFixed(2)) };
+    stRow.getCell(15).value = { formula: `M${statusRowIdx}-N${statusRowIdx}`, result: Number((grandPlanSum - grandActSum).toFixed(2)) };
+    [13, 14, 15].forEach((c) => {
+      stRow.getCell(c).numFmt = "0.00";
+      stRow.getCell(c).font = { bold: true, color: { argb: c === 14 ? "FF008000" : "FFFF0000" } };
+    });
+    ws.columns = [
+      { width: 7 }, { width: 42 }, { width: 12 }, { width: 10 }, { width: 13 }, { width: 13 },
+      { width: 14 }, { width: 10 }, { width: 16 }, { width: 13 }, { width: 11 }, { width: 16 },
+      { width: 18 }, { width: 18 }, { width: 14 }
+    ];
+  } else {
+    for (let c = 1; c <= 5; c++) {
+      stRow.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF00B0F0" } };
+    }
+    stRow.getCell(6).value = { formula: pctActualCells.length ? `SUM(${pctActualCells.join(",")})` : "0", result: Number(grandActSum.toFixed(2)) };
+    stRow.getCell(7).value = { formula: pctPlanCells.length ? `SUM(${pctPlanCells.join(",")})` : "0", result: Number(grandPlanSum.toFixed(2)) };
+    stRow.getCell(8).value = { formula: `G${statusRowIdx}-F${statusRowIdx}`, result: Number((grandPlanSum - grandActSum).toFixed(2)) };
+    [6, 7, 8].forEach((c) => {
+      stRow.getCell(c).numFmt = "0.00";
+      stRow.getCell(c).font = { bold: true, color: { argb: c === 6 ? "FF008000" : "FFFF0000" } };
+    });
+    ws.columns = [
+      { width: 7 }, { width: 42 }, { width: 12 }, { width: 13 }, { width: 13 },
+      { width: 18 }, { width: 18 }, { width: 14 }
+    ];
   }
-  const planSumFormula = pctPlanCells.length ? `SUM(${pctPlanCells.join(",")})` : "0";
-  const actualSumFormula = pctActualCells.length ? `SUM(${pctActualCells.join(",")})` : "0";
-  stRow.getCell(13).value = { formula: planSumFormula };
-  stRow.getCell(14).value = { formula: actualSumFormula };
-  stRow.getCell(15).value = { formula: `M${statusRowIdx}-N${statusRowIdx}` };
-  [13, 14, 15].forEach((c) => {
-    stRow.getCell(c).numFmt = "0.00";
-    stRow.getCell(c).font = { bold: true, color: { argb: c === 14 ? "FF008000" : "FFFF0000" } };
-  });
-  ws.columns = [
-    { width: 7 }, { width: 42 }, { width: 12 }, { width: 10 }, { width: 13 }, { width: 13 },
-    { width: 14 }, { width: 10 }, { width: 16 }, { width: 13 }, { width: 11 }, { width: 16 },
-    { width: 18 }, { width: 18 }, { width: 14 }
-  ];
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const url = URL.createObjectURL(blob);
@@ -6787,12 +6836,90 @@ function injectWbsFilterBar() {
   });
   toolbarContainer.prepend(group);
 }
+function ensureChangePasswordModal() {
+  let modal = document.getElementById("defaultPasswordPopupModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "defaultPasswordPopupModal";
+    modal.className = "modal fade";
+    modal.tabIndex = -1;
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 400px;">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
+            <h6 class="modal-title fw-bold mb-0">
+              <i class="bi bi-key-fill me-2" style="color: #f2c94c;"></i>Change Password
+            </h6>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-3">
+            <p class="small text-dark mb-3">
+              Set a new password for <strong id="changePwdUserLabel">${state.user?.name || "your account"}</strong> (minimum 4 characters).
+            </p>
+            <form id="popupChangePwdForm" class="vstack gap-2">
+              <input type="password" id="popupNewPwdInput" class="form-control form-control-sm" placeholder="Enter new password (min 4 characters)" minlength="4" required />
+              <div class="d-flex gap-2 mt-1">
+                <button type="submit" class="btn btn-sm btn-warning fw-semibold text-dark flex-grow-1">
+                  <i class="bi bi-key-fill me-1"></i>Update Password
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    document.getElementById("popupChangePwdForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!state.user?.name) return;
+      ensureInitialUsersPresent();
+      let curAcc = findRegisteredUser(state.user.name);
+      if (!curAcc) {
+        curAcc = {
+          username: state.user.name,
+          role: state.user.role || "Team",
+          password: DEFAULT_TEMP_PASSWORD,
+          mustChangePassword: true
+        };
+        state.usersRegistry.push(curAcc);
+      }
+      const newPass = (document.getElementById("popupNewPwdInput")?.value || "").trim();
+      if (newPass.length < 4) {
+        alert("Password must be at least 4 characters.");
+        return;
+      }
+      curAcc.password = newPass;
+      curAcc.mustChangePassword = newPass === DEFAULT_TEMP_PASSWORD;
+      curAcc.passwordUpdatedAt = Date.now();
+      saveUsersRegistryLocal();
+      const accBtn = document.getElementById("userAccountDropdownBtn");
+      if (!curAcc.mustChangePassword) {
+        accBtn?.querySelector(".ws-pwd-warn-dot")?.remove();
+      }
+      document.getElementById("popupNewPwdInput").value = "";
+      bootstrap.Modal.getInstance(modal)?.hide();
+      try {
+        await publishPortalStateToCloud(curAcc.username);
+      } catch (_) {}
+      try {
+        await syncWorkbookToJavaBackend();
+      } catch (_) {}
+      alert("Your password has been updated and synced.");
+    });
+  }
+  const lbl = modal.querySelector("#changePwdUserLabel");
+  if (lbl && state.user?.name) lbl.textContent = state.user.name;
+  return modal;
+}
+
 function showPasswordWarningBanner() {
   document.getElementById("passwordChangeBanner")?.remove();
   if (!state.user) return;
   const account = findRegisteredUser(state.user.name);
   const accountBtn = document.getElementById("userAccountDropdownBtn");
-  // Add/remove a compact Change Password option inside the top-right Account dropdown
   let menuChangePwdLi = document.getElementById("menuChangePwdItem");
   const accountMenuUl = document.querySelector("#userAccountMenuWrap ul");
   if (accountMenuUl && !menuChangePwdLi) {
@@ -6805,11 +6932,20 @@ function showPasswordWarningBanner() {
     `;
     accountMenuUl.insertBefore(menuChangePwdLi, accountMenuUl.firstChild);
   }
+  const menuBtn = document.getElementById("menuChangePwdBtn");
+  if (menuBtn && !menuBtn.dataset.pwdBound) {
+    menuBtn.dataset.pwdBound = "1";
+    menuBtn.addEventListener("click", () => {
+      const m = ensureChangePasswordModal();
+      if (m && window.bootstrap) {
+        bootstrap.Modal.getOrCreateInstance(m).show();
+      }
+    });
+  }
   if (!account || !account.mustChangePassword) {
     accountBtn?.querySelector(".ws-pwd-warn-dot")?.remove();
     return;
   }
-  // Show a small gold/red dot on the Account icon while default password is active
   if (accountBtn && !accountBtn.querySelector(".ws-pwd-warn-dot")) {
     const dot = document.createElement("span");
     dot.className = "ws-pwd-warn-dot rounded-circle bg-warning border border-dark";
@@ -6817,76 +6953,9 @@ function showPasswordWarningBanner() {
     dot.title = "Default password active — click Change Password";
     accountBtn.appendChild(dot);
   }
-  let modal = document.getElementById("defaultPasswordPopupModal");
-  if (!modal) {
-    modal = document.createElement("div");
-    modal.id = "defaultPasswordPopupModal";
-    modal.className = "modal fade";
-    modal.tabIndex = -1;
-    modal.innerHTML = `
-      <div class="modal-dialog modal-dialog-centered" style="max-width: 400px;">
-        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
-          <div class="modal-header py-2 px-3 text-white" style="background: linear-gradient(125deg, #6f1d6c 0%, #4a1047 100%); border-bottom: 3px solid #c99a1e;">
-            <h6 class="modal-title fw-bold mb-0">
-              <i class="bi bi-shield-exclamation me-2" style="color: #f2c94c;"></i>Security Reminder
-            </h6>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
-          <div class="modal-body p-3">
-            <p class="small text-dark mb-3">
-              You are signed in with the default password (<code>${DEFAULT_TEMP_PASSWORD}</code>). Set a personal password now to keep your account secure.
-            </p>
-            <form id="popupChangePwdForm" class="vstack gap-2">
-              <input type="password" id="popupNewPwdInput" class="form-control form-control-sm" placeholder="Enter new password (min 4 characters)" minlength="4" required />
-              <div class="d-flex gap-2 mt-1">
-                <button type="submit" class="btn btn-sm btn-warning fw-semibold text-dark flex-grow-1">
-                  <i class="bi bi-key-fill me-1"></i>Update Password
-                </button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">
-                  Later
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(modal);
-    document.getElementById("popupChangePwdForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const curAcc = findRegisteredUser(state.user?.name);
-      if (!curAcc) return;
-      const newPass = (document.getElementById("popupNewPwdInput")?.value || "").trim();
-      if (newPass.length < 4) {
-        alert("Password must be at least 4 characters.");
-        return;
-      }
-      if (newPass === DEFAULT_TEMP_PASSWORD) {
-        alert("New password must be different from the default password.");
-        return;
-      }
-      curAcc.password = newPass;
-      curAcc.mustChangePassword = false;
-      curAcc.passwordUpdatedAt = Date.now();
-      saveUsersRegistryLocal();
-      accountBtn?.querySelector(".ws-pwd-warn-dot")?.remove();
-      document.getElementById("popupNewPwdInput").value = "";
-      bootstrap.Modal.getInstance(modal)?.hide();
-      try {
-        await publishPortalStateToCloud( curAcc.username);
-      } catch (_) {}
-      try {
-        await syncWorkbookToJavaBackend();
-      } catch (_) {}
-      alert("Your password has been updated and synced to cloud.");
-    });
-  }
-  document.getElementById("menuChangePwdBtn")?.addEventListener("click", () => {
-    bootstrap.Modal.getOrCreateInstance(modal).show();
-  });
-  // Show popup once per login session so it stays clean and unobtrusive
+  const modal = ensureChangePasswordModal();
   const warnSessionKey = `weeklysync_pwd_popup_shown_${account.username}`;
-  if (!sessionStorage.getItem(warnSessionKey) && window.bootstrap) {
+  if (!sessionStorage.getItem(warnSessionKey) && window.bootstrap && modal) {
     sessionStorage.setItem(warnSessionKey, "1");
     setTimeout(() => {
       bootstrap.Modal.getOrCreateInstance(modal).show();
