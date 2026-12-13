@@ -2017,7 +2017,7 @@ function renderMilestoneTracker() {
           <td class="text-center fw-bold ws-mt-actual-cell">${Math.abs(calc.totalActualDate - Math.round(calc.totalActualDate)) < 1e-6 ? Math.round(calc.totalActualDate) : Number(calc.totalActualDate.toFixed(2))}</td>
           <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}" data-s="${sIdx}" data-m="${mIdx}" data-k="actualPctDirect" title="Click to edit % Actual directly (or edit TODAY / Actual Day)">${formatAtMostTwoDecimals(calc.actualCompleted)}</td>
           <td class="text-end fw-bold ws-mt-plan-cell">${formatAtMostTwoDecimals(calc.plannedCompleted)}</td>
-          <td class="text-end fw-bold ws-mt-dev-cell" style="${rowDevStyle}">${formatAtMostTwoDecimals(rowDevVal)}</td>
+          <td class="text-end fw-bold" style="background-color: ${rowDevColor ? rowDevColor.boxBg : "rgba(220, 53, 69, 0.14)"} !important; ${rowDevStyle}">${formatAtMostTwoDecimals(rowDevVal)}</td>
           <td class="text-center">
             <button type="button" class="btn btn-link btn-sm text-danger p-0" data-del-ms-s="${sIdx}" data-del-ms-m="${mIdx}" title="Delete milestone"><i class="bi bi-trash"></i></button>
           </td>
@@ -2031,7 +2031,7 @@ function renderMilestoneTracker() {
           <td class="text-center ws-mt-date-cell">${formatUsShortDate(m.finish)}</td>
           <td class="text-end fw-bold ws-mt-actual-cell ${actualBehind ? "text-danger" : "text-success"}">${formatAtMostTwoDecimals(calc.actualCompleted)}</td>
           <td class="text-end fw-bold ws-mt-plan-cell">${formatAtMostTwoDecimals(calc.plannedCompleted)}</td>
-          <td class="text-end fw-bold ws-mt-dev-cell" style="${rowDevStyle}">${formatAtMostTwoDecimals(rowDevVal)}</td>
+          <td class="text-end fw-bold" style="background-color: ${rowDevColor ? rowDevColor.boxBg : "rgba(220, 53, 69, 0.14)"} !important; ${rowDevStyle}">${formatAtMostTwoDecimals(rowDevVal)}</td>
         `;
       }
       bodyEl.appendChild(tr);
@@ -2524,7 +2524,7 @@ async function exportMilestoneTrackerExcel() {
         [5, 6].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE4D6" } }));
         [7, 8, 9, 13].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF4B6E6" } }));
         [10, 11, 12, 14].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF9AE5C3" } }));
-        r.getCell(15).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFDF3F2" } };
+        r.getCell(15).fill = { type: "pattern", pattern: "solid", fgColor: { argb: rowDevColor ? `FF${rowDevColor.boxHex}` : "FFFDF3F2" } };
         r.getCell(15).font = { bold: true, color: { argb: rowDevFontColor } };
         pctPlanCells.push(`M${rIdx}`);
         pctActualCells.push(`N${rIdx}`);
@@ -2543,7 +2543,7 @@ async function exportMilestoneTrackerExcel() {
         [4, 5].forEach((c) => (r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE4D6" } }));
         r.getCell(6).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF9AE5C3" } };
         r.getCell(7).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF4B6E6" } };
-        r.getCell(8).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFDF3F2" } };
+        r.getCell(8).fill = { type: "pattern", pattern: "solid", fgColor: { argb: rowDevColor ? `FF${rowDevColor.boxHex}` : "FFFDF3F2" } };
         r.getCell(8).font = { bold: true, color: { argb: rowDevFontColor } };
         pctActualCells.push(`F${rIdx}`);
         pctPlanCells.push(`G${rIdx}`);
@@ -4088,7 +4088,7 @@ function renderProjectSlideDeck() {
               </div>
               <div class="ws-slide-kpi-row d-flex justify-content-between align-items-center gap-2">
                 <span class="text-secondary fw-semibold" style="font-size: 0.72rem; line-height: 1.15;" data-krow-idx="${idx}" data-krow-key="devLabel">${r.devLabel || "DEVIATION"}</span>
-                <span class="fw-bold text-nowrap" style="font-size: 1.05rem; color: ${(getDeviationComparisonColor(r.planVal, r.actualVal)?.css || "#c00000")};" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
+                <span class="fw-bold text-nowrap px-2 py-0.5 rounded" style="font-size: 1.02rem; background-color: ${(getDeviationComparisonColor(r.planVal, r.actualVal)?.boxBg || "#dc3545")}; color: ${(getDeviationComparisonColor(r.planVal, r.actualVal)?.css || "#ffffff")};" data-krow-idx="${idx}" data-krow-key="devVal">${r.devVal}</span>
               </div>
             </div>`
             )
@@ -4156,7 +4156,7 @@ function renderProjectSlideDeck() {
                     ${(tblObj.rows || []).map((rCells, rIdx) => `
                       <tr style="height: 34px;">
                         ${(tblObj.headers || []).map((_, cIdx) => `
-                          <td class="${/deviation/i.test(String(tblObj.headers?.[cIdx] || "")) ? "text-center fw-bold" : ""}" style="${/deviation/i.test(String(tblObj.headers?.[cIdx] || "")) ? `color: ${(getDeviationComparisonColor(tblObj.headers?.findIndex((h) => /plan|weight/i.test(String(h || ""))) !== -1 ? rCells?.[tblObj.headers.findIndex((h) => /plan|weight/i.test(String(h || "")))] : "", tblObj.headers?.findIndex((h) => /^actual/i.test(String(h || ""))) !== -1 ? rCells?.[tblObj.headers.findIndex((h) => /^actual/i.test(String(h || "")))] : "")?.css || "#c00000")};` : ""}" data-ext-cell-t="${tIdx}" data-ext-cell-r="${rIdx}" data-ext-cell-c="${cIdx}">${rCells?.[cIdx] ?? ""}</td>
+                          <td class="${/deviation/i.test(String(tblObj.headers?.[cIdx] || "")) ? "text-center fw-bold" : ""}" style="${/deviation/i.test(String(tblObj.headers?.[cIdx] || "")) ? (() => { const dc = getDeviationComparisonColor(tblObj.headers?.findIndex((h) => /plan|weight/i.test(String(h || ""))) !== -1 ? rCells?.[tblObj.headers.findIndex((h) => /plan|weight/i.test(String(h || "")))] : "", tblObj.headers?.findIndex((h) => /^actual/i.test(String(h || ""))) !== -1 ? rCells?.[tblObj.headers.findIndex((h) => /^actual/i.test(String(h || "")))] : ""); return `background-color: ${dc?.boxBg || "#dc3545"}; color: ${dc?.css || "#ffffff"};`; })() : ""}" data-ext-cell-t="${tIdx}" data-ext-cell-r="${rIdx}" data-ext-cell-c="${cIdx}">${rCells?.[cIdx] ?? ""}</td>
                         `).join("")}
                         ${
                           editable
@@ -4202,7 +4202,7 @@ function renderProjectSlideDeck() {
                       <td data-plan-idx="${i}" data-plan-key="activity">${row.activity}</td>
                       <td class="text-center" data-plan-idx="${i}" data-plan-key="weight">${row.weight}</td>
                       <td class="text-center" data-plan-idx="${i}" data-plan-key="actual">${row.actual}</td>
-                      <td class="text-center fw-bold" style="color: ${(getDeviationComparisonColor(row.weight, row.actual)?.css || "#c00000")};" data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
+                      <td class="text-center fw-bold" style="background-color: ${(getDeviationComparisonColor(row.weight, row.actual)?.boxBg || "#dc3545")}; color: ${(getDeviationComparisonColor(row.weight, row.actual)?.css || "#ffffff")};" data-plan-idx="${i}" data-plan-key="remark">${row.remark}</td>
                       ${
                         editable
                           ? `<td class="text-center">${
@@ -5197,15 +5197,17 @@ async function exportOfficialCbeSlidesPptx() {
       hdrs.map((h, cIdx) => {
         const isDev = /deviation/i.test(String(h || ""));
         const isNumCol = isDev || /plan|weight|actual/i.test(String(h || ""));
-        const devHex = isDev
-          ? (getDeviationComparisonColor(pColIdx !== -1 ? rCells?.[pColIdx] : "", aColIdx !== -1 ? rCells?.[aColIdx] : "")?.hex || "C00000")
-          : "222222";
+        const devStyle = isDev
+          ? getDeviationComparisonColor(pColIdx !== -1 ? rCells?.[pColIdx] : "", aColIdx !== -1 ? rCells?.[aColIdx] : "")
+          : null;
+        const devHex = isDev ? (devStyle?.hex || "FFFFFF") : "222222";
         return {
           text: normalizeCellText(rCells?.[cIdx] ?? ""),
           options: {
             align: isNumCol ? (isFourCol ? "center" : "right") : "left",
             bold: isDev,
-            color: devHex
+            color: devHex,
+            ...(isDev && devStyle?.boxHex ? { fill: devStyle.boxHex } : {})
           }
         };
       })
@@ -5394,9 +5396,31 @@ function getDeviationComparisonColor(planVal, actualVal) {
   const p = parseFloat(String(planVal ?? "").replace(/[^0-9.-]/g, ""));
   const a = parseFloat(String(actualVal ?? "").replace(/[^0-9.-]/g, ""));
   if (isNaN(p) || isNaN(a)) return null;
-  if (a > p) return { css: "#198754", hex: "198754", cls: "text-success" };
-  if (a < p) return { css: "#dc3545", hex: "DC3545", cls: "text-danger" };
-  return { css: "#334155", hex: "334155", cls: "text-dark" };
+  if (a > p) {
+    return {
+      css: "#ffffff",
+      boxBg: "#198754",
+      hex: "FFFFFF",
+      boxHex: "198754",
+      cls: "text-white"
+    };
+  }
+  if (a < p) {
+    return {
+      css: "#ffffff",
+      boxBg: "#dc3545",
+      hex: "FFFFFF",
+      boxHex: "DC3545",
+      cls: "text-white"
+    };
+  }
+  return {
+    css: "#1e293b",
+    boxBg: "#e2e8f0",
+    hex: "1E293B",
+    boxHex: "E2E8F0",
+    cls: "text-dark"
+  };
 }
 function formatSignedDeviationNum(planVal, actualVal) {
   const p = parseFloat(String(planVal ?? "").replace(/[^0-9.-]/g, ""));
