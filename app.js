@@ -361,7 +361,7 @@ const state = {
   publishedProjectSlides: initialPublishedSlides,
   draftProjectSlides: initialDraftSlides,
   slidesApprovalMeta: JSON.parse(localStorage.getItem("weeklysync_slides_approval") || "null") || {
-    approvedBy: "Habtamu Tassew / Sabona",
+    approvedBy: "Habtamu / Sabona",
     approvedAt: new Date().toISOString()
   },
   cbeLogoDataUrl: localStorage.getItem("weeklysync_cbe_logo") || "./cbe-logo.png",
@@ -8879,10 +8879,24 @@ function bindEvents() {
           body: formData
         });
         if (!res.ok) {
-          throw new Error(`Server returned status ${res.status}`);
+          let errMsg = `Server returned status ${res.status}`;
+          try {
+            const errBody = await res.json();
+            if (errBody?.message) errMsg = errBody.message;
+          } catch (_) {}
+          throw new Error(errMsg);
         }
         const apiRes = await res.json();
-        const normalizedNew = normalizeSheetsMap(apiRes?.sheets || {});
+        const rawApiSheets = apiRes?.sheets || {};
+        // Clear any previously deleted sheet markers matching the newly imported .mpp tab(s) so re-importing works cleanly
+        if (Array.isArray(state.deletedSheets) && state.deletedSheets.length > 0) {
+          const incomingLower = new Set(Object.keys(rawApiSheets).map((k) => String(k || "").trim().toLowerCase()));
+          state.deletedSheets = state.deletedSheets.filter(
+            (d) => !incomingLower.has(String(d || "").trim().toLowerCase())
+          );
+          localStorage.setItem("weeklysync_deleted_sheets", JSON.stringify(state.deletedSheets));
+        }
+        const normalizedNew = normalizeSheetsMap(rawApiSheets);
         const newTabNames = Object.keys(normalizedNew);
         if (newTabNames.length === 0) {
           throw new Error("No tasks were extracted from the MS Project file.");
