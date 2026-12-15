@@ -34,9 +34,9 @@ public class MppParserService {
     public Map<String, SheetRows> parseMppFile(MultipartFile file) throws Exception {
         String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "Project_Schedule.mpp";
         String tabName = originalName
-                .replaceAll("(?i)\.(mpp|xml)$", "")
-                .replaceAll("^\$+\s*", "")
-                .replaceAll("[\\/?*\[\]:]", " ")
+                .replaceAll("(?i)\\.(mpp|xml)$", "")
+                .replaceAll("^\\$+\\s*", "")
+                .replaceAll("[\\\\/?*\\[\\]:]", " ")
                 .trim();
         if (tabName.isEmpty()) {
             tabName = "MS Project Schedule";
