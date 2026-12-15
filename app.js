@@ -6999,13 +6999,17 @@ async function publishPortalStateToCloud(publisherName) {
         deletedSheets: state.deletedSheets || [],
         cbeLogoDataUrl: safeLogo
       }
-    ],
-    [MILESTONE_TRACKER_KEY]: [state.milestoneTracker]
+    ]
   };
+  const firestoreSafeSheets = {};
+  Object.entries(sheetsWithMeta).forEach(([k, v]) => {
+    if (/^__.*__$/.test(String(k || ""))) return;
+    firestoreSafeSheets[k] = v;
+  });
   return await publishWorkbookToFirestore(
     {
       ...state,
-      sheets: sheetsWithMeta
+      sheets: firestoreSafeSheets
     },
     publisherName
   );
