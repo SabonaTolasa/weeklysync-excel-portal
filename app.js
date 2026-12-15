@@ -20,6 +20,18 @@ const INITIAL_USERS = [
   }
 ];
 let _stateInitialized = false;
+// Canonical 7 CBS scopes shared across Status Slides, Main Excel scope detection, and Analytics charts
+const CBS_CANONICAL_SCOPES = [
+  { code: "1.1.1", slideScope: "Transact Main", mainTitle: "Transact Main", chartShort: "1.1.1 Transact Main", prefixRx: /^1\.1\.1\b/i, matchRegex: /^1\.1\.1\b|transact\s*main/i },
+  { code: "1.1.2", slideScope: "Transact Subs", mainTitle: "Transact Subsidiaries", chartShort: "1.1.2 Transact Subs", prefixRx: /^1\.1\.2\b/i, matchRegex: /^1\.1\.2\b|transact\s*sub/i },
+  { code: "1.2.1", slideScope: "AC to AA", mainTitle: "AC to AA Conversion & Migration", chartShort: "1.2.1 AC to AA", prefixRx: /^1\.2\.1\b/i, matchRegex: /^1\.2\.1\b|ac\s*(?:to|->|-)\s*aa/i },
+  { code: "1.2.2", slideScope: "MM to AD", mainTitle: "MM to AD Data Migration & Extraction", chartShort: "1.2.2 MM to AD", prefixRx: /^1\.2\.2\b/i, matchRegex: /^1\.2\.2\b|mm\s*(?:to|->|-)\s*ad/i },
+  { code: "1.3",   slideScope: "TPH", mainTitle: "Temenos Payment Hub (TPH) Implementation", chartShort: "1.3 TPH", prefixRx: /^1\.3\b/i, matchRegex: /^1\.3\b|\btph\b|payment\s*hub/i },
+  { code: "1.4.1", slideScope: "OCP Main", mainTitle: "OCP Main", chartShort: "1.4.1 OCP Main", prefixRx: /^1\.4\.1\b/i, matchRegex: /^1\.4\.1\b|ocp\s*main/i },
+  { code: "1.4.2", slideScope: "OCP Subs", mainTitle: "OCP Subsidiaries", chartShort: "1.4.2 OCP Subs", prefixRx: /^1\.4\.2\b/i, matchRegex: /^1\.4\.2\b|ocp\s*sub/i }
+];
+const DEFAULT_CBS_SLIDE_SCOPES = CBS_CANONICAL_SCOPES.map((s) => s.slideScope);
+
 function getDefaultProjectSlides() {
   return [
     {
@@ -38,21 +50,10 @@ function getDefaultProjectSlides() {
       planColWeight: "Plan (Weight) %",
       planColActual: "Actual %",
       planColRemark: "Deviation %",
-      weeklyActivities: [
-        "Environment preparation for subsidiaries and Transact Main",
-        "Validate the prepared environment by INLAKS team"
-      ],
       plannedActivities: [
-        { activity: "Project Initiation", weight: "0.31", actual: "0.31", remark: "0.00" },
-        { activity: "Familiarization Training", weight: "0.33", actual: "0.33", remark: "0.00" },
-        { activity: "Test Design", weight: "0.35", actual: "0.35", remark: "0.00" },
-        { activity: "Environment Preparation", weight: "0.28", actual: "0.14", remark: "0.14" },
-        { activity: "Technical Upgrade from T24 version R17 to R26 (Iteration 1)", weight: "6.19", actual: "1.03", remark: "5.16" }
+        { activity: "Project Initiation", weight: "0.31", actual: "0.31", remark: "0.00" }
       ],
-      issueLog: [
-        { issue: "Database resource availability challenges for Transact Main, LIVEDB and RODB", date: "Nov 16, 2026", owner: "CBE DBA / Infra", status: "In progress" }
-      ],
-      nextWeekPlan: ["Transact Main Environment preparation (Schedule variance: 12 days behind plan)"],
+      nextWeekPlan: ["Transact Main Environment preparation"],
       reasonForDeviation: ["Database resource availability challenges for Transact Main, LIVEDB and RODB"],
       escalations: ["Database resource provisioning for LIVEDB and RODB"],
       keyBlockers: ["Database resource availability challenges for Transact Main, LIVEDB and RODB"],
@@ -64,274 +65,9 @@ function getDefaultProjectSlides() {
         weeklyActual: "1 %",
         weeklyDeviation: "-1 %"
       }
-    },
-    {
-      id: "cicd",
-      projectName: "Continuous Integration/Continuous Deployment (CICD)",
-      vendorLine: "Vendor: CloudBees International SA and Kvaliteta Systems and Solution FZC | Partner: Copycat | PM: Muluneh Seid",
-      weekPeriod: "Weekly Nov 9 to Nov 14, 2026",
-      contractSigned: "27 Jul 2026",
-      kickOff: "5 Aug 2026",
-      statusBanner: "OVERALL: Green",
-      contractDetails: "Contract Period: 6 months (Aug 05, 2026 to Feb 05, 2027) | Value: USD 745,000.00",
-      weeklyActivities: [
-        "Complete the integration of all CI/CD toolchain components",
-        "Conduct comprehensive end-to-end UAT testing and address identified issues"
-      ],
-      plannedActivities: [
-        { activity: "SCA & SAST INTEGRATION", weight: "2", actual: "1", remark: "IN PROGRESS" },
-        { activity: "PMS", weight: "1", actual: "0.5", remark: "IN PROGRESS" }
-      ],
-      issueLog: [
-        { issue: "Network connectivity restrictions", date: "12/11/2026", owner: "IS Security (Muse)", status: "In Progress" }
-      ],
-      nextWeekPlan: ["Ensure production readiness for deployment"],
-      reasonForDeviation: ["Network connectivity restrictions affecting tool integration and testing"],
-      escalations: ["Infrastructure and security dependencies impacting end-to-end UAT"],
-      keyBlockers: ["Network connectivity restrictions affecting tool integration and testing"],
-      kpis: {
-        cumPlan: "33.53%",
-        cumActual: "33.53%",
-        cumDeviation: "00 %",
-        weeklyPlan: "3 %",
-        weeklyActual: "1.5 %",
-        weeklyDeviation: "-1.5 %"
-      }
-    },
-    {
-      id: "siebel-crm",
-      projectName: "Oracle Siebel CRM Upgrade",
-      vendorLine: "Vendor: Oracle | PM: Belayneh Merhay",
-      weekPeriod: "Weekly Nov 9 to Nov 14, 2026",
-      contractSigned: "AUG 29, 2026",
-      kickOff: "OCT 7, 2026",
-      statusBanner: "DELAYED",
-      contractDetails: "Contract Period: 12 months (Aug 31, 2026 to Aug 30, 2027) | Value: USD 2,281,116.37",
-      weeklyActivities: [
-        "Finish DEV and SIT handover; start Siebel 26.x install by 17 Nov",
-        "Group 1 technical admin training, 16 to 20 Nov (10 people)",
-        "Oracle sizing document; start DB 12c to 19c readiness (1.2.2)"
-      ],
-      plannedActivities: [
-        { activity: "1.1.5 VPN, PAM and server access", weight: "0.35%", actual: "0.35%", remark: "Resolved" },
-        { activity: "1.1.17 Sizing inputs to Oracle", weight: "1.06%", actual: "1.06%", remark: "Inputs sent" },
-        { activity: "1.1.13 Legacy repository encryption (CBE-029)", weight: "0.21%", actual: "0.21%", remark: "Completed" },
-        { activity: "1.1.10, 1.2.1, 1.3.1 DEV and SIT handover", weight: "2.02%", actual: "1.00%", remark: "In progress" }
-      ],
-      issueLog: [
-        { issue: "Siebel DEV readiness (3 TB migration)", date: "2 Nov", owner: "CBE IT / DBA; Amare", status: "Open: 3 working days" },
-        { issue: "Email reception (project mailbox)", date: "10 Nov", owner: "CBE mail support", status: "Open: fix due 16 Nov" },
-        { issue: "Oracle invoice 280030666 overdue", date: "30 Oct", owner: "CBE Finance", status: "Open: payment pending" }
-      ],
-      nextWeekPlan: ["DEV readiness: 3 more working days (to 17 Nov)", "Siebel 26.x installation (waits on DEV)"],
-      reasonForDeviation: ["DEV environment not ready: 3 TB migration still under way"],
-      escalations: ["Release (CBE-030) and cutover (CBE-020) decisions still open"],
-      keyBlockers: ["DEV environment not ready: 3 TB migration still under way"],
-      kpis: {
-        cumPlan: "8.5 %",
-        cumActual: "3.4 %",
-        cumDeviation: "-5.1 %",
-        weeklyPlan: "2.0 %",
-        weeklyActual: "0.0 %",
-        weeklyDeviation: "-2.0 %"
-      }
-    },
-    {
-      id: "cx-feedback",
-      projectName: "CX Feedback",
-      vendorLine: "Vendor: Xebo.ai | PM: Getasew Mequanint",
-      weekPeriod: "Weekly Nov 9 to Nov 14, 2026",
-      contractSigned: "Jan 05, 2026",
-      kickOff: "Feb 04, 2026",
-      statusBanner: "DELAYED",
-      contractDetails: "Contract Period: 9 MONTHS (04 Feb To Nov 04, 2026 / Extended to 4 Feb 2027) | Value: USD 359,935.00",
-      weeklyActivities: [
-        "CBE-Next Integration UAT of MVP-2",
-        "Customization of MVP-3 & Develop and Implement Phase 2"
-      ],
-      plannedActivities: [
-        { activity: "Conduct UAT for social listing module", weight: "1%", actual: "1%", remark: "COMPLETED" },
-        { activity: "Prepare ticketing model BRD", weight: "1%", actual: "0%", remark: "In progress" }
-      ],
-      issueLog: [
-        { issue: "Delay on connectivity request", date: "11 Nov 2026", owner: "Security team", status: "Closed" },
-        { issue: "CBE Next integration method not accepted by DF team", date: "July 2, 2026", owner: "DF", status: "Blocked" }
-      ],
-      nextWeekPlan: ["CBE-Next Integration", "GPU Infrastructure and LLM Development"],
-      reasonForDeviation: ["Vendor unresponsive and limited engagement following project kick-off"],
-      escalations: ["CBE-Next Integration alignment with DF team"],
-      keyBlockers: ["Delays in GPU infrastructure readiness"],
-      kpiRows: [
-        { planLabel: "CUMULATIVE PLAN", planVal: "100 %", actualLabel: "CUMULATIVE ACTUAL", actualVal: "75 %", devLabel: "DEVIATION", devVal: "25 %" },
-        { planLabel: "YTD PLAN", planVal: "53.89%", actualLabel: "YTD ACTUAL", actualVal: "28.89%", devLabel: "DEVIATION", devVal: "25 %" },
-        { planLabel: "WEEKLY PLAN", planVal: "1%", actualLabel: "WEEKLY ACTUAL", actualVal: "1%", devLabel: "DEVIATION", devVal: "0 %" }
-      ],
-      kpis: {
-        cumPlan: "100 %",
-        cumActual: "75 %",
-        cumDeviation: "25 %",
-        weeklyPlan: "1%",
-        weeklyActual: "1%",
-        weeklyDeviation: "0 %"
-      }
-    },
-    {
-      id: "datalake-solution",
-      projectName: "DataLake House - Solution",
-      vendorLine: "Vendor: Cloudera | Implementer: Raras Technologies | PM: Romhay Haile",
-      weekPeriod: "Weekly Nov 9 to Nov 14, 2026",
-      contractSigned: "June 26, 2026",
-      kickOff: "AUG 10, 2026",
-      statusBanner: "ON TRACK (+0.38% AHEAD)",
-      contractDetails: "Contract Period: 12 months (Aug 3, 2026 to Jun 18, 2027) | Value: 2,157.8 M ETB (39.1 M paid, 1.8%)",
-      weeklyActivities: [
-        "Finish Kerberos & Ranger (Dev, Prod), due 13 Nov",
-        "LDAP/AD (Prod); Security, Streaming, CDF, ECS, CAI config, 16-17 Nov",
-        "Start MS3: Draft SRS and UAT plan, 16 Nov"
-      ],
-      plannedActivities: [
-        { activity: "Install CM & Deploy CDP Base (Dev, Prod)", weight: "1.00%", actual: "1.00%", remark: "COMPLETED" },
-        { activity: "Configure Kerberos, Ranger (Dev, Prod)", weight: "1.00%", actual: "0.75%", remark: "ON TRACK" },
-        { activity: "Configure LDAP/AD Integration (Dev)", weight: "0.50%", actual: "0.75%", remark: "AHEAD" }
-      ],
-      issueLog: [
-        { issue: "Licence entitlement (CCU/DUM) vs BOM and procured storage", date: "04-Nov-26", owner: "Raras / Cloudera", status: "OPEN" },
-        { issue: "Licence activation: admin portal access pending", date: "29-Oct-26", owner: "Raras / Cloudera", status: "OPEN" }
-      ],
-      nextWeekPlan: ["Ranger policies, encryption zones, Atlas governance (17-19 Nov)", "Integration Workshop (16 Nov)"],
-      reasonForDeviation: ["+0.38% ahead: Dev LDAP/AD integration started early (75% vs 0% planned)"],
-      escalations: ["Cloudera Sales: confirm licence entitlement vs procured storage and activate"],
-      keyBlockers: ["License admin portal access pending until activation"],
-      kpis: {
-        cumPlan: "10.96 %",
-        cumActual: "11.34 %",
-        cumDeviation: "+0.38 %",
-        weeklyPlan: "1.75 %",
-        weeklyActual: "2.13 %",
-        weeklyDeviation: "+0.38 %"
-      }
-    },
-    {
-      id: "datalake-hardware",
-      projectName: "DataLake House - Hardware",
-      vendorLine: "Vendor: Dell | Implementer: Toosharp Engineering PLC | PM: Romhay Haile",
-      weekPeriod: "Weekly Nov 9 to Nov 14, 2026",
-      contractSigned: "JULY 07, 2026",
-      kickOff: "AUG 14, 2026",
-      statusBanner: "DELAYED",
-      contractDetails: "Contract Period: 4 Months (Jul 7, 2026 to Nov 6, 2026 / Extended to Dec 19, 2026) | Value: ETB 427,506,048.45",
-      weeklyActivities: [
-        "Integration, SAT & UAT handover, Prod & Dev (backlog)",
-        "Integration, SAT & UAT handover, DR (backlog)",
-        "Agree committed handover dates with vendor"
-      ],
-      plannedActivities: [
-        { activity: "Milestones completed (10 of 13)", weight: "90.59%", actual: "90.59%", remark: "COMPLETED" },
-        { activity: "Integration, SAT, UAT Handover (Prod, Dev)", weight: "5.00%", actual: "0%", remark: "OVERDUE" },
-        { activity: "Integration, SAT, UAT Handover (DR)", weight: "3.41%", actual: "0%", remark: "OVERDUE" },
-        { activity: "Project Closure & Sign-off", weight: "1.00%", actual: "0%", remark: "OVERDUE" }
-      ],
-      issueLog: [
-        { issue: "Integration, SAT, UAT handover (Prod, Dev) not done", date: "30-Oct-26", owner: "Too Sharp Eng.", status: "OVERDUE" },
-        { issue: "Integration, SAT, UAT handover (DR) not done", date: "31-Oct-26", owner: "Too Sharp Eng.", status: "OVERDUE" }
-      ],
-      nextWeekPlan: ["Project closure & sign-off (backlog)", "Complete dark fiber link installation"],
-      reasonForDeviation: ["Dark fiber link installation runs past 4 Nov; earlier Prod/Dev and DR power-up slips"],
-      escalations: ["Vendor handover commitment and dark fiber completion"],
-      keyBlockers: ["Dark fiber link installation and security clearance"],
-      kpis: {
-        cumPlan: "100.00 %",
-        cumActual: "90.59 %",
-        cumDeviation: "-9.41 %",
-        weeklyPlan: "0.00 %",
-        weeklyActual: "0.00 %",
-        weeklyDeviation: "0.00 %"
-      }
-    },
-    {
-      id: "kmt",
-      projectName: "Knowledge Management Tool",
-      vendorLine: "Vendor: Inspur with AWO Trading | PM: Tigist Chane",
-      weekPeriod: "Weekly Nov 9 to Nov 14, 2026",
-      contractSigned: "MAY 2026",
-      kickOff: "JUNE 2, 2026",
-      statusBanner: "DELAYED",
-      contractDetails: "Contract Period: 12 months (May 23, 2026 to May 22, 2027) | Value: USD 1,689,516.00",
-      weeklyActivities: [
-        "DB team completes DB installation; vendor stabilizes production and DR",
-        "Vendor completes (8) integrations; CBE continuous integration tests",
-        "Complete CV2 E2E testing and finalize UAT test cases"
-      ],
-      plannedActivities: [
-        { activity: "DB/FILE SERVER SEGREGATION", weight: "-", actual: "-", remark: "COMPLETED" },
-        { activity: "CV2 RELEASE AND TESTING", weight: "10 %", actual: "10 %", remark: "IN TEST" },
-        { activity: "3RD PARTY INTEGRATION", weight: "11 %", actual: "4 %", remark: "ONGOING" },
-        { activity: "INTERNAL E2E TESTING", weight: "5 %", actual: "1 %", remark: "ONGOING" },
-        { activity: "UAT TEST CASE PREPARATION", weight: "2 %", actual: "1 %", remark: "IN REVIEW" }
-      ],
-      issueLog: [
-        { issue: "DB/FILE SERVER SEGREGATION", date: "OCT 28, 2026", owner: "KMT TEAM", status: "IN PROGRESS" },
-        { issue: "HLD & LLD NOT COMPLETED", date: "OCT 20, 2026", owner: "INSPUR / CBE", status: "OPEN" },
-        { issue: "DLS AND EDRMS INTEGRATION DELAYED", date: "NOV 02, 2026", owner: "EDRMS TEAM", status: "IN PROGRESS" }
-      ],
-      nextWeekPlan: ["Complete CV2 E2E testing and fix issues for UAT readiness"],
-      reasonForDeviation: ["Integration behind plan: endpoints and HLD/LLD approvals pending"],
-      escalations: ["Vendor on-site resource engagement and KMS-side endpoints"],
-      keyBlockers: ["KMS-side endpoints needed for CBE integration tests"],
-      kpis: {
-        cumPlan: "72 %",
-        cumActual: "64.5 %",
-        cumDeviation: "-7.5 %",
-        weeklyPlan: "7 %",
-        weeklyActual: "3.0 %",
-        weeklyDeviation: "-4 %"
-      }
-    },
-    {
-      id: "sca-sast",
-      projectName: "SCA/SAST",
-      vendorLine: "Vendor: I Solution Associates Ltd | PM: Samsom Berhane",
-      weekPeriod: "WEEK 06 TO 12 NOVEMBER 2026",
-      contractSigned: "Sept 21, 2026",
-      kickOff: "Oct 06, 2026",
-      statusBanner: "OVERALL: Green",
-      contractDetails: "Contract Period: 6 months (21 Sep 2026 - 21 Mar 2027) | Value: USD 1,140,420.20",
-      weeklyActivities: [
-        "IAM SSO integration & testing completed on UAT Env't",
-        "Sample project SAST scan done on UAT env't",
-        "Production Deployment architecture shared to security architecture team for approval"
-      ],
-      plannedActivities: [
-        { activity: "IAM SSO integration & testing completed on UAT Env't", weight: "2", actual: "2", remark: "COMPLETED" }
-      ],
-      issueLog: [
-        { issue: "SAST manager web portal loading issue", date: "11/02/2026", owner: "Vendor", status: "Resolved" },
-        { issue: "SAST manager direct internet connectivity", date: "11/09/2026", owner: "CBE", status: "In progress (proxy)" }
-      ],
-      nextWeekPlan: ["Production deployment architecture approval and rollout"],
-      reasonForDeviation: ["On schedule"],
-      escalations: ["None"],
-      keyBlockers: ["Proxy configuration for SAST manager internet connectivity"],
-      kpis: {
-        cumPlan: "36 %",
-        cumActual: "36 %",
-        cumDeviation: "00 %",
-        weeklyPlan: "2 %",
-        weeklyActual: "2 %",
-        weeklyDeviation: "00 %"
-      }
     }
   ];
 }
-const DEFAULT_CBS_SLIDE_SCOPES = [
-  "Transact Main",
-  "Transact Subs",
-  "AC to AA",
-  "MM to AD",
-  "TPH",
-  "OCP Main",
-  "OCP Subs"
-];
 function getCustomSlideScopes() {
   try {
     const saved = JSON.parse(localStorage.getItem("weeklysync_custom_slide_scopes") || "[]");
@@ -391,7 +127,7 @@ function getSlideScopesList() {
   if (!_stateInitialized) return getDefaultScopeListFallback();
   return canCurrentUserEdit() ? getDraftSlideScopesList() : getPublishedSlideScopesList();
 }
-function saveDraftSlideScopesList(list) {
+function dedupeScopeNames(list) {
   const cleanList = [];
   const seen = new Set();
   (list || []).forEach((s) => {
@@ -401,19 +137,15 @@ function saveDraftSlideScopesList(list) {
       cleanList.push(t);
     }
   });
+  return cleanList;
+}
+function saveDraftSlideScopesList(list) {
+  const cleanList = dedupeScopeNames(list);
   state.draftSlideScopesList = cleanList;
   localStorage.setItem("weeklysync_draft_slide_scopes_list", JSON.stringify(cleanList));
 }
 function savePublishedSlideScopesList(list) {
-  const cleanList = [];
-  const seen = new Set();
-  (list || []).forEach((s) => {
-    const t = String(s || "").trim();
-    if (t && !seen.has(t.toLowerCase())) {
-      seen.add(t.toLowerCase());
-      cleanList.push(t);
-    }
-  });
+  const cleanList = dedupeScopeNames(list);
   state.publishedSlideScopesList = cleanList;
   localStorage.setItem("weeklysync_published_slide_scopes_list", JSON.stringify(cleanList));
   localStorage.setItem("weeklysync_slide_scopes_list", JSON.stringify(cleanList));
@@ -502,6 +234,21 @@ function getSlideScopeName(p) {
 function getUniqueSlideScopes(slidesList, includePredefined = true) {
   return getAllowedSlideScopes();
 }
+function recomputePlannedActivitiesDeviation(slideObj) {
+  if (!slideObj || !Array.isArray(slideObj.plannedActivities)) return;
+  slideObj.plannedActivities.forEach((row) => {
+    if (!row || typeof row !== "object") return;
+    const wStr = String(row.weight ?? "").trim();
+    const aStr = String(row.actual ?? "").trim();
+    if (wStr !== "" && aStr !== "") {
+      const wNum = parseFloat(wStr.replace(/[^0-9.-]/g, ""));
+      const aNum = parseFloat(aStr.replace(/[^0-9.-]/g, ""));
+      if (!isNaN(wNum) && !isNaN(aNum)) {
+        row.remark = (wNum - aNum).toFixed(2);
+      }
+    }
+  });
+}
 function normalizeProjectSlide(p) {
   if (!p) return p;
   if (!p.scopeName) {
@@ -588,20 +335,7 @@ function normalizeProjectSlide(p) {
       };
     });
   }
-  if (Array.isArray(p.plannedActivities)) {
-    p.plannedActivities.forEach((row) => {
-      if (!row || typeof row !== "object") return;
-      const wStr = String(row.weight ?? "").trim();
-      const aStr = String(row.actual ?? "").trim();
-      if (wStr !== "" && aStr !== "") {
-        const wNum = parseFloat(wStr.replace(/[^0-9.-]/g, ""));
-        const aNum = parseFloat(aStr.replace(/[^0-9.-]/g, ""));
-        if (!isNaN(wNum) && !isNaN(aNum)) {
-          row.remark = (wNum - aNum).toFixed(2);
-        }
-      }
-    });
-  }
+  recomputePlannedActivitiesDeviation(p);
   syncSlideKpisSummaryFromRows(p);
   return p;
 }
@@ -952,24 +686,16 @@ function getDefaultMilestoneTrackerData() {
         id: "scope-main-bank",
         title: "Transact Main",
         milestones: [
-          { sno: 1, name: "Project Initiation", durationDays: 5, activities: 9, start: "2026-10-16", finish: "2026-10-22", finishSoFar: "2026-10-22", today: "2026-10-22" },
-          { sno: 2, name: "Familiarization Training", durationDays: 12, activities: 4, start: "2026-10-23", finish: "2026-11-09", finishSoFar: "2026-11-09", today: "2026-11-09" },
-          { sno: 3, name: "Test Design", durationDays: 10, activities: 5, start: "2026-10-23", finish: "2026-11-05", finishSoFar: "2026-11-05", today: "2026-11-05" },
-          { sno: 4, name: "Environment Preparation", durationDays: 10, activities: 4, start: "2026-10-23", finish: "2026-11-05", finishSoFar: "2026-11-05", today: "2026-11-05", actualDayOverride: 5 },
-          { sno: 5, name: "Technical Upgrade from T24 version R17 to R26 (Iteration 1)", durationDays: 45, activities: 37, start: "2026-11-06", finish: "2027-01-07", finishSoFar: "2026-11-27", today: "2026-11-27", actualDayOverride: 0 }
-        ]
-      },
-      {
-        id: "scope-subsidiary-bank",
-        title: "Transact Subsidiaries",
-        milestones: [
-          { sno: 1, name: "Project Initiation", durationDays: 10, activities: 9, start: "2026-10-16", finish: "2026-10-29", finishSoFar: "2026-10-29", today: "2026-10-29" },
-          { sno: 2, name: "Monthly Program Management", durationDays: 100, activities: 6, start: "2026-10-30", finish: "2027-03-18", finishSoFar: "2026-11-27", today: "2026-11-27" },
-          { sno: 3, name: "Familiarization Training", durationDays: 25, activities: 4, start: "2026-10-30", finish: "2026-12-03", finishSoFar: "2026-11-27", today: "2026-12-03" },
-          { sno: 4, name: "Environment Preparation", durationDays: 15, activities: 1, start: "2026-10-30", finish: "2026-11-19", finishSoFar: "2026-11-19", today: "2026-11-19" },
-          { sno: 5, name: "Test Design", durationDays: 20, activities: 5, start: "2026-10-30", finish: "2026-11-26", finishSoFar: "2026-11-26", today: "2026-11-26" },
-          { sno: 6, name: "Environment Refresh", durationDays: 20, activities: 4, start: "2026-10-16", finish: "2026-11-12", finishSoFar: "2026-11-12", today: "2026-11-12" },
-          { sno: 7, name: "Technical Upgrade from T24 version R16 to R26 (Iteration 1)", durationDays: 30, activities: 37, start: "2026-11-20", finish: "2026-12-31", finishSoFar: "2026-11-27", today: "2026-11-25" }
+          {
+            sno: 1,
+            name: "Project Initiation",
+            durationDays: 5,
+            activities: 9,
+            start: "2026-10-16",
+            finish: "2026-10-22",
+            finishSoFar: "2026-10-22",
+            today: "2026-10-22"
+          }
         ]
       }
     ]
@@ -1392,20 +1118,12 @@ function getMainExcelScopesAndMilestones(options = {}) {
       }
     });
   } else if (mode === "seven") {
-    const strictCodePrefixes = [
-      { code: "1.1.1", prefixRx: /^1\.1\.1\b/i, defaultTitle: "Transact Main" },
-      { code: "1.1.2", prefixRx: /^1\.1\.2\b/i, defaultTitle: "Transact Subsidiaries" },
-      { code: "1.2.1", prefixRx: /^1\.2\.1\b/i, defaultTitle: "AC to AA Conversion & Migration" },
-      { code: "1.2.2", prefixRx: /^1\.2\.2\b/i, defaultTitle: "MM to AD Data Migration & Extraction" },
-      { code: "1.3", prefixRx: /^1\.3\b/i, defaultTitle: "Temenos Payment Hub (TPH) Implementation" },
-      { code: "1.4.1", prefixRx: /^1\.4\.1\b/i, defaultTitle: "OCP Main" },
-      { code: "1.4.2", prefixRx: /^1\.4\.2\b/i, defaultTitle: "OCP Subsidiaries" }
-    ];
-    strictCodePrefixes.forEach((scMeta, idx) => {
-      const fallbackRx = MAIN_EXCEL_SEVEN_SCOPES[idx]?.matchRegex;
-      const hit = wbsNodes.find((n) => scMeta.prefixRx.test(String(n.row?.[n.taskCol] || "").trim())) || (fallbackRx ? wbsNodes.find((n) => fallbackRx.test(String(n.row?.[n.taskCol] || "").trim())) : null);
+    CBS_CANONICAL_SCOPES.forEach((scMeta) => {
+      const hit =
+        wbsNodes.find((n) => scMeta.prefixRx.test(String(n.row?.[n.taskCol] || "").trim())) ||
+        wbsNodes.find((n) => scMeta.matchRegex.test(String(n.row?.[n.taskCol] || "").trim()));
       if (hit) {
-        const scObj = resolveNodeWithFirstChildOption(hit, firstChildAsScope ? "" : scMeta.defaultTitle);
+        const scObj = resolveNodeWithFirstChildOption(hit, firstChildAsScope ? "" : scMeta.mainTitle);
         if (scObj && !seenScopeIdx.has(scObj.index)) { seenScopeIdx.add(scObj.index); scopeCandidates.push({ ...scObj, code: scMeta.code }); }
       }
     });
@@ -3275,11 +2993,6 @@ function injectProjectStatusSlideSection() {
     </a>
   `;
   navUl.insertBefore(li, navUl.children[1] || null);
-  if (!window.JSZip) {
-    const s = document.createElement("script");
-    s.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
-    document.head.appendChild(s);
-  }
   const sec = document.createElement("section");
   sec.id = "projectSlidesSection";
   sec.className = "portal-view d-none";
@@ -3554,30 +3267,28 @@ async function parseUploadedPptxSlides(file) {
     const statusBanner =
       allFlatLines.find((l) => /^(on track|delayed|overall:\s*green|at risk)/i.test(l)) || "On track";
     let plannedActivities = [];
-    let issueLog = [];
-    tables.forEach((tbl) => {
+    const extraTables = [];
+    tables.forEach((tbl, tIdx) => {
       const headerStr = (tbl[0] || []).join(" ").toLowerCase();
-      if (/weight|actual|remark|planned/i.test(headerStr)) {
+      if (plannedActivities.length === 0 && /weight|actual|remark|planned|deviation/i.test(headerStr)) {
         plannedActivities = tbl.slice(1).map((r) => ({
           activity: r[0] || "-",
           weight: r[1] || "-",
           actual: r[2] || "-",
-          remark: r[3] || "In progress"
+          remark: r[3] || "0.00"
         }));
-      } else if (/issue|date|responsible|status/i.test(headerStr)) {
-        issueLog = tbl.slice(1).map((r) => ({
-          issue: r[0] || "-",
-          date: r[1] || "-",
-          owner: r[2] || "-",
-          status: r[3] || "Open"
-        }));
+      } else if (tbl.length > 0) {
+        extraTables.push({
+          id: `etbl-imp-${Date.now()}-${i}-${tIdx}`,
+          title: `IMPORTED TABLE ${extraTables.length + 1}`,
+          headers: tbl[0].map((h, cIdx) => h || `Column ${cIdx + 1}`),
+          _orderPos: extraTables.length + 1,
+          rows: tbl.slice(1).length > 0 ? tbl.slice(1) : [tbl[0].map(() => "")]
+        });
       }
     });
     if (plannedActivities.length === 0) {
       plannedActivities = [{ activity: "No planned activities listed", weight: "-", actual: "-", remark: "-" }];
-    }
-    if (issueLog.length === 0) {
-      issueLog = [{ issue: "No issues reported", date: "-", owner: "-", status: "-" }];
     }
     const headingGuard = /^(issue log|weekly activities|planned activities|next week plan|reason for deviation|escalations|key blockers|cumulative|weekly plan|weekly actual|deviation)/i;
     const splitBulletItems = (rawList) => {
@@ -3600,13 +3311,6 @@ async function parseUploadedPptxSlides(file) {
       return fallback;
     };
     const nextWeekPlan = extractSectionBullets(/next week plan/i, ["Continue planned milestones"]);
-    const rawWeeklyActs = extractSectionBullets(/weekly activities/i, []);
-    const weeklyActivities =
-      rawWeeklyActs.length > 0
-        ? rawWeeklyActs
-        : nextWeekPlan.length > 0
-        ? [...nextWeekPlan]
-        : ["Review weekly activities"];
     const reasonForDeviation = extractSectionBullets(/reason for deviation/i, ["See deviation notes"]);
     const escalations = extractSectionBullets(/escalations/i, ["None"]);
     const keyBlockers = extractSectionBullets(/key blockers|challenges/i, ["None"]);
@@ -3661,9 +3365,8 @@ async function parseUploadedPptxSlides(file) {
       kickSubNote,
       statusBanner,
       contractDetails,
-      weeklyActivities,
       plannedActivities,
-      issueLog,
+      extraTables,
       nextWeekPlan,
       reasonForDeviation,
       escalations,
@@ -3847,9 +3550,7 @@ function openAddScopedSlideModal() {
           kickSubNote: templateSlide?.kickSubNote || "FORMAL PROJECT KICK-OFF HELD",
           statusBanner: templateSlide?.statusBanner || "On track",
           contractDetails: templateSlide?.contractDetails || "Contract Period: TBD | Value: TBD",
-          weeklyActivities: ["Enter weekly activity..."],
           plannedActivities: [{ activity: "Milestone 1", weight: "10%", actual: "0%", remark: "In progress" }],
-          issueLog: [{ issue: "No issues logged", date: "-", owner: "-", status: "Open" }],
           nextWeekPlan: ["Enter next week plan..."],
           reasonForDeviation: ["On schedule"],
           escalations: ["None"],
@@ -3969,20 +3670,7 @@ function renderProjectSlideDeck() {
   }
   const p = normalizeProjectSlide(slidesList[state.activeProjectIndex] || slidesList[0]);
   if (!p) return;
-  if (Array.isArray(p.plannedActivities)) {
-    p.plannedActivities.forEach((row) => {
-      if (!row || typeof row !== "object") return;
-      const wStr = String(row.weight ?? "").trim();
-      const aStr = String(row.actual ?? "").trim();
-      if (wStr !== "" && aStr !== "") {
-        const wNum = parseFloat(wStr.replace(/[^0-9.-]/g, ""));
-        const aNum = parseFloat(aStr.replace(/[^0-9.-]/g, ""));
-        if (!isNaN(wNum) && !isNaN(aNum)) {
-          row.remark = (wNum - aNum).toFixed(2);
-        }
-      }
-    });
-  }
+  recomputePlannedActivitiesDeviation(p);
   const currentScopeName = getSlideScopeName(p);
   const pagesInCurrentScope = slidesList.filter((s) => getSlideScopeName(s) === currentScopeName);
   const pageNumInScope = Math.max(1, pagesInCurrentScope.indexOf(p) + 1);
@@ -3991,10 +3679,6 @@ function renderProjectSlideDeck() {
   const paddedPlanned = [...p.plannedActivities];
   while (paddedPlanned.length < 4) {
     paddedPlanned.push({ activity: "", weight: "", actual: "", remark: "", _empty: true });
-  }
-  const paddedIssues = [...p.issueLog];
-  while (paddedIssues.length < 4) {
-    paddedIssues.push({ issue: "", date: "", owner: "", status: "", _empty: true });
   }
   const hasMultiRowDev = p.kpiRows.filter((r) => r.devVal).length > 1;
   canvasEl.innerHTML = `
@@ -4478,19 +4162,6 @@ function renderProjectSlideDeck() {
         }
       });
     });
-    canvasEl.querySelectorAll("[data-iss-idx]").forEach((el) => {
-      el.contentEditable = "true";
-      el.addEventListener("blur", () => {
-        const idx = Number(el.dataset.issIdx);
-        while (p.issueLog.length <= idx) {
-          p.issueLog.push({ issue: "", date: "", owner: "", status: "" });
-        }
-        if (p.issueLog[idx][el.dataset.issKey] !== el.textContent.trim()) {
-          p.issueLog[idx][el.dataset.issKey] = el.textContent.trim();
-          markDraftModified();
-        }
-      });
-    });
     canvasEl.querySelectorAll("[data-krow-idx]").forEach((el) => {
       el.contentEditable = "true";
       const key = el.dataset.krowKey;
@@ -4564,13 +4235,6 @@ function renderProjectSlideDeck() {
         renderProjectSlideDeck();
       });
     });
-    canvasEl.querySelectorAll("[data-del-iss]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        p.issueLog.splice(Number(btn.dataset.delIss), 1);
-        saveSlideDraftLocally(true);
-        renderProjectSlideDeck();
-      });
-    });
     document.getElementById("addPlannedActBtn")?.addEventListener("click", () => {
       const activity = prompt("Planned Activity Name:");
       if (!activity || !activity.trim()) return;
@@ -4580,16 +4244,6 @@ function renderProjectSlideDeck() {
       const aNum = parseFloat(String(actual).replace(/[^0-9.-]/g, ""));
       const remark = (!isNaN(wNum) && !isNaN(aNum)) ? (wNum - aNum).toFixed(2) : "0.00";
       p.plannedActivities.push({ activity: activity.trim(), weight, actual, remark });
-      saveSlideDraftLocally(true);
-      renderProjectSlideDeck();
-    });
-    document.getElementById("addIssueRowBtn")?.addEventListener("click", () => {
-      const issue = prompt("Issue Description:");
-      if (!issue || !issue.trim()) return;
-      const date = prompt("Date Reported:", new Date().toLocaleDateString([], { month: "short", day: "2-digit", year: "numeric" })) || "";
-      const owner = prompt("Responsible Person:", "CBE Team") || "";
-      const status = prompt("Status (Open / In progress / Resolved):", "Open") || "Open";
-      p.issueLog.push({ issue: issue.trim(), date, owner, status });
       saveSlideDraftLocally(true);
       renderProjectSlideDeck();
     });
@@ -6709,7 +6363,7 @@ function openUserManagementModal() {
             <form id="createUserForm" class="row g-2 align-items-end">
               <div class="col-12 col-md-5">
                 <label class="form-label small text-muted fw-semibold mb-1">Full Name / Username</label>
-                <input type="text" id="newUsernameInput" class="form-control form-control-sm" placeholder="e.g. Habtamu Tassew or Netsi" required />
+                <input type="text" id="newUsernameInput" class="form-control form-control-sm" placeholder="username" required />
               </div>
               <div class="col-8 col-md-4">
                 <label class="form-label small text-muted fw-semibold mb-1">Assigned Role</label>
@@ -7247,28 +6901,8 @@ async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
       clearTimeout(timeoutId);
       if (res.status === 200) {
         const data = await res.json();
-        if (data) {
-          if (Array.isArray(data.usersRegistry) && data.usersRegistry.length > 0) {
-            const merged = data.usersRegistry.map((remU) => {
-              const localU = state.usersRegistry.find(
-                (l) => String(l.username || "").trim().toLowerCase() === String(remU.username || "").trim().toLowerCase()
-              );
-              if (localU && (localU.passwordUpdatedAt || 0) > (remU.passwordUpdatedAt || 0)) {
-                return { ...remU, password: localU.password, mustChangePassword: localU.mustChangePassword, passwordUpdatedAt: localU.passwordUpdatedAt };
-              }
-              return { ...remU };
-            });
-            state.usersRegistry.forEach((localU) => {
-              if (!merged.some((r) => String(r.username || "").trim().toLowerCase() === localU.username.trim().toLowerCase())) {
-                merged.push(localU);
-              }
-            });
-            state.usersRegistry = merged;
-            saveUsersRegistryLocal();
-          }
-          if ((data.sheets && Object.keys(data.sheets).length > 0) || data.milestoneTracker) {
-            applyRemoteWorkbook(data);
-          }
+        if (data && ((data.sheets && Object.keys(data.sheets).length > 0) || data.milestoneTracker || Array.isArray(data.usersRegistry))) {
+          applyRemoteWorkbook(data);
         }
         setSyncStatus("Synced", "text-bg-success");
         return true;
@@ -9206,7 +8840,7 @@ function bindEvents() {
       submitBtn.innerHTML = origBtnHtml;
     }
     if (!matchedUser) {
-      alert("Access Denied: Your username has not been created by the Admin yet (or Admin has not clicked 'Publish to Cloud' on desktop).");
+      alert("Access Denied: Your username has not been created by the Admin yet.");
       return;
     }
     if (enteredPass !== matchedUser.password) {
@@ -9876,15 +9510,12 @@ async function exportExactCbsWorkbookWithDropdowns() {
   }
   exportWorkbookToXlsx(cleanSheetsForFallback, filename);
 }
-const MAIN_EXCEL_SEVEN_SCOPES = [
-  { code: "1.1.1", label: "1.1.1 Transact Main", shortLabel: "1.1.1 Transact Main", matchRegex: /^1\.1\.1\b|transact\s*main/i },
-  { code: "1.1.2", label: "1.1.2 Transact Subsidiaries", shortLabel: "1.1.2 Transact Subs", matchRegex: /^1\.1\.2\b|transact\s*sub/i },
-  { code: "1.2.1", label: "1.2.1 AC to AA Conversion & Migration", shortLabel: "1.2.1 AC to AA", matchRegex: /^1\.2\.1\b|ac\s*(?:to|->|-)\s*aa/i },
-  { code: "1.2.2", label: "1.2.2 MM to AD Data Migration & Extraction", shortLabel: "1.2.2 MM to AD", matchRegex: /^1\.2\.2\b|mm\s*(?:to|->|-)\s*ad/i },
-  { code: "1.3", label: "1.3 Temenos Payment Hub (TPH) Implementation", shortLabel: "1.3 TPH", matchRegex: /^1\.3\b|\btph\b|payment\s*hub/i },
-  { code: "1.4.1", label: "1.4.1 OCP Main", shortLabel: "1.4.1 OCP Main", matchRegex: /^1\.4\.1\b|ocp\s*main/i },
-  { code: "1.4.2", label: "1.4.2 OCP Subsidiaries", shortLabel: "1.4.2 OCP Subs", matchRegex: /^1\.4\.2\b|ocp\s*sub/i }
-];
+const MAIN_EXCEL_SEVEN_SCOPES = CBS_CANONICAL_SCOPES.map((s) => ({
+  code: s.code,
+  label: `${s.code} ${s.mainTitle}`,
+  shortLabel: s.chartShort,
+  matchRegex: s.matchRegex
+}));
 function computeSevenScopesPlannedVsActual(wbsNodes) {
   const customTitles = getSelectedMainExcelScopeTitles();
   if (customTitles.length > 0) {
