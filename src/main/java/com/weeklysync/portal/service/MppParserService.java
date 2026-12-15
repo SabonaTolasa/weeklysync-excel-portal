@@ -7,17 +7,23 @@ import net.sf.mpxj.ProjectFile;
 import net.sf.mpxj.Task;
 import net.sf.mpxj.TimeUnit;
 import net.sf.mpxj.reader.UniversalProjectReader;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.InputStream;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class MppParserService {
@@ -28,9 +34,9 @@ public class MppParserService {
     public Map<String, SheetRows> parseMppFile(MultipartFile file) throws Exception {
         String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "Project_Schedule.mpp";
         String tabName = originalName
-                .replaceAll("(?i)\\.(mpp|xml)$", "")
-                .replaceAll("^\\$+\\s*", "")
-                .replaceAll("[\\\\/?*\\[\\]:]", " ")
+                .replaceAll("(?i)\.(mpp|xml)$", "")
+                .replaceAll("^\$+\s*", "")
+                .replaceAll("[\\/?*\[\]:]", " ")
                 .trim();
         if (tabName.isEmpty()) {
             tabName = "MS Project Schedule";
@@ -43,16 +49,44 @@ public class MppParserService {
         ProjectFile project;
         try (InputStream is = file.getInputStream()) {
             project = reader.read(is);
+        } catch (Exception ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Unable to read MS Project file '" + originalName + "': " + ex.getMessage(),
+                    ex
+            );
+        }
+
+        if (project == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Unrecognized or empty MS Project file: '" + originalName + "'."
+            );
+        }
+
+        // Collect tasks from flat list and traverse child hierarchy in case tasks are attached via childTasks
+        Set<Task> orderedTasks = new LinkedHashSet<>();
+        if (project.getTasks() != null) {
+            for (Task t : project.getTasks()) {
+                collectTaskTree(t, orderedTasks);
+            }
+        }
+        if (project.getChildTasks() != null) {
+            for (Task t : project.getChildTasks()) {
+                collectTaskTree(t, orderedTasks);
+            }
         }
 
         SheetRows rows = new SheetRows();
         LocalDate today = LocalDate.now();
+        List<Task> allCandidates = new ArrayList<>(orderedTasks);
 
-        for (Task task : project.getTasks()) {
+        for (Task task : allCandidates) {
             if (task == null) continue;
             Integer id = task.getID();
             String rawName = task.getName();
-            if ((id != null && id == 0) || rawName == null || rawName.isBlank()) {
+            // Skip project root summary row (ID 0) when child tasks exist, and skip blank separator rows
+            if ((id != null && id == 0 && allCandidates.size() > 1) || rawName == null || rawName.isBlank()) {
                 continue;
             }
 
@@ -82,9 +116,28 @@ public class MppParserService {
             rows.add(row);
         }
 
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "No named tasks found in '" + originalName + "' (raw tasks read: " + allCandidates.size() + "). Ensure the file is an unprotected MS Project (.mpp or MS Project .xml) file with task names."
+            );
+        }
+
         Map<String, SheetRows> result = new LinkedHashMap<>();
         result.put(tabName, rows);
         return result;
+    }
+
+    private void collectTaskTree(Task task, Set<Task> acc) {
+        if (task == null || !acc.add(task)) {
+            return;
+        }
+        List<Task> children = task.getChildTasks();
+        if (children != null) {
+            for (Task child : children) {
+                collectTaskTree(child, acc);
+            }
+        }
     }
 
     private double extractDurationDays(Duration dur) {
