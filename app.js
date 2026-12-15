@@ -731,14 +731,6 @@ function formatUsShortDate(isoStr) {
   const [y, m, d] = isoStr.split("-").map(Number);
   return `${m}/${d}/${y}`;
 }
-function getLastWorkingDayBeforeTodayIso(refDate = new Date()) {
-  const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
-  d.setDate(d.getDate() - 1);
-  while (d.getDay() === 0 || d.getDay() === 6) {
-    d.setDate(d.getDate() - 1);
-  }
-  return toLocalIsoDate(d);
-}
 function getEffectiveReportingCutoffIso() {
   const saved = state.milestoneTracker?.reportingCutoffDate;
   if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) return saved;
@@ -7454,12 +7446,6 @@ function resolveMainExcelScopeRootNode(wbsNodes, scopeTitleOrObj) {
   }
 
   return null;
-}
-function matchSummaryScopeToMainExcelRegex(scopeTitle) {
-  const clean = String(scopeTitle || "").trim();
-  if (!clean) return null;
-  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?:^|\\s)${escaped}$`, "i");
 }
 function findMatchingMainExcelMilestoneNode(wbsNodes, scopeTitle, milestoneName) {
   if (!Array.isArray(wbsNodes) || wbsNodes.length === 0) return null;
