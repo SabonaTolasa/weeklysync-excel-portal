@@ -6744,6 +6744,14 @@ function normalizeSheetsMap(rawSheets) {
       }
       continue;
     }
+    if (sheetName === MILESTONE_TRACKER_KEY) {
+      if (rows[0] && Array.isArray(rows[0].scopes)) {
+        state.milestoneTracker = rows[0];
+        saveMilestoneTrackerLocal();
+        renderMilestoneTracker();
+      }
+      continue;
+    }
     if (sheetName === COMMENTS_SHEET_KEY) {
       if (rows.length > 0 || state.comments.length === 0) {
         state.comments = rows;
@@ -6863,6 +6871,12 @@ function applyRemoteWorkbook(remotePayload) {
     });
   }
   if (Object.keys(normalized).length === 0) return;
+  // Preserve in-progress local edits if the user has unsaved changes unless remote is explicitly newer
+  const remoteMs = remotePayload.updatedAt ? Date.parse(remotePayload.updatedAt) : 0;
+  const lastSavedMs = state.lastPublishedSnapshot?.savedAtMs || 0;
+  if (state.hasUnsavedChanges && remoteMs > 0 && remoteMs <= lastSavedMs) {
+    return;
+  }
   state.isInitialCloudHydrating = false;
   state.sheets = normalized;
   if (!state.sheets[state.activeSheet]) {
@@ -6876,7 +6890,9 @@ function applyRemoteWorkbook(remotePayload) {
   if (updatedEl && remotePayload.updatedAt) {
     updatedEl.textContent = new Date(remotePayload.updatedAt).toLocaleString();
   }
-  markUnsaved(false);
+  if (!state.hasUnsavedChanges) {
+    markUnsaved(false);
+  }
   renderWorkspace();
 }
 async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
@@ -6893,7 +6909,11 @@ async function fetchLatestFromJavaBackend(bustCache = false, retries = 2) {
         if (data && ((data.sheets && Object.keys(data.sheets).length > 0) || data.milestoneTracker || Array.isArray(data.usersRegistry))) {
           applyRemoteWorkbook(data);
         }
-        setSyncStatus("Synced", "text-bg-success");
+        if (state.hasUnsavedChanges) {
+          setSyncStatus("Unsaved changes", "text-bg-warning");
+        } else {
+          setSyncStatus("Synced", "text-bg-success");
+        }
         return true;
       }
     } catch (err) {
@@ -6979,7 +6999,8 @@ async function publishPortalStateToCloud(publisherName) {
         deletedSheets: state.deletedSheets || [],
         cbeLogoDataUrl: safeLogo
       }
-    ]
+    ],
+    [MILESTONE_TRACKER_KEY]: [state.milestoneTracker]
   };
   return await publishWorkbookToFirestore(
     {
@@ -7113,6 +7134,7 @@ function applySessionUI() {
 }
 function capturePublishedSnapshot() {
   state.lastPublishedSnapshot = {
+    savedAtMs: Date.now(),
     sheets: cloneData(state.sheets),
     milestoneTracker: cloneData(state.milestoneTracker),
     execBrief: state.execBrief,
@@ -7122,6 +7144,12 @@ function capturePublishedSnapshot() {
 function markUnsaved(flag) {
   invalidateRollupCache();
   state.hasUnsavedChanges = flag;
+  if (flag) {
+    try {
+      localStorage.setItem("weeklysync_cached_sheets", JSON.stringify(state.sheets));
+      localStorage.setItem("weeklysync_cached_active_sheet", state.activeSheet);
+    } catch (_) {}
+  }
   const discardBtn = document.getElementById("discardWorkspaceChangesBtn");
   if (discardBtn) {
     discardBtn.disabled = !flag;
@@ -8894,9 +8922,21 @@ function bindEvents() {
         state.activeSheet = targetTab;
         state.collapsedNodes.clear();
         _defaultCollapsedSheets.delete(state.activeSheet);
+        try {
+          localStorage.setItem("weeklysync_cached_sheets", JSON.stringify(state.sheets));
+          localStorage.setItem("weeklysync_cached_active_sheet", state.activeSheet);
+        } catch (_) {}
         markUnsaved(true);
         renderWorkspace();
-        setSyncStatus("Synced", "text-bg-success");
+        try {
+          await syncWorkbookToJavaBackend();
+          await publishPortalStateToCloud(state.user?.name || "Sabona");
+          markUnsaved(false);
+          setSyncStatus("Synced", "text-bg-success");
+        } catch (syncErr) {
+          console.warn("MPP imported locally; background cloud sync pending:", syncErr);
+          setSyncStatus("Unsaved changes", "text-bg-warning");
+        }
       } catch (err) {
         console.error("MS Project (.mpp) upload failed:", err);
         setSyncStatus("Upload Failed", "text-bg-danger");
