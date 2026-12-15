@@ -258,20 +258,20 @@ function normalizeProjectSlide(p) {
     const k = p.kpis || {};
     p.kpiRows = [
       {
-        planLabel: "CUMULATIVE PLAN",
-        planVal: k.cumPlan || "0%",
-        actualLabel: "CUMULATIVE ACTUAL",
-        actualVal: k.cumActual || "0%",
-        devLabel: "DEVIATION",
-        devVal: k.cumDeviation || "0%"
-      },
-      {
         planLabel: "WEEKLY PLAN",
         planVal: k.weeklyPlan || "0%",
         actualLabel: "WEEKLY ACTUAL",
         actualVal: k.weeklyActual || "0%",
         devLabel: "DEVIATION",
         devVal: k.weeklyDeviation || "0%"
+      },
+      {
+        planLabel: "CUMULATIVE PLAN",
+        planVal: k.cumPlan || "0%",
+        actualLabel: "CUMULATIVE ACTUAL",
+        actualVal: k.cumActual || "0%",
+        devLabel: "DEVIATION",
+        devVal: k.cumDeviation || "0%"
       }
     ];
   }
@@ -3871,7 +3871,7 @@ function renderProjectSlideDeck() {
               <table class="table table-bordered align-middle mb-0 small bg-white" style="border-color: #c8b6d0;">
                 <thead style="background-color: #6f1d6c; color: #ffffff;">
                   <tr>
-                    <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActivity">${p.planColActivity || "PLANNED ACTIVITIES"}</th>
+                    <th class="py-2" style="background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActivity">${p.planColActivity || "ACTIVITIES"}</th>
                     <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColWeight">${p.planColWeight || "Plan (Weight) %"}</th>
                     <th class="py-2 text-center" style="width: 78px; background-color: #6f1d6c; color: #ffffff;" data-slide-field="planColActual">${p.planColActual || "Actual %"}</th>
                     <th class="py-2 text-center fw-bold" style="width: 108px; background-color: #c00000; color: #ffffff;" data-slide-field="planColRemark">${p.planColRemark || "Deviation %"}</th>
@@ -3952,7 +3952,7 @@ function renderProjectSlideDeck() {
             { title: "REASON FOR DEVIATION", theme: "rose", arrKey: "reasonForDeviation", items: p.reasonForDeviation || [] },
             { title: "KEY BLOCKERS /CHALLENGES", theme: "mint", arrKey: "keyBlockers", items: p.keyBlockers || [] },
             { title: "ESCALATIONS", theme: "rose", arrKey: "escalations", items: p.escalations || [] },
-            { title: "NEXT WEEK PLAN(INCLUDING BACK-LOG)", theme: "mint", arrKey: "nextWeekPlan", items: p.nextWeekPlan || [] }
+            { title: "NEXT WEEK PLAN", theme: "mint", arrKey: "nextWeekPlan", items: p.nextWeekPlan || [] }
           ];
           const extraCards = (p.extraBottomCards || []).map((bc, bIdx) => ({
             title: bc.title,
@@ -4339,11 +4339,8 @@ function renderProjectSlideDeck() {
           headers: finalHeaders,
           _orderPos: nextOrder,
           rows: [
-            ["Project Initiation", "0.63", "0.63", "0.00"],
-            ["Familiarization Training", "0.70", "0.70", "0.00"],
-            ["Test Design", "0.70", "0.70", "0.00"],
-            ["Environment Preparation", "0.10", "0.10", "0.00"],
-            ["Environment Refresh", "0.56", "0.56", "0.00"]
+            ["Project Initiation", "0.63", "0.63", "0.00"]
+            
           ]
         });
         saveSlideDraftLocally(true);
@@ -4918,7 +4915,7 @@ async function exportOfficialCbeSlidesPptx() {
       { title: p.reasonForDeviationTitle || "REASON FOR DEVIATION", theme: "rose", items: p.reasonForDeviation || [] },
       { title: p.keyBlockersTitle || "KEY BLOCKERS /CHALLENGES", theme: "mint", items: p.keyBlockers || [] },
       { title: p.escalationsTitle || "ESCALATIONS", theme: "rose", items: p.escalations || [] },
-      { title: p.nextWeekPlanTitle || "NEXT WEEK PLAN(INCLUDING BACK-LOG)", theme: "mint", items: p.nextWeekPlan || [] }
+      { title: p.nextWeekPlanTitle || "NEXT WEEK PLAN", theme: "mint", items: p.nextWeekPlan || [] }
     ];
     const extraBottom = (p.extraBottomCards || []).map((bc) => ({
       title: bc.title,
